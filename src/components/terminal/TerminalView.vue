@@ -12,7 +12,13 @@ import type { FitAddon } from "@xterm/addon-fit";
 import AppButton from "@/components/common/AppButton.vue";
 import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
-import { terminalAttach, terminalDetach, terminalDispose, terminalResize, terminalWrite } from "@/api/terminal";
+import {
+  terminalAttach,
+  terminalDetach,
+  terminalDispose,
+  terminalResize,
+  terminalWrite,
+} from "@/api/terminal";
 import type { ColorScheme, TerminalCreatePayload, TerminalEvent } from "@/api/types";
 import { useAppearance } from "@/composables/useAppearance";
 import { useTerminalSessions } from "@/components/terminal/useTerminalSessions";
@@ -222,7 +228,8 @@ async function boot() {
     fit = fitAddon;
     applyTheme(terminal, scheme());
 
-    const id = props.attachOnly ?? (await ensureSession(props.sessionKey, () => props.config ?? {}));
+    const id =
+      props.attachOnly ?? (await ensureSession(props.sessionKey, () => props.config ?? {}));
     if (bootCancelled) {
       // 视图已卸载且无人附着——延迟回收防孤儿（同键复用者会先 dispose）
       scheduleExitCleanup(id, 5_000);

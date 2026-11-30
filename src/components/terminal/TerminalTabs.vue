@@ -63,11 +63,7 @@ async function addSession(
 /** 「+」：新建通用 shell 会话（无 venv 激活）。标题用自增 seq（关中间标签不重号）。 */
 async function newTab() {
   seq += 1;
-  await addSession(
-    `shell:${seq}-${Date.now()}`,
-    {},
-    `${t("terminal.tabTitle")} ${seq}`,
-  );
+  await addSession(`shell:${seq}-${Date.now()}`, {}, `${t("terminal.tabTitle")} ${seq}`);
 }
 
 async function closeTab(tab: TabDef) {
@@ -135,7 +131,15 @@ onMounted(() => {
   });
 });
 
-defineExpose({ addSession, newTab, disposeAllTabs, releaseAllTabs, sessionsPayload, isEmpty, activeKey });
+defineExpose({
+  addSession,
+  newTab,
+  disposeAllTabs,
+  releaseAllTabs,
+  sessionsPayload,
+  isEmpty,
+  activeKey,
+});
 </script>
 
 <template>

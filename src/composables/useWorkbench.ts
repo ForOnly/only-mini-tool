@@ -15,9 +15,7 @@ export function useWorkbench() {
 
   const sortedTools = computed(() => [...tools].sort((a, b) => a.order - b.order));
 
-  const configTool = computed(
-    () => tools.find((t) => t.id === configToolId.value) ?? null,
-  );
+  const configTool = computed(() => tools.find((t) => t.id === configToolId.value) ?? null);
 
   function openHome() {
     mainView.value = "home";

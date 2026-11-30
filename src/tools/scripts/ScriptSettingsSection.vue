@@ -231,11 +231,7 @@ onBeforeUnmount(() => {
     <div class="block">
       <div class="block-head">
         <h3>{{ t("scripts.globalEnv") }}</h3>
-        <AppButton
-          variant="ghost"
-          type="button"
-          @click="env.push({ key: '', value: '' })"
-        >
+        <AppButton variant="ghost" type="button" @click="env.push({ key: '', value: '' })">
           {{ t("scripts.addEnv") }}
         </AppButton>
       </div>

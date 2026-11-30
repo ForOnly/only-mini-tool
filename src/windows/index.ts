@@ -21,9 +21,7 @@ export function resolveChildWindow(query: URLSearchParams): ChildWindowSpec | nu
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const titles = (query.get("titles") ?? "")
-      .split(",")
-      .filter(Boolean);
+    const titles = (query.get("titles") ?? "").split(",").filter(Boolean);
     return {
       title: "Terminal",
       component: markRaw(TerminalWindowApp),

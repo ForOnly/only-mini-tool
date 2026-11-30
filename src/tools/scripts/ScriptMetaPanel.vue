@@ -106,9 +106,7 @@ function toggleParam(index: number) {
 }
 
 function updateParam(index: number, partial: Partial<ScriptParamDef>) {
-  const schema = props.draft.paramsSchema.map((p, i) =>
-    i === index ? { ...p, ...partial } : p,
-  );
+  const schema = props.draft.paramsSchema.map((p, i) => (i === index ? { ...p, ...partial } : p));
   patch({ paramsSchema: schema });
 }
 
@@ -121,7 +119,7 @@ function removeParam(index: number) {
 function onTypeChange(index: number, type: ScriptParamType) {
   updateParam(index, {
     type,
-    options: type === "select" ? props.draft.paramsSchema[index]?.options ?? [""] : [],
+    options: type === "select" ? (props.draft.paramsSchema[index]?.options ?? [""]) : [],
     pathMode: type === "path" ? "file" : undefined,
   });
 }
@@ -131,10 +129,7 @@ function onTypeChange(index: number, type: ScriptParamType) {
   <div class="meta">
     <label class="field">
       <span>{{ t("scripts.name") }}</span>
-      <AppInput
-        :model-value="draft.name"
-        @update:model-value="patch({ name: $event })"
-      />
+      <AppInput :model-value="draft.name" @update:model-value="patch({ name: $event })" />
     </label>
     <label class="field">
       <span>{{ t("scripts.description") }}</span>
@@ -270,7 +265,9 @@ function onTypeChange(index: number, type: ScriptParamType) {
           <div class="row">
             <select
               :value="param.type"
-              @change="onTypeChange(index, ($event.target as HTMLSelectElement).value as ScriptParamType)"
+              @change="
+                onTypeChange(index, ($event.target as HTMLSelectElement).value as ScriptParamType)
+              "
             >
               <option value="string">string</option>
               <option value="number">number</option>

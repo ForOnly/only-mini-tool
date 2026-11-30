@@ -16,38 +16,78 @@ export function setParamsSchema(schema: ScriptParamDef[]) {
 }
 
 const PY_KEYWORDS = [
-  "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
-  "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in",
-  "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
-  "with", "yield", "True", "False", "None",
+  "and",
+  "as",
+  "assert",
+  "async",
+  "await",
+  "break",
+  "class",
+  "continue",
+  "def",
+  "del",
+  "elif",
+  "else",
+  "except",
+  "finally",
+  "for",
+  "from",
+  "global",
+  "if",
+  "import",
+  "in",
+  "is",
+  "lambda",
+  "nonlocal",
+  "not",
+  "or",
+  "pass",
+  "raise",
+  "return",
+  "try",
+  "while",
+  "with",
+  "yield",
+  "True",
+  "False",
+  "None",
 ];
 const PY_BUILTINS = [
-  "abs", "all", "any", "bool", "dict", "enumerate", "filter", "float", "format",
-  "int", "isinstance", "len", "list", "map", "max", "min", "open", "print",
-  "range", "repr", "reversed", "set", "sorted", "str", "sum", "tuple", "type", "zip",
+  "abs",
+  "all",
+  "any",
+  "bool",
+  "dict",
+  "enumerate",
+  "filter",
+  "float",
+  "format",
+  "int",
+  "isinstance",
+  "len",
+  "list",
+  "map",
+  "max",
+  "min",
+  "open",
+  "print",
+  "range",
+  "repr",
+  "reversed",
+  "set",
+  "sorted",
+  "str",
+  "sum",
+  "tuple",
+  "type",
+  "zip",
 ];
 const PY_SNIPPETS: Array<[string, string, string]> = [
-  [
-    "main",
-    "if __name__ == \"__main__\":",
-    'if __name__ == "__main__":\n    $0\n',
-  ],
+  ["main", 'if __name__ == "__main__":', 'if __name__ == "__main__":\n    $0\n'],
   ["def", "def name(...):", "def ${1:name}(${2:args}):\n    $0\n"],
-  [
-    "for",
-    "for i in range(n):",
-    "for ${1:i} in range(${2:n}):\n    $0\n",
-  ],
-  [
-    "with",
-    "with open(path) as f:",
-    'with open(${1:path}, encoding="utf-8") as ${2:f}:\n    $0\n',
-  ],
-  [
-    "try",
-    "try/except:",
-    "try:\n    $1\nexcept ${2:Exception} as ${3:e}:\n    $0\n",
-  ],
+  ["for", "for i in range(n):", "for ${1:i} in range(${2:n}):\n    $0\n"],
+  ["with", "with open(path) as f:", 'with open(${1:path}, encoding="utf-8") as ${2:f}:\n    $0\n'],
+  ["try", "try/except:", "try:\n    $1\nexcept ${2:Exception} as ${3:e}:\n    $0\n"],
 ];
 
 /** 注册 python 领域 providers（幂等）。须在 loadMonaco 之后调用。 */
@@ -61,12 +101,16 @@ export function registerPythonProviders(m: MonacoModule, onError: ReportError) {
       monaco.languages.registerCompletionItemProvider("python", {
         triggerCharacters: ["."],
         provideCompletionItems(model, position) {
-          if (!inParamsContext(model.getValueInRange({
-            startLineNumber: position.lineNumber,
-            startColumn: 1,
-            endLineNumber: position.lineNumber,
-            endColumn: position.column,
-          }))) {
+          if (
+            !inParamsContext(
+              model.getValueInRange({
+                startLineNumber: position.lineNumber,
+                startColumn: 1,
+                endLineNumber: position.lineNumber,
+                endColumn: position.column,
+              }),
+            )
+          ) {
             return { suggestions: [] };
           }
           const word = model.getWordUntilPosition(position);

@@ -124,9 +124,7 @@ async function popOut() {
     </header>
     <div class="pane-body">
       <div v-if="sessionClosed || !config || !loadedKey" class="closed">
-        <span>{{
-          sessionClosed ? t("terminal.sessionClosed") : t("terminal.loading")
-        }}</span>
+        <span>{{ sessionClosed ? t("terminal.sessionClosed") : t("terminal.loading") }}</span>
         <AppButton v-if="sessionClosed" variant="ghost" type="button" @click="reopen">
           {{ t("terminal.restart") }}
         </AppButton>

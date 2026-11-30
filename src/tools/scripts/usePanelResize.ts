@@ -114,8 +114,7 @@ export function usePanelResize(options: UsePanelResizeOptions): {
 
     const onMove = (e: PointerEvent) => {
       if (!dragging.value) return;
-      const delta =
-        axis === "y" ? startCoord - e.clientY : e.clientX - startCoord;
+      const delta = axis === "y" ? startCoord - e.clientY : e.clientX - startCoord;
       value.value = applyClamp(startValue + delta);
     };
 

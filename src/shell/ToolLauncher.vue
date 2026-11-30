@@ -11,14 +11,8 @@ import { useWorkbench } from "@/composables/useWorkbench";
 const MENU_HALF = 68;
 
 const { t } = useI18n();
-const {
-  tools,
-  openTool,
-  openToolConfig,
-  closeTool,
-  isToolRunning,
-  isToolDisposing,
-} = useWorkbench();
+const { tools, openTool, openToolConfig, closeTool, isToolRunning, isToolDisposing } =
+  useWorkbench();
 
 const menuId = ref<string | null>(null);
 const menuX = ref(0);
@@ -126,12 +120,7 @@ onUnmounted(() => {
   <div class="launcher">
     <div class="grid-wrap">
       <div class="grid" role="list">
-        <div
-          v-for="tool in tools"
-          :key="tool.id"
-          class="card-wrap"
-          role="listitem"
-        >
+        <div v-for="tool in tools" :key="tool.id" class="card-wrap" role="listitem">
           <ToolCard
             :title="t(tool.labelKey)"
             :description="tool.descriptionKey ? t(tool.descriptionKey) : undefined"

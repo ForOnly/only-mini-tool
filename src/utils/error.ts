@@ -16,10 +16,7 @@ export function errorI18nKey(code: string): string {
   return `errors.${code}`;
 }
 
-export function formatAppError(
-  error: unknown,
-  translate?: (key: string) => string,
-): string {
+export function formatAppError(error: unknown, translate?: (key: string) => string): string {
   const code = getErrorCode(error);
   if (code && translate) {
     const key = errorI18nKey(code);

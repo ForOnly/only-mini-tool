@@ -132,10 +132,7 @@ async function openItem(id: number) {
           <AppButton @click="startRename(scriptIdNum(item.id), item.name)">
             {{ t("scripts.rename") }}
           </AppButton>
-          <AppButton
-            variant="ghost"
-            @click="startDelete(scriptIdNum(item.id), item.name)"
-          >
+          <AppButton variant="ghost" @click="startDelete(scriptIdNum(item.id), item.name)">
             {{ t("scripts.delete") }}
           </AppButton>
         </div>

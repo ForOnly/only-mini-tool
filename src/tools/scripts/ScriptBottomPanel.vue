@@ -56,7 +56,13 @@ function getMax() {
   return Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, parentHeight() - MIN_EDITOR_AREA));
 }
 
-const { value: height, dragging, atMax, onPointerDown, onKeydown } = usePanelResize({
+const {
+  value: height,
+  dragging,
+  atMax,
+  onPointerDown,
+  onKeydown,
+} = usePanelResize({
   storageKey: STORAGE_KEY,
   axis: "y",
   getMin,
@@ -66,11 +72,7 @@ const { value: height, dragging, atMax, onPointerDown, onKeydown } = usePanelRes
 </script>
 
 <template>
-  <aside
-    ref="rootEl"
-    class="bottom-panel"
-    :style="{ height: `${height}px` }"
-  >
+  <aside ref="rootEl" class="bottom-panel" :style="{ height: `${height}px` }">
     <div
       class="handle"
       :class="{ dragging, atMax }"
@@ -93,11 +95,7 @@ const { value: height, dragging, atMax, onPointerDown, onKeydown } = usePanelRes
           {{ t("terminal.tabTitle") }}
         </AppTab>
       </div>
-      <span
-        v-if="statusText"
-        class="status"
-        :class="{ dirty: statusDirty }"
-      >{{ statusText }}</span>
+      <span v-if="statusText" class="status" :class="{ dirty: statusDirty }">{{ statusText }}</span>
     </header>
     <div class="content">
       <ScriptLogPanel v-show="activeTab === 'log'" :result="result" :running="running" />

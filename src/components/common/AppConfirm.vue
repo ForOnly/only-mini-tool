@@ -30,12 +30,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const resolvedConfirmLabel = computed(
-  () => props.confirmLabel ?? t("common.confirm"),
-);
-const resolvedCancelLabel = computed(
-  () => props.cancelLabel ?? t("common.cancel"),
-);
+const resolvedConfirmLabel = computed(() => props.confirmLabel ?? t("common.confirm"));
+const resolvedCancelLabel = computed(() => props.cancelLabel ?? t("common.cancel"));
 
 function onKeydown(event: KeyboardEvent) {
   if (!props.open) {
@@ -71,12 +67,7 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="backdrop"
-      role="presentation"
-      @click.self="emit('cancel')"
-    >
+    <div v-if="open" class="backdrop" role="presentation" @click.self="emit('cancel')">
       <div
         class="dialog"
         role="alertdialog"
@@ -90,22 +81,13 @@ onUnmounted(() => {
           <slot />
         </div>
         <div class="actions">
-          <AppButton
-            v-if="neutralLabel"
-            variant="ghost"
-            class="neutral"
-            @click="emit('neutral')"
-          >
+          <AppButton v-if="neutralLabel" variant="ghost" class="neutral" @click="emit('neutral')">
             {{ neutralLabel }}
           </AppButton>
           <AppButton variant="ghost" @click="emit('cancel')">
             {{ resolvedCancelLabel }}
           </AppButton>
-          <AppButton
-            variant="primary"
-            :class="{ danger }"
-            @click="emit('confirm')"
-          >
+          <AppButton variant="primary" :class="{ danger }" @click="emit('confirm')">
             {{ resolvedConfirmLabel }}
           </AppButton>
         </div>

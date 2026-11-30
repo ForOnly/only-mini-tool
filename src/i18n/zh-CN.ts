@@ -41,8 +41,7 @@ export default {
     themeDark: "深色",
     back: "返回",
     debugEnable: "启用调试",
-    debugRestartHint:
-      "已开启调试。完整 DEBUG 级别需重启后生效。可用下方按钮打开开发者工具。",
+    debugRestartHint: "已开启调试。完整 DEBUG 级别需重启后生效。可用下方按钮打开开发者工具。",
     debugOpenDevtools: "打开开发者工具",
     logsTitle: "应用日志",
     logsRefresh: "刷新",
@@ -167,7 +166,8 @@ export default {
     saveSettings: "保存",
     settingsSaved: "脚本库设置已保存",
     envPrefix: "参数环境变量前缀",
-    envPrefixHint: "env 传参变量名 = 前缀 + 参数 key 大写（默认 PARAM_）；修改后需同步修改脚本内读取的变量名",
+    envPrefixHint:
+      "env 传参变量名 = 前缀 + 参数 key 大写（默认 PARAM_）；修改后需同步修改脚本内读取的变量名",
     venvTitle: "虚拟环境",
     venvCreate: "创建",
     venvCreating: "创建中…",

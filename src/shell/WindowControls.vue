@@ -32,9 +32,7 @@ const emit = defineEmits<{
     <button
       type="button"
       class="ctrl"
-      :title="
-        isMaximized ? $t('shell.windowRestore') : $t('shell.windowMaximize')
-      "
+      :title="isMaximized ? $t('shell.windowRestore') : $t('shell.windowMaximize')"
       @click="emit('toggle-maximize')"
     >
       <!-- Lucide Copy 形（还原） -->
@@ -65,13 +63,7 @@ const emit = defineEmits<{
         />
       </svg>
       <!-- Lucide Square 形（最大化） -->
-      <svg
-        v-else
-        class="ico ico-max"
-        viewBox="0 0 24 24"
-        fill="none"
-        aria-hidden="true"
-      >
+      <svg v-else class="ico ico-max" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect
           x="5"
           y="5"

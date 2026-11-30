@@ -26,9 +26,7 @@ const titleText = computed(() => {
     return t("settings.title");
   }
   if (mainView.value === "toolConfig") {
-    const name = configTool.value
-      ? t(configTool.value.labelKey)
-      : t("settings.toolConfig");
+    const name = configTool.value ? t(configTool.value.labelKey) : t("settings.toolConfig");
     return `${t("settings.toolConfig")} · ${name}`;
   }
   if (mainView.value === "tool" && activeTool.value) {

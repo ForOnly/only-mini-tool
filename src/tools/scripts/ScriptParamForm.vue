@@ -42,11 +42,7 @@ async function pickPath(def: ScriptParamDef) {
           type="checkbox"
           :checked="values[def.key] === 'true' || values[def.key] === '1'"
           @change="
-            emit(
-              'change',
-              def.key,
-              ($event.target as HTMLInputElement).checked ? 'true' : 'false',
-            )
+            emit('change', def.key, ($event.target as HTMLInputElement).checked ? 'true' : 'false')
           "
         />
       </div>

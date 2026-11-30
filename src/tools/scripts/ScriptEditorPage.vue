@@ -262,16 +262,20 @@ onBeforeUnmount(() => {
 /** 状态文字（未保存 · 计时器）——LogPanel 头部唯一持久状态位 */
 const now = ref(Date.now());
 let statusTimer: number | undefined;
-watch(running, (isRunning) => {
-  if (isRunning && statusTimer == undefined) {
-    statusTimer = window.setInterval(() => {
-      now.value = Date.now();
-    }, 1000);
-  } else if (!isRunning && statusTimer != undefined) {
-    window.clearInterval(statusTimer);
-    statusTimer = undefined;
-  }
-}, { immediate: true });
+watch(
+  running,
+  (isRunning) => {
+    if (isRunning && statusTimer == undefined) {
+      statusTimer = window.setInterval(() => {
+        now.value = Date.now();
+      }, 1000);
+    } else if (!isRunning && statusTimer != undefined) {
+      window.clearInterval(statusTimer);
+      statusTimer = undefined;
+    }
+  },
+  { immediate: true },
+);
 onBeforeUnmount(() => {
   if (statusTimer != undefined) window.clearInterval(statusTimer);
 });
@@ -352,7 +356,10 @@ const statusText = computed(() => {
       :neutral-label="t('scripts.discard')"
       @confirm="confirmLeaveSave"
       @neutral="confirmLeaveDiscard"
-      @cancel="leaveOpen = false; leaveAction = null"
+      @cancel="
+        leaveOpen = false;
+        leaveAction = null;
+      "
     />
 
     <AppConfirm

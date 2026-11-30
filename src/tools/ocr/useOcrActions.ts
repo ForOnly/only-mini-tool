@@ -5,13 +5,7 @@ import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
 import { useOcr } from "@/tools/ocr/useOcr";
 
 export type OcrActionId =
-  | "open"
-  | "paste"
-  | "toggleBoxes"
-  | "rotate"
-  | "clear"
-  | "retry"
-  | "cancel";
+  "open" | "paste" | "toggleBoxes" | "rotate" | "clear" | "retry" | "cancel";
 
 /** OCR 画布右键 / ⋯ 共用动作表。 */
 export function useOcrActions() {

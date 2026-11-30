@@ -23,8 +23,7 @@ export default {
     running: "Running",
     stopped: "Stopped",
     closeConfirmTitle: "Close this tool?",
-    closeConfirmMessage:
-      "Closing discards this tool’s session. The next open starts clean.",
+    closeConfirmMessage: "Closing discards this tool’s session. The next open starts clean.",
   },
   tools: {
     ocr: "OCR",
@@ -51,7 +50,8 @@ export default {
     logsClear: "Clear",
     logsEmpty: "(no logs yet)",
     ocrSection: "OCR engine",
-    ocrKeyringHint: "Engine secrets are stored in the OS credential store (Windows Credential Manager).",
+    ocrKeyringHint:
+      "Engine secrets are stored in the OS credential store (Windows Credential Manager).",
     ocrEngine: "Active engine",
     ocrEngine_baidu: "Baidu handwriting",
     ocrEngine_paddle: "PaddleOCR official API",
@@ -158,7 +158,8 @@ export default {
     unsavedTitle: "Unsaved changes",
     unsavedMessage: "Save before leaving, or discard changes?",
     remoteUpdated: "Script changed in another window",
-    remoteUpdatedMessage: "This script differs from the saved copy. Use the saved version, or keep your local edits?",
+    remoteUpdatedMessage:
+      "This script differs from the saved copy. Use the saved version, or keep your local edits?",
     useRemote: "Use saved",
     keepLocal: "Keep local",
     settingsSection: "Scripts",
@@ -186,7 +187,7 @@ export default {
     venvNoneActive: "Not enabled (falls back to workspace .venv → global Python)",
     venvDelete: "Delete",
     venvDeleteTitle: "Delete virtual environment?",
-    venvDeleteMessage: "This removes the full directory of \"{name}\" — irreversible.",
+    venvDeleteMessage: 'This removes the full directory of "{name}" — irreversible.',
     venvBind: "Virtual environment",
     venvFollowGlobal: "Follow global",
     venvBindHint:

@@ -127,10 +127,7 @@ function writeVersions(next) {
 
   let cargoText = readFileSync(paths.cargo, "utf8");
   // 仅替换 [package] 段内第一个 version =
-  cargoText = cargoText.replace(
-    /^(\[package\][^\[]*?^version\s*=\s*")([^"]+)(")/ms,
-    `$1${next}$3`,
-  );
+  cargoText = cargoText.replace(/^(\[package\][^\[]*?^version\s*=\s*")([^"]+)(")/ms, `$1${next}$3`);
   writeFileSync(paths.cargo, cargoText, "utf8");
 }
 
@@ -243,11 +240,7 @@ function main() {
   const wantTag = args.includes(FLAG_GIT_TAG) || args.includes(FLAG_TAG_ALIAS);
   const wantPush = args.includes(FLAG_PUSH);
   const positional = args.filter(
-    (a) =>
-      a !== FLAG_CHECK &&
-      a !== FLAG_GIT_TAG &&
-      a !== FLAG_TAG_ALIAS &&
-      a !== FLAG_PUSH,
+    (a) => a !== FLAG_CHECK && a !== FLAG_GIT_TAG && a !== FLAG_TAG_ALIAS && a !== FLAG_PUSH,
   );
 
   if (wantPush && !wantTag) {

@@ -243,12 +243,7 @@ async function copyWord(index: number) {
       </div>
     </div>
 
-    <div
-      v-if="hasImage && busy"
-      class="busy-layer"
-      aria-live="polite"
-      aria-busy="true"
-    >
+    <div v-if="hasImage && busy" class="busy-layer" aria-live="polite" aria-busy="true">
       <span class="busy-spinner" aria-hidden="true" />
       <span class="busy-label">{{ t("ocr.statusBusy") }}</span>
     </div>

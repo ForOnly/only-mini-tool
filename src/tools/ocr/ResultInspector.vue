@@ -190,10 +190,7 @@ function onResizePointerDown(event: PointerEvent) {
   <aside
     ref="rootEl"
     class="inspector"
-    :class="[
-      `dock-${inspectorPlacement}`,
-      { collapsed: !open },
-    ]"
+    :class="[`dock-${inspectorPlacement}`, { collapsed: !open }]"
   >
     <button
       v-if="!open"

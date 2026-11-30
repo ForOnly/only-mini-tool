@@ -125,9 +125,7 @@ function cloneDto(dto: ScriptDto): ScriptDto {
   return structuredClone(dto);
 }
 
-function normalizeEnv(
-  env: ScriptDto["env"] | undefined,
-): { [key in string]?: string } {
+function normalizeEnv(env: ScriptDto["env"] | undefined): { [key in string]?: string } {
   const out: { [key in string]?: string } = {};
   for (const [k, v] of Object.entries(env ?? {})) {
     if (k) out[k] = v ?? "";

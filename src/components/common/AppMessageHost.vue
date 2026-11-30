@@ -8,12 +8,7 @@ const { messages, dismiss } = useMessage();
 <template>
   <div class="host" aria-live="polite">
     <TransitionGroup name="msg" tag="div" class="stack">
-      <AppMessage
-        v-for="item in messages"
-        :key="item.id"
-        :item="item"
-        @close="dismiss(item.id)"
-      />
+      <AppMessage v-for="item in messages" :key="item.id" :item="item" @close="dismiss(item.id)" />
     </TransitionGroup>
   </div>
 </template>
