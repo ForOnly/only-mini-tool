@@ -12,8 +12,11 @@ withDefaults(
   {
     modelValue: "",
     type: "text",
+    placeholder: undefined,
     disabled: false,
     autocomplete: "off",
+    min: undefined,
+    step: undefined,
   },
 );
 

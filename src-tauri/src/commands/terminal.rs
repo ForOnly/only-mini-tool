@@ -16,7 +16,13 @@ pub fn terminal_create(
     state: State<'_, AppState>,
     payload: TerminalCreatePayload,
 ) -> Result<TerminalInfo, AppError> {
-    TerminalRegistry::global().create(&app, &state.db, payload, window.label())
+    let started = std::time::Instant::now();
+    let info = TerminalRegistry::global().create(&app, &state.db, payload, window.label());
+    tracing::info!(
+        "[timing] terminal_create {}ms",
+        started.elapsed().as_millis()
+    );
+    info
 }
 
 /// 附着会话：Channel 首条消息为 Replay（scrollback 快照），此后为增量 Output；

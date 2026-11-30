@@ -964,7 +964,6 @@ mod tests {
         );
         assert_eq!(parse_pyvenv_version("home = x\n").as_deref(), None);
         assert_eq!(parse_pyvenv_version("").as_deref(), None);
-        // 实机 workspace .venv 的 cfg 顺带验证
     }
 
     #[test]
@@ -986,12 +985,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_venv_version_from_real_workspace_venv() {
-        let dir = Path::new(r"D:\workspace\environment\default_wp\.venv");
-        if !dir.join("pyvenv.cfg").exists() {
-            return; // 目录不在时跳过（非用户机器）
-        }
-        let v = read_venv_version(dir).await;
-        assert!(v.is_some(), "workspace .venv pyvenv.cfg should parse");
+    async fn read_venv_version_from_venv_dir() {
+        let dir = std::env::temp_dir().join(format!("omt-venv-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create temp venv dir");
+        std::fs::write(
+            dir.join("pyvenv.cfg"),
+            "home = C:\\Python311\nversion = 3.11.15\n",
+        )
+        .expect("write pyvenv.cfg");
+        assert_eq!(read_venv_version(&dir).await.as_deref(), Some("3.11.15"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

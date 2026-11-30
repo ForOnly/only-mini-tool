@@ -14,18 +14,37 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let started = std::time::Instant::now();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .on_page_load(move |webview, payload| {
+            // 模块脚本执行完、阻塞样式表加载完后才触发，可近似前端启动完成时刻
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                tracing::info!(
+                    "[startup] page loaded: label={} at={}ms",
+                    webview.label(),
+                    started.elapsed().as_millis()
+                );
+            }
+        })
+        .setup(move |app| {
             let handle = app.handle().clone();
             let db = infrastructure::database::Database::new(&handle)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
+            let db_done = std::time::Instant::now();
             SettingsService::ensure_defaults(&db)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
+            let defaults_done = std::time::Instant::now();
             let debug_enabled = SettingsService::is_debug_enabled(&db)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             infrastructure::logging::init(&handle, debug_enabled)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
+            tracing::info!(
+                "[startup] setup: db={}ms defaults={}ms logging={}ms",
+                db_done.duration_since(started).as_millis(),
+                defaults_done.duration_since(db_done).as_millis(),
+                defaults_done.elapsed().as_millis()
+            );
             let preference = SettingsService::get_ui_theme(&db)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             let os = appearance::query_os_theme();

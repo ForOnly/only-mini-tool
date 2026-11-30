@@ -41,7 +41,7 @@ mise run install
 ```bash
 mise run dev         # 启动 Tauri 开发模式
 mise run check       # Rust 编译检查
-mise run ci          # 本地对齐 CI（version + typecheck + cargo check + types drift）
+mise run ci          # 本地对齐 CI（version + lint + format + test + build + cargo fmt/clippy/test/check + types drift）
 mise run build       # 构建生产包（NSIS / MSI）
 mise run gen-types   # 从 Rust domain 导出 TypeScript 类型
 mise run bump -- --check # 检查version
@@ -53,6 +53,9 @@ mise run release -- patch --git-tag --push   # 一键发版（bump + tag + push�
 ```bash
 npm run tauri dev
 npm run build
+npm run lint
+npm run format
+npm test
 npm run gen:types
 npm run check:version
 npm run bump -- patch

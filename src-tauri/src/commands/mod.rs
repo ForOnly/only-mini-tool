@@ -117,7 +117,13 @@ pub fn save_ocr_settings(
 
 #[tauri::command]
 pub fn stage_image_file(app: tauri::AppHandle, path: String) -> Result<String, AppError> {
-    OcrService::stage_image_file(&app, &path)
+    let started = std::time::Instant::now();
+    let staged = OcrService::stage_image_file(&app, &path);
+    tracing::info!(
+        "[timing] stage_image_file {}ms",
+        started.elapsed().as_millis()
+    );
+    staged
 }
 
 #[tauri::command]
@@ -131,7 +137,13 @@ pub fn stage_image_bytes(
 
 #[tauri::command]
 pub fn save_clipboard_image(app: tauri::AppHandle) -> Result<String, AppError> {
-    OcrService::save_clipboard_image(&app)
+    let started = std::time::Instant::now();
+    let staged = OcrService::save_clipboard_image(&app);
+    tracing::info!(
+        "[timing] save_clipboard_image {}ms",
+        started.elapsed().as_millis()
+    );
+    staged
 }
 
 #[tauri::command]
@@ -140,7 +152,13 @@ pub fn rotate_image_orientation(
     path: String,
     degrees: i32,
 ) -> Result<String, AppError> {
-    OcrService::rotate_image_orientation(&app, &path, degrees)
+    let started = std::time::Instant::now();
+    let rotated = OcrService::rotate_image_orientation(&app, &path, degrees);
+    tracing::info!(
+        "[timing] rotate_image_orientation {}ms",
+        started.elapsed().as_millis()
+    );
+    rotated
 }
 
 #[tauri::command]

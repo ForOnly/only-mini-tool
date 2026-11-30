@@ -39,6 +39,15 @@ jobs:
       - name: Check version sync
         run: npm run check:version
 
+      - name: Frontend lint
+        run: npm run lint
+
+      - name: Frontend format check
+        run: npm run format:check
+
+      - name: Frontend test
+        run: npm test
+
       - name: Frontend build (vue-tsc + vite)
         run: npm run build
 
@@ -48,7 +57,11 @@ jobs:
 
       - name: Rust clippy
         working-directory: src-tauri
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust test
+        working-directory: src-tauri
+        run: cargo test
 
       - name: Rust check
         working-directory: src-tauri

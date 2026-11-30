@@ -17,6 +17,8 @@ const props = withDefaults(
   }>(),
   {
     message: "",
+    confirmLabel: undefined,
+    cancelLabel: undefined,
     neutralLabel: "",
     danger: false,
   },

@@ -276,37 +276,41 @@ mod tests {
         // 释放一个预留后可再预留
         state.reserved -= 1;
         assert!(try_reserve(&mut state).is_ok());
-        // 登记数同样计入上限
-        state.reserved = 0;
-        for _ in 0..MAX_SESSIONS {
-            let session = TerminalSession::spawn(SessionSpawn {
-                program: if cfg!(windows) {
-                    "cmd.exe".into()
-                } else {
-                    "/bin/sh".into()
-                },
-                args: vec![],
-                cwd: std::env::temp_dir(),
-                env_overlay: Default::default(),
-                cols: 20,
-                rows: 5,
-                shell_label: "test".into(),
-                venv_label: None,
-                title: None,
-                init_commands: vec![],
-            })
-            .expect("spawn test session");
-            state.map.insert(
-                session.id.clone(),
-                OwnedSession {
-                    session,
-                    owner: "test".into(),
-                },
-            );
-        }
+        // 登记数同样计入上限：只起 1 个真实会话，其余额度用预留补足
+        let session = TerminalSession::spawn(SessionSpawn {
+            program: if cfg!(windows) {
+                "cmd.exe".into()
+            } else {
+                "/bin/sh".into()
+            },
+            args: vec![],
+            cwd: std::env::temp_dir(),
+            env_overlay: Default::default(),
+            cols: 20,
+            rows: 5,
+            shell_label: "test".into(),
+            venv_label: None,
+            title: None,
+            init_commands: vec![],
+        })
+        .expect("spawn test session");
+        state.map.insert(
+            session.id.clone(),
+            OwnedSession {
+                session: Arc::clone(&session),
+                owner: "test".into(),
+            },
+        );
+        state.reserved = MAX_SESSIONS - 2;
+        assert!(
+            try_reserve(&mut state).is_ok(),
+            "limit-2 reserved + 1 registered"
+        );
+        state.reserved = MAX_SESSIONS - 1;
         assert!(
             try_reserve(&mut state).is_err(),
             "map count also enforces limit"
         );
+        session.dispose();
     }
 }

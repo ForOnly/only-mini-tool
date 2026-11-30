@@ -42,3 +42,8 @@ path = "src/bin/export_ts.rs"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
 clipboard-win = "5"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

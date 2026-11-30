@@ -18,3 +18,4 @@ src-tauri/bindings/
 bindings/
 mise.local.toml
 .cursor/
+.zcode/

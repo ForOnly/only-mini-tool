@@ -20,7 +20,7 @@ export function loadXterm(): Promise<XtermBundle> {
         import("@xterm/xterm"),
         import("@xterm/addon-fit"),
         import("@xterm/addon-web-links"),
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-return -- Vite 把 css import 编译为样式注入
+        // Vite 把 css import 编译为样式注入
         import("@xterm/xterm/css/xterm.css") as Promise<unknown>,
       ]);
       void css;
