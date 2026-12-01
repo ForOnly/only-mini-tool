@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute } from "vue-router";
 
-import { useWorkbench } from "@/composables/useWorkbench";
+import { tools } from "@/tools/registry";
 
 const { t } = useI18n();
-const { configTool } = useWorkbench();
+const route = useRoute();
 
-const section = computed(() => configTool.value?.settingsSection ?? null);
-const title = computed(() =>
-  configTool.value ? t(configTool.value.labelKey) : t("settings.toolConfig"),
-);
+const title = computed(() => {
+  const tool = tools.find((item) => item.id === route.params.toolId);
+  return tool ? t(tool.labelKey) : t("settings.toolConfig");
+});
 </script>
 
 <template>
@@ -20,7 +21,7 @@ const title = computed(() =>
         <h1>{{ t("settings.toolConfig") }} · {{ title }}</h1>
       </header>
 
-      <component :is="section" v-if="section" />
+      <RouterView />
     </div>
   </section>
 </template>

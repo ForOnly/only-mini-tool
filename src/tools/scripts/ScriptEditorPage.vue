@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { onBeforeRouteLeave, useRouter } from "vue-router";
 
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import ScriptBottomPanel from "@/tools/scripts/ScriptBottomPanel.vue";
@@ -11,7 +12,6 @@ import ScriptRunBar from "@/tools/scripts/ScriptRunBar.vue";
 import { getScript, listScriptVenvs } from "@/api/scripts";
 import type { ScriptDto, ScriptVenvSummary } from "@/api/types";
 import { useMessage } from "@/composables/useMessage";
-import { useWorkbench } from "@/composables/useWorkbench";
 import { openChildWindow } from "@/platform/childWindow";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
 import { useScriptRun } from "@/tools/scripts/useScriptRun";
@@ -20,7 +20,7 @@ import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
 const { success, error } = useMessage();
-const { mainView } = useWorkbench();
+const router = useRouter();
 
 /** 左栏宽度：窄窗安全 clamp（min 不大于 max，避免挤爆 Monaco） */
 const LEFT_STORAGE_KEY = "scripts.leftPanelWidth";
@@ -87,14 +87,13 @@ const {
   setParamValue,
   save,
   discardDraft,
-  openList,
   persistParamValues,
 } = useScripts();
 const { running, startedAt, lastResult, run, cancel } = useScriptRun();
 
 const saving = ref(false);
 const leaveOpen = ref(false);
-const leaveAction = ref<"list" | null>(null);
+const leaveTarget = ref<string | null>(null);
 
 const leftDraft = computed({
   get: () => draft.value!,
@@ -122,37 +121,39 @@ async function onSave(): Promise<boolean> {
 }
 
 function requestBack() {
-  if (dirty.value) {
-    leaveAction.value = "list";
-    leaveOpen.value = true;
-    return;
-  }
-  void openList();
+  void router.push({ name: "page:scripts.list" });
 }
 
-async function confirmLeaveSave() {
-  const action = leaveAction.value;
-  leaveOpen.value = false;
-  const ok = await onSave();
-  if (ok && action === "list") {
-    await openList();
+// 回桌面、去设置时草稿随工具保活，不拦；只有离开编辑页才确认未保存
+onBeforeRouteLeave((to) => {
+  if (!dirty.value || to.meta.tool !== "scripts") {
+    return true;
   }
-  leaveAction.value = null;
+  leaveTarget.value = to.fullPath;
+  leaveOpen.value = true;
+  return false;
+});
+
+async function confirmLeaveSave() {
+  const target = leaveTarget.value;
+  leaveOpen.value = false;
+  leaveTarget.value = null;
+  const ok = await onSave();
+  if (ok && target) await router.push(target);
 }
 
 function confirmLeaveDiscard() {
+  const target = leaveTarget.value;
   leaveOpen.value = false;
+  leaveTarget.value = null;
   discardDraft();
-  if (leaveAction.value === "list") void openList();
-  leaveAction.value = null;
+  if (target) void router.push(target);
 }
 
-// 弹窗 Teleport 到 body：离开工具视图（如标题栏返回桌面）时关闭，避免残留在桌面页上方
-watch(mainView, (view) => {
-  if (view !== "tool") {
-    leaveOpen.value = false;
-    leaveAction.value = null;
-  }
+// 弹窗 Teleport 到 body：舞台停用（返回桌面、去设置）时关闭，避免残留在别的视图上方
+onDeactivated(() => {
+  leaveOpen.value = false;
+  leaveTarget.value = null;
 });
 
 async function onRun() {
@@ -357,7 +358,7 @@ const statusText = computed(() => {
       @neutral="confirmLeaveDiscard"
       @cancel="
         leaveOpen = false;
-        leaveAction = null;
+        leaveTarget = null;
       "
     />
 

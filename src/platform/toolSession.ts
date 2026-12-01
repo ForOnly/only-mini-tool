@@ -4,7 +4,6 @@ import { tools } from "@/tools/registry";
 
 const running = ref<Record<string, true>>({});
 const disposing = ref<Record<string, true>>({});
-const epochs = ref<Record<string, number>>({});
 const activeToolId = ref<string | null>(null);
 
 const inflight = new Map<string, Promise<void>>();
@@ -29,10 +28,6 @@ export function useToolSession() {
 
   function isDisposing(id: string): boolean {
     return !!disposing.value[id];
-  }
-
-  function epoch(id: string): number {
-    return epochs.value[id] ?? 0;
   }
 
   async function waitDispose(id: string): Promise<void> {
@@ -76,7 +71,6 @@ export function useToolSession() {
         const nextRunning = { ...running.value };
         delete nextRunning[id];
         running.value = nextRunning;
-        epochs.value = { ...epochs.value, [id]: (epochs.value[id] ?? 0) + 1 };
         const nextDisposing = { ...disposing.value };
         delete nextDisposing[id];
         disposing.value = nextDisposing;
@@ -100,7 +94,6 @@ export function useToolSession() {
     activeTool,
     isRunning,
     isDisposing,
-    epoch,
     open,
     deactivate,
     dispose,

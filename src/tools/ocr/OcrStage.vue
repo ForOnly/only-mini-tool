@@ -4,7 +4,6 @@ import { onActivated, onDeactivated, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useMessage } from "@/composables/useMessage";
-import { useWorkbench } from "@/composables/useWorkbench";
 import { extractClipboardImageBlob } from "@/tools/ocr/copyText";
 import { useOcr } from "@/tools/ocr/useOcr";
 import OcrWorkspace from "@/tools/ocr/OcrWorkspace.vue";
@@ -14,7 +13,6 @@ defineOptions({ name: "OcrStage" });
 const OCR_ERROR_KEY = "ocr.lastError";
 
 const { t } = useI18n();
-const { mainView } = useWorkbench();
 const { pasteImage, pasteFromBlob, openDroppedPaths, lastError, busy, result } = useOcr();
 const { success, error, dismissByKey } = useMessage();
 
@@ -28,9 +26,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function onPaste(event: ClipboardEvent) {
-  if (mainView.value !== "tool") {
-    return;
-  }
   if (isEditableTarget(event.target)) {
     return;
   }
@@ -52,9 +47,6 @@ async function bindListeners() {
   window.addEventListener("paste", onPaste, true);
   try {
     const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
-      if (mainView.value !== "tool") {
-        return;
-      }
       if (event.payload.type === "drop") {
         void openDroppedPaths(event.payload.paths);
       }

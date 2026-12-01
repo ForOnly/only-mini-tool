@@ -10,8 +10,6 @@ import {
   updateScript,
 } from "@/api/scripts";
 
-export type ScriptsPage = "list" | "editor";
-
 /** 新建脚本模板：body 内注释即脚本作者契约（传参方式速查）。 */
 export type ScriptTemplate = "argparse" | "env" | "stdin" | "paramsModule" | "blank";
 
@@ -56,7 +54,6 @@ print("types:", type(params.limit), type(params.debug))
 
 const PARAMS_STORAGE_PREFIX = "scripts.params.";
 
-const pageRef = ref<ScriptsPage>("list");
 const list = ref<ScriptSummary[]>([]);
 const current = ref<ScriptDto | null>(null);
 const draft = ref<ScriptDto | null>(null);
@@ -128,18 +125,11 @@ function normalizeEnv(env: ScriptDto["env"] | undefined): { [key in string]?: st
   return out;
 }
 
-/** 脚本库业务单例。 */
+/** 脚本库业务单例。页面切换由路由负责，这里只管数据。 */
 export function useScripts() {
   async function refreshList() {
     list.value = await listScripts();
     listLoaded.value = true;
-  }
-
-  async function openList() {
-    pageRef.value = "list";
-    current.value = null;
-    draft.value = null;
-    await refreshList();
   }
 
   async function openEditor(id: number) {
@@ -150,13 +140,12 @@ export function useScripts() {
       draft.value = cloneDto(dto);
       loadParamValues(dto.id);
       applyDefaultsFromSchema(dto.paramsSchema);
-      pageRef.value = "editor";
     } finally {
       busy.value = false;
     }
   }
 
-  async function createNew(name: string, template: ScriptTemplate = "blank") {
+  async function createNew(name: string, template: ScriptTemplate = "blank"): Promise<ScriptDto> {
     const dto = await createScript({
       name,
       description: "",
@@ -164,6 +153,7 @@ export function useScripts() {
     });
     await refreshList();
     await openEditor(dto.id);
+    return dto;
   }
 
   async function rename(id: number, name: string) {
@@ -178,11 +168,11 @@ export function useScripts() {
   async function remove(id: number) {
     await deleteScript(id);
     localStorage.removeItem(PARAMS_STORAGE_PREFIX + id);
-    if (draft.value && draft.value.id === id) {
-      await openList();
-    } else {
-      await refreshList();
+    if (draft.value?.id === id) {
+      current.value = null;
+      draft.value = null;
     }
+    await refreshList();
   }
 
   async function save(): Promise<ScriptDto> {
@@ -221,7 +211,6 @@ export function useScripts() {
   }
 
   async function resetSession() {
-    pageRef.value = "list";
     list.value = [];
     current.value = null;
     draft.value = null;
@@ -231,7 +220,6 @@ export function useScripts() {
   }
 
   return {
-    page: pageRef,
     list,
     current,
     draft,
@@ -240,7 +228,6 @@ export function useScripts() {
     listLoaded,
     dirty,
     refreshList,
-    openList,
     openEditor,
     createNew,
     rename,

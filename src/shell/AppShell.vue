@@ -1,13 +1,26 @@
 <script setup lang="ts">
-import AppMessageHost from "@/components/common/AppMessageHost.vue";
-import SettingsView from "@/settings/SettingsView.vue";
-import AppTitleBar from "@/shell/AppTitleBar.vue";
-import ToolConfigView from "@/shell/ToolConfigView.vue";
-import ToolLauncher from "@/shell/ToolLauncher.vue";
-import ToolStage from "@/shell/ToolStage.vue";
-import { useWorkbench } from "@/composables/useWorkbench";
+import { computed, onUnmounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
-const { mainView } = useWorkbench();
+import AppMessageHost from "@/components/common/AppMessageHost.vue";
+import AppTitleBar from "@/shell/AppTitleBar.vue";
+
+const route = useRoute();
+const router = useRouter();
+
+// 进出工具舞台都即时切换：终端、编辑器不做淡入淡出。
+// Transition 的离场沿用新一次渲染的 name，所以要同时看来源和目标
+const toolInvolved = ref(!!route.meta.tool);
+const removeAfterEach = router.afterEach((to, from, failure) => {
+  if (!failure) {
+    toolInvolved.value = !!(to.meta.tool || from.meta.tool);
+  }
+});
+onUnmounted(removeAfterEach);
+
+const transitionName = computed(() => (toolInvolved.value ? "none" : "view-fade"));
+// 工具舞台按工具各留一份缓存，其余视图按路径
+const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : route.path));
 </script>
 
 <template>
@@ -15,20 +28,13 @@ const { mainView } = useWorkbench();
     <AppTitleBar />
 
     <div class="body">
-      <Transition name="view-fade" mode="out-in">
-        <ToolLauncher v-if="mainView === 'home'" key="home" class="view-root" />
-        <div v-else-if="mainView === 'settings'" key="settings" class="view-root">
-          <SettingsView />
-        </div>
-        <div v-else-if="mainView === 'toolConfig'" key="toolConfig" class="view-root">
-          <ToolConfigView />
-        </div>
-      </Transition>
-
-      <!-- 常驻挂载：回桌面时仅隐藏，KeepAlive 缓存不丢 -->
-      <div v-show="mainView === 'tool'" class="tool-view view-root">
-        <ToolStage />
-      </div>
+      <RouterView v-slot="{ Component }">
+        <Transition :name="transitionName" mode="out-in">
+          <KeepAlive :include="['ToolStageView']">
+            <component :is="Component" :key="viewKey" />
+          </KeepAlive>
+        </Transition>
+      </RouterView>
     </div>
 
     <AppMessageHost />
@@ -47,20 +53,6 @@ const { mainView } = useWorkbench();
 .body {
   flex: 1;
   min-height: 0;
-  position: relative;
-}
-
-.view-root {
-  height: 100%;
-  min-height: 0;
-}
-
-.tool-view {
-  display: flex;
-  flex-direction: column;
-  position: absolute;
-  inset: 0;
-  z-index: 1;
 }
 
 .view-fade-enter-active,

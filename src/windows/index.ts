@@ -1,10 +1,7 @@
 /** 子窗口分发：?win=<kind>&<params> → 裸根组件（不经 AppShell）。 */
 
-import { markRaw } from "vue";
+import { defineAsyncComponent, markRaw } from "vue";
 import type { Component } from "vue";
-
-import EditorWindowApp from "./EditorWindowApp.vue";
-import TerminalWindowApp from "./TerminalWindowApp.vue";
 
 export interface ChildWindowSpec {
   title: string;
@@ -20,7 +17,7 @@ export function resolveChildWindow(query: URLSearchParams): ChildWindowSpec | nu
     const titles = query.getAll("titles");
     return {
       title: "Terminal",
-      component: markRaw(TerminalWindowApp),
+      component: markRaw(defineAsyncComponent(() => import("./TerminalWindowApp.vue"))),
       props: { sessionIds, titles },
     };
   }
@@ -32,7 +29,7 @@ export function resolveChildWindow(query: URLSearchParams): ChildWindowSpec | nu
     }
     return {
       title: "Editor",
-      component: markRaw(EditorWindowApp),
+      component: markRaw(defineAsyncComponent(() => import("./EditorWindowApp.vue"))),
       props: { scriptId },
     };
   }

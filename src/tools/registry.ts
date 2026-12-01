@@ -1,18 +1,15 @@
 import { markRaw } from "vue";
 
 import type { ToolDefinition } from "@/platform/toolTypes";
-import OcrSettingsSection from "@/tools/ocr/OcrSettingsSection.vue";
-import OcrStage from "@/tools/ocr/OcrStage.vue";
 import { ocrSession } from "@/tools/ocr/session";
 import OcrToolIcon from "@/tools/ocr/OcrToolIcon.vue";
-import ScriptSettingsSection from "@/tools/scripts/ScriptSettingsSection.vue";
-import ScriptsStage from "@/tools/scripts/ScriptsStage.vue";
 import { scriptsSession } from "@/tools/scripts/session";
 import ScriptToolIcon from "@/tools/scripts/ScriptToolIcon.vue";
 
 export type { ToolDefinition } from "@/platform/toolTypes";
 
-/** 仅注册已上线工具；未上线不占 Launcher 位。 */
+/** 仅注册已上线工具；未上线不占 Launcher 位。
+ *  图标供启动桌面静态使用；工具页面与配置段一律动态 import。 */
 export const tools: ToolDefinition[] = [
   {
     id: "ocr",
@@ -20,9 +17,9 @@ export const tools: ToolDefinition[] = [
     descriptionKey: "tools.ocrDesc",
     icon: markRaw(OcrToolIcon),
     order: 10,
-    stage: OcrStage,
+    routes: [{ path: "", name: "page:ocr", component: () => import("@/tools/ocr/OcrStage.vue") }],
     persistOnDeactivate: true,
-    settingsSection: OcrSettingsSection,
+    settingsSection: () => import("@/tools/ocr/OcrSettingsSection.vue"),
     session: ocrSession,
   },
   {
@@ -31,9 +28,26 @@ export const tools: ToolDefinition[] = [
     descriptionKey: "tools.scriptsDesc",
     icon: markRaw(ScriptToolIcon),
     order: 20,
-    stage: ScriptsStage,
+    routes: [
+      {
+        path: "",
+        component: () => import("@/tools/scripts/ScriptsStage.vue"),
+        children: [
+          {
+            path: "",
+            name: "page:scripts.list",
+            component: () => import("@/tools/scripts/ScriptListPage.vue"),
+          },
+          {
+            path: ":scriptId(\\d+)",
+            name: "page:scripts.editor",
+            component: () => import("@/tools/scripts/ScriptEditorPage.vue"),
+          },
+        ],
+      },
+    ],
     persistOnDeactivate: true,
-    settingsSection: ScriptSettingsSection,
+    settingsSection: () => import("@/tools/scripts/ScriptSettingsSection.vue"),
     session: scriptsSession,
   },
 ];

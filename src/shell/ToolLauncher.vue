@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
 
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
 import ToolCard from "@/components/common/ToolCard.vue";
-import { useWorkbench } from "@/composables/useWorkbench";
+import { toolEntryPath } from "@/router";
+import { useToolSession } from "@/platform/toolSession";
+import { tools } from "@/tools/registry";
 
 const MENU_HALF = 68;
 
 const { t } = useI18n();
-const { tools, openTool, openToolConfig, closeTool, isToolRunning, isToolDisposing } =
-  useWorkbench();
+const router = useRouter();
+const session = useToolSession();
+
+const sortedTools = computed(() => [...tools].sort((a, b) => a.order - b.order));
 
 const menuId = ref<string | null>(null);
 const menuX = ref(0);
@@ -26,8 +31,8 @@ const menuItems = computed<ContextMenuItem[]>(() => {
   if (!id) {
     return [];
   }
-  const tool = tools.value.find((item) => item.id === id);
-  const busy = isToolDisposing(id);
+  const tool = tools.find((item) => item.id === id);
+  const busy = session.isDisposing(id);
   return [
     { id: "open", label: t("launcher.open"), disabled: busy },
     {
@@ -38,7 +43,7 @@ const menuItems = computed<ContextMenuItem[]>(() => {
     {
       id: "close",
       label: t("launcher.close"),
-      disabled: busy || !isToolRunning(id),
+      disabled: busy || !session.isRunning(id),
       danger: true,
     },
   ];
@@ -75,11 +80,11 @@ async function onMenuSelect(actionId: string) {
   }
   closeMenu();
   if (actionId === "open") {
-    await openTool(id);
+    await router.push(toolEntryPath(id));
     return;
   }
   if (actionId === "configure") {
-    openToolConfig(id);
+    await router.push(`/tool-config/${id}`);
     return;
   }
   if (actionId === "close") {
@@ -93,7 +98,7 @@ async function confirmClose() {
   if (!id) {
     return;
   }
-  await closeTool(id);
+  await session.dispose(id);
 }
 
 function cancelClose() {
@@ -120,12 +125,12 @@ onUnmounted(() => {
   <div class="launcher">
     <div class="grid-wrap">
       <div class="grid" role="list">
-        <div v-for="tool in tools" :key="tool.id" class="card-wrap" role="listitem">
+        <div v-for="tool in sortedTools" :key="tool.id" class="card-wrap" role="listitem">
           <ToolCard
             :title="t(tool.labelKey)"
             :description="tool.descriptionKey ? t(tool.descriptionKey) : undefined"
             :icon="tool.icon"
-            :running="isToolRunning(tool.id)"
+            :running="session.isRunning(tool.id)"
             :aria-expanded="menuId === tool.id"
             @click="openMenuForCard(tool.id, $event)"
           />

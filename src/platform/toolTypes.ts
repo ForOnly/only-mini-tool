@@ -1,4 +1,5 @@
 import type { Component } from "vue";
+import type { RouteRecordRaw } from "vue-router";
 
 /** 工具会话控制器：关闭时由 toolSession 经 registry 调度。 */
 export interface ToolSessionController {
@@ -13,10 +14,11 @@ export interface ToolDefinition {
   /** Launcher 卡片图标：各工具自带，根元素带 .icon */
   icon: Component;
   order: number;
-  stage: Component;
+  /** 工具内页面（挂在 /tool/<id> 下）；组件一律动态 import，不进启动包 */
+  routes: RouteRecordRaw[];
   /** 回桌面是否保活；false 时 deactivate 等同 dispose。默认 true */
   persistOnDeactivate?: boolean;
-  /** 工具自有配置段；无则 Launcher「配置」禁用 */
-  settingsSection?: Component;
+  /** 工具自有配置段（动态 import）；无则 Launcher「配置」禁用 */
+  settingsSection?: () => Promise<{ default: Component }>;
   session?: ToolSessionController;
 }

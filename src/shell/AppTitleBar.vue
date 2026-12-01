@@ -1,43 +1,48 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
 
 import AppButton from "@/components/common/AppButton.vue";
 import { useWindowControls } from "@/composables/useWindowControls";
-import { useWorkbench } from "@/composables/useWorkbench";
+import { tools } from "@/tools/registry";
 import WindowControls from "@/shell/WindowControls.vue";
 
 const { t } = useI18n();
-const { mainView, activeTool, configTool, openSettings, goBack } = useWorkbench();
+const route = useRoute();
+const router = useRouter();
 const { isMaximized, minimize, toggleMaximize, close } = useWindowControls();
 
-const showSettings = computed(() => mainView.value !== "settings");
-const showBack = computed(() => mainView.value !== "home");
+const showSettings = computed(() => route.name !== "settings");
+const showBack = computed(() => route.name !== "home");
 
-const backLabel = computed(() =>
-  mainView.value === "tool" ? t("shell.backHome") : t("settings.back"),
-);
+const backLabel = computed(() => (route.meta.tool ? t("shell.backHome") : t("settings.back")));
 
 const titleText = computed(() => {
-  if (mainView.value === "home") {
-    return t("app.name");
-  }
-  if (mainView.value === "settings") {
+  if (route.name === "settings") {
     return t("settings.title");
   }
-  if (mainView.value === "toolConfig") {
-    const name = configTool.value ? t(configTool.value.labelKey) : t("settings.toolConfig");
-    return `${t("settings.toolConfig")} · ${name}`;
+  if (route.name === "tool-config") {
+    const tool = tools.find((item) => item.id === route.params.toolId);
+    const name = tool ? t(tool.labelKey) : "";
+    return name ? `${t("settings.toolConfig")} · ${name}` : t("settings.toolConfig");
   }
-  if (mainView.value === "tool" && activeTool.value) {
-    return t(activeTool.value.labelKey);
+  if (route.meta.tool) {
+    const tool = tools.find((item) => item.id === route.meta.tool);
+    if (tool) return t(tool.labelKey);
   }
   return t("app.name");
 });
 
-function onOpenSettings() {
-  const from = mainView.value === "tool" ? "tool" : "home";
-  openSettings(from);
+/** 工具内的返回键回桌面而不是上一页；其余视图有历史就走历史 */
+function goBack() {
+  if (route.meta.tool) {
+    void router.push("/");
+  } else if (router.options.history.state.back) {
+    router.back();
+  } else {
+    void router.replace("/");
+  }
 }
 </script>
 
@@ -84,7 +89,7 @@ function onOpenSettings() {
         class="icon-btn"
         variant="ghost"
         :title="t('settings.title')"
-        @click="onOpenSettings"
+        @click="router.push({ name: 'settings' })"
       >
         <svg class="gear" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path

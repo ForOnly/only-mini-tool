@@ -6,7 +6,6 @@ import AppButton from "@/components/common/AppButton.vue";
 import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import AppEmpty from "@/components/common/AppEmpty.vue";
 import { useMessage } from "@/composables/useMessage";
-import { useWorkbench } from "@/composables/useWorkbench";
 import OcrBox from "@/tools/ocr/OcrBox.vue";
 import { useOcr } from "@/tools/ocr/useOcr";
 import { useOcrActions } from "@/tools/ocr/useOcrActions";
@@ -15,7 +14,6 @@ defineOptions({ name: "ImageCanvas" });
 
 const { t } = useI18n();
 const { success, error } = useMessage();
-const { mainView } = useWorkbench();
 const canvasEl = ref<HTMLElement | null>(null);
 
 const menuOpen = ref(false);
@@ -96,7 +94,7 @@ function onFitClick() {
 }
 
 function onWheel(event: WheelEvent) {
-  if (mainView.value !== "tool" || !hasImage.value) {
+  if (!hasImage.value) {
     return;
   }
   event.preventDefault();

@@ -1,6 +1,5 @@
 import { createApp } from "vue";
 
-import App from "./App.vue";
 import { i18n } from "./i18n";
 import { useAppearance } from "./composables/useAppearance";
 import { useDebug } from "./composables/useDebug";
@@ -36,9 +35,14 @@ async function bootstrap() {
   const spec = resolveChildWindow(new URLSearchParams(window.location.search));
   if (spec) {
     createApp(ChildWindowRoot, { spec }).use(i18n).mount("#app");
-  } else {
-    createApp(App).use(i18n).mount("#app");
+    return;
   }
+  // 壳与路由只在主窗口加载，不进子窗口的启动路径
+  const [{ default: App }, { router }] = await Promise.all([
+    import("./App.vue"),
+    import("./router"),
+  ]);
+  createApp(App).use(i18n).use(router).mount("#app");
 }
 
 void bootstrap();
