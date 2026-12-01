@@ -7,7 +7,7 @@ import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
-import AppTab from "@/components/common/AppTab.vue";
+import AppTabs from "@/components/common/AppTabs.vue";
 import TerminalView from "@/components/terminal/TerminalView.vue";
 import { useTerminalSessionsStore } from "@/components/terminal/terminalSessionsStore";
 import type { TerminalCreatePayload } from "@/api/types";
@@ -41,6 +41,14 @@ const tabs = ref<TabDef[]>([]);
 const activeKey = ref<string | null>(null);
 /** 是否已空标签（供宿主判断「全部关闭」竞态） */
 const isEmpty = computed(() => tabs.value.length === 0);
+const tabItems = computed(() =>
+  tabs.value.map((tab) => ({
+    value: tab.key,
+    label: tab.title,
+    badge: tab.venv,
+    closable: true,
+  })),
+);
 let seq = 0;
 
 /** 追加会话标签（同键幂等：已存在则仅激活）。返回标签键。 */
@@ -66,7 +74,11 @@ async function newTab() {
   await addSession(`shell:${seq}-${Date.now()}`, {}, `${t("terminal.tabTitle")} ${seq}`);
 }
 
-async function closeTab(tab: TabDef) {
+async function closeTab(key: string) {
+  const tab = tabs.value.find((item) => item.key === key);
+  if (!tab) {
+    return;
+  }
   if (tab.attachId) {
     await disposeById(tab.attachId);
   } else {
@@ -144,18 +156,15 @@ defineExpose({
 
 <template>
   <div class="terminal-tabs">
-    <div class="tabbar" role="tablist">
-      <AppTab
-        v-for="tab in tabs"
-        :key="tab.key"
-        :active="tab.key === activeKey"
-        @select="activeKey = tab.key"
-        @close="closeTab(tab)"
-      >
-        {{ tab.title }}
-        <template v-if="tab.venv" #badge>{{ tab.venv }}</template>
-        <template #close>×</template>
-      </AppTab>
+    <div class="tabbar">
+      <AppTabs
+        :model-value="activeKey ?? ''"
+        class="tabs"
+        :items="tabItems"
+        :label="t('terminal.tabsLabel')"
+        @update:model-value="(key: string) => (activeKey = key)"
+        @close="closeTab"
+      />
       <AppButton variant="ghost" type="button" class="new-tab" @click="newTab">
         {{ t("terminal.newTab") }}
       </AppButton>

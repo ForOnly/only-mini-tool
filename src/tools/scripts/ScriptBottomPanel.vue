@@ -3,10 +3,10 @@
  *  拖高行为与旧 ScriptLogPanel 完全一致（key/范围/键盘/持久化原样上移）；
  *  终端首激活后保持挂载（v-show 切换不销毁 xterm 会话）。 */
 
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import AppTab from "@/components/common/AppTab.vue";
+import AppTabs from "@/components/common/AppTabs.vue";
 import ScriptLogPanel from "@/tools/scripts/ScriptLogPanel.vue";
 import ScriptTerminalPane from "@/tools/scripts/ScriptTerminalPane.vue";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
@@ -33,8 +33,11 @@ const MIN_EDITOR_AREA = 200;
 const TITLEBAR_FALLBACK = 32;
 
 const rootEl = ref<HTMLElement | null>(null);
-type Tab = "log" | "terminal";
-const activeTab = ref<Tab>("log");
+const activeTab = ref("log");
+const panelTabs = computed(() => [
+  { value: "log", label: t("scripts.logTitle") },
+  { value: "terminal", label: t("terminal.tabTitle") },
+]);
 /** 终端首激活后才挂载（避免无谓的 PTY spawn） */
 const terminalMounted = ref(false);
 
@@ -87,14 +90,12 @@ const {
       @keydown="onKeydown"
     />
     <header class="head">
-      <div class="tabs" role="tablist">
-        <AppTab :active="activeTab === 'log'" @select="activeTab = 'log'">
-          {{ t("scripts.logTitle") }}
-        </AppTab>
-        <AppTab :active="activeTab === 'terminal'" @select="activeTab = 'terminal'">
-          {{ t("terminal.tabTitle") }}
-        </AppTab>
-      </div>
+      <AppTabs
+        v-model="activeTab"
+        class="tabs"
+        :items="panelTabs"
+        :label="t('scripts.panelTabs')"
+      />
       <span v-if="statusText" class="status" :class="{ dirty: statusDirty }">{{ statusText }}</span>
     </header>
     <div class="content">

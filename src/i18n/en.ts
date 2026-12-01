@@ -92,6 +92,7 @@ export default {
     copyAll: "Copy all",
     fullText: "Full text",
     wordList: "Words",
+    resultTabs: "Result views",
     copyLog: "Copy log",
     copyLogEmpty: "Nothing copied yet.",
     inspectorTitle: "Results",
@@ -150,6 +151,7 @@ export default {
     paramValues: "Run parameters",
     noParams: "No parameters defined.",
     logTitle: "Run log",
+    panelTabs: "Panels",
     logEmpty: "Not run yet.",
     logResize: "Resize log panel height",
     editorLoadFailed: "editor failed to load",
@@ -214,6 +216,7 @@ export default {
   },
   terminal: {
     tabTitle: "Terminal",
+    tabsLabel: "Sessions",
     newTab: "New session",
     close: "Close",
     exited: "Exited (code {code})",

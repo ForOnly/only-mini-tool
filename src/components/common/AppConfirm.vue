@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import {
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogOverlay,
+  AlertDialogPortal,
+  AlertDialogRoot,
+  AlertDialogTitle,
+} from "reka-ui";
 
 import AppButton from "@/components/common/AppButton.vue";
 
@@ -35,50 +43,23 @@ const { t } = useI18n();
 const resolvedConfirmLabel = computed(() => props.confirmLabel ?? t("common.confirm"));
 const resolvedCancelLabel = computed(() => props.cancelLabel ?? t("common.cancel"));
 
-function onKeydown(event: KeyboardEvent) {
-  if (!props.open) {
-    return;
-  }
-  if (event.key === "Escape") {
-    event.preventDefault();
+/** Esc 与点遮罩都经 Reka 回到 update:open(false)，一律按取消处理 */
+function onOpenChange(open: boolean) {
+  if (!open) {
     emit("cancel");
   }
 }
-
-watch(
-  () => props.open,
-  (isOpen) => {
-    if (isOpen) {
-      document.addEventListener("keydown", onKeydown);
-    } else {
-      document.removeEventListener("keydown", onKeydown);
-    }
-  },
-);
-
-onMounted(() => {
-  if (props.open) {
-    document.addEventListener("keydown", onKeydown);
-  }
-});
-
-onUnmounted(() => {
-  document.removeEventListener("keydown", onKeydown);
-});
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open" class="backdrop" role="presentation" @click.self="emit('cancel')">
-      <div
-        class="dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        :aria-describedby="message ? 'confirm-desc' : undefined"
-      >
-        <h2 id="confirm-title" class="title">{{ title }}</h2>
-        <p v-if="message" id="confirm-desc" class="message">{{ message }}</p>
+  <AlertDialogRoot :open="open" @update:open="onOpenChange">
+    <AlertDialogPortal>
+      <AlertDialogOverlay class="overlay" />
+      <AlertDialogContent class="dialog">
+        <AlertDialogTitle class="title">{{ title }}</AlertDialogTitle>
+        <AlertDialogDescription v-if="message" class="message">
+          {{ message }}
+        </AlertDialogDescription>
         <div v-if="$slots.default" class="body">
           <slot />
         </div>
@@ -93,25 +74,31 @@ onUnmounted(() => {
             {{ resolvedConfirmLabel }}
           </AppButton>
         </div>
-      </div>
-    </div>
-  </Teleport>
+      </AlertDialogContent>
+    </AlertDialogPortal>
+  </AlertDialogRoot>
 </template>
 
 <style scoped>
-.backdrop {
+.overlay {
   position: fixed;
   inset: 0;
   z-index: 9500;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-5);
   background: color-mix(in srgb, #000 40%, transparent);
+  animation: overlay-in var(--motion-fast) both;
+}
+
+.overlay[data-state="closed"] {
+  animation: overlay-out var(--motion-fast) both;
 }
 
 .dialog {
-  width: min(420px, 100%);
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9501;
+  width: min(420px, calc(100% - 2 * var(--space-5)));
   padding: var(--space-5);
   border-radius: calc(var(--radius) + 2px);
   border: 1px solid var(--border);
@@ -120,6 +107,11 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  animation: dialog-in var(--motion-fast) both;
+}
+
+.dialog[data-state="closed"] {
+  animation: dialog-out var(--motion-fast) both;
 }
 
 .title {
@@ -162,5 +154,38 @@ onUnmounted(() => {
 .actions :deep(.btn.danger:hover) {
   background: color-mix(in srgb, var(--danger) 88%, #000);
   border-color: color-mix(in srgb, var(--danger) 88%, #000);
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px));
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .dialog {
+    animation: none;
+  }
 }
 </style>

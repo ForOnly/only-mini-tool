@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { onMounted } from "vue";
+import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { UiTheme } from "@/api/types";
+import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useAppearanceStore } from "@/composables/appearanceStore";
 import { useMessageStore } from "@/composables/messageStore";
 
@@ -12,11 +13,11 @@ const { appearance, errorMessage } = storeToRefs(useAppearanceStore());
 const { refresh, setTheme } = useAppearanceStore();
 const { error } = useMessageStore();
 
-const options: { value: UiTheme; labelKey: string }[] = [
-  { value: "system", labelKey: "settings.themeSystem" },
-  { value: "light", labelKey: "settings.themeLight" },
-  { value: "dark", labelKey: "settings.themeDark" },
-];
+const themeOptions = computed<AppSelectOption<UiTheme>[]>(() => [
+  { value: "system", label: t("settings.themeSystem") },
+  { value: "light", label: t("settings.themeLight") },
+  { value: "dark", label: t("settings.themeDark") },
+]);
 
 function reportError() {
   if (errorMessage.value) {
@@ -28,8 +29,7 @@ onMounted(() => {
   void refresh().then(reportError);
 });
 
-async function onThemeChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value as UiTheme;
+async function onThemeChange(value: UiTheme) {
   await setTheme(value);
   reportError();
 }
@@ -38,11 +38,13 @@ async function onThemeChange(event: Event) {
 <template>
   <label class="field">
     <span>{{ t("settings.theme") }}</span>
-    <select :value="appearance?.preference ?? 'system'" @change="onThemeChange">
-      <option v-for="opt in options" :key="opt.value" :value="opt.value">
-        {{ t(opt.labelKey) }}
-      </option>
-    </select>
+    <!-- 主题经 setTheme 写入后由 store 刷新，状态不在这里双向绑定 -->
+    <AppSelect
+      class="theme-select"
+      :model-value="appearance?.preference ?? 'system'"
+      :options="themeOptions"
+      @update:model-value="onThemeChange"
+    />
   </label>
 </template>
 
@@ -54,13 +56,7 @@ async function onThemeChange(event: Event) {
   margin-bottom: var(--space-4);
 }
 
-select {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
+.theme-select {
   max-width: 420px;
-  font-size: var(--text-md);
 }
 </style>

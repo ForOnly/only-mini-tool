@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from "reka-ui";
 import { useRouter } from "vue-router";
 
 import AppConfirm from "@/components/common/AppConfirm.vue";
-import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
 import ToolCard from "@/components/common/ToolCard.vue";
 import { toolEntryPath } from "@/router";
 import { useToolSessionStore } from "@/platform/toolSessionStore";
 import { tools } from "@/tools/registry";
-
-const MENU_HALF = 68;
 
 const { t } = useI18n();
 const router = useRouter();
@@ -19,15 +23,12 @@ const session = useToolSessionStore();
 
 const sortedTools = computed(() => [...tools].sort((a, b) => a.order - b.order));
 
-const menuId = ref<string | null>(null);
-const menuX = ref(0);
-const menuY = ref(0);
+/** 每张卡片各自一个菜单，同一时刻只开一个 */
+const openId = ref<string | null>(null);
 const confirmCloseId = ref<string | null>(null);
 
-const menuOpen = computed(() => menuId.value !== null);
-
 const menuItems = computed<ContextMenuItem[]>(() => {
-  const id = menuId.value;
+  const id = openId.value;
   if (!id) {
     return [];
   }
@@ -52,33 +53,16 @@ const menuItems = computed<ContextMenuItem[]>(() => {
 const confirmCloseTitle = computed(() => t("launcher.closeConfirmTitle"));
 const confirmCloseMessage = computed(() => t("launcher.closeConfirmMessage"));
 
-function openMenuForCard(id: string, event: MouseEvent) {
-  if (menuId.value === id) {
-    menuId.value = null;
-    return;
-  }
-  const card = (event.currentTarget as HTMLElement | null) ?? null;
-  const rect = card?.getBoundingClientRect();
-  if (rect) {
-    menuX.value = rect.left + rect.width / 2 - MENU_HALF;
-    menuY.value = rect.bottom + 4;
-  } else {
-    menuX.value = event.clientX;
-    menuY.value = event.clientY;
-  }
-  menuId.value = id;
+function onOpenChange(toolId: string, open: boolean) {
+  openId.value = open ? toolId : null;
 }
 
-function closeMenu() {
-  menuId.value = null;
-}
-
+// 选中后 Reka 自行关菜单
 async function onMenuSelect(actionId: string) {
-  const id = menuId.value;
+  const id = openId.value;
   if (!id) {
     return;
   }
-  closeMenu();
   if (actionId === "open") {
     await router.push(toolEntryPath(id));
     return;
@@ -104,21 +88,6 @@ async function confirmClose() {
 function cancelClose() {
   confirmCloseId.value = null;
 }
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && menuId.value) {
-    event.preventDefault();
-    closeMenu();
-  }
-}
-
-onMounted(() => {
-  window.addEventListener("keydown", onKeydown);
-});
-
-onUnmounted(() => {
-  window.removeEventListener("keydown", onKeydown);
-});
 </script>
 
 <template>
@@ -126,26 +95,44 @@ onUnmounted(() => {
     <div class="grid-wrap">
       <div class="grid" role="list">
         <div v-for="tool in sortedTools" :key="tool.id" class="card-wrap" role="listitem">
-          <ToolCard
-            :title="t(tool.labelKey)"
-            :description="tool.descriptionKey ? t(tool.descriptionKey) : undefined"
-            :icon="tool.icon"
-            :running="session.isRunning(tool.id)"
-            :aria-expanded="menuId === tool.id"
-            @click="openMenuForCard(tool.id, $event)"
-          />
+          <!-- 非模态：点别的卡片时那一下点击不被吞掉，直接切到那个菜单 -->
+          <DropdownMenuRoot
+            :open="openId === tool.id"
+            :modal="false"
+            @update:open="(open) => onOpenChange(tool.id, open)"
+          >
+            <DropdownMenuTrigger as-child>
+              <ToolCard
+                :title="t(tool.labelKey)"
+                :description="tool.descriptionKey ? t(tool.descriptionKey) : undefined"
+                :icon="tool.icon"
+                :running="session.isRunning(tool.id)"
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuPortal>
+              <DropdownMenuContent
+                class="card-menu"
+                align="center"
+                :side-offset="4"
+                :collision-padding="8"
+              >
+                <DropdownMenuItem
+                  v-for="item in menuItems"
+                  :key="item.id"
+                  class="menu-item"
+                  :class="{ danger: item.danger }"
+                  :disabled="item.disabled"
+                  :text-value="item.label"
+                  @select="onMenuSelect(item.id)"
+                >
+                  {{ item.label }}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenuPortal>
+          </DropdownMenuRoot>
         </div>
       </div>
     </div>
-
-    <AppContextMenu
-      :open="menuOpen"
-      :x="menuX"
-      :y="menuY"
-      :items="menuItems"
-      @close="closeMenu"
-      @select="onMenuSelect"
-    />
 
     <AppConfirm
       :open="!!confirmCloseId"
@@ -188,5 +175,67 @@ onUnmounted(() => {
 
 .card-wrap {
   position: relative;
+}
+
+.card-menu {
+  z-index: calc(var(--z-message) + 1);
+  min-width: 8.5rem;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  animation: menu-in var(--motion-fast) both;
+}
+
+.card-menu[data-state="closed"] {
+  animation: menu-out var(--motion-fast) both;
+}
+
+.menu-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+  border-radius: calc(var(--radius) - 2px);
+  font-size: var(--text-md);
+  cursor: pointer;
+  outline: none;
+}
+
+.menu-item[data-highlighted] {
+  background: var(--surface-2);
+}
+
+.menu-item.danger[data-highlighted] {
+  color: var(--danger);
+}
+
+.menu-item[data-disabled] {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes menu-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-menu {
+    animation: none;
+  }
 }
 </style>

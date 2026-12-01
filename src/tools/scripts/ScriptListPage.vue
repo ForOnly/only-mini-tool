@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { onDeactivated, onMounted, ref } from "vue";
+import { computed, onDeactivated, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import AppInput from "@/components/common/AppInput.vue";
+import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useMessageStore } from "@/composables/messageStore";
 import { useScriptsStore, type ScriptTemplate } from "@/tools/scripts/scriptsStore";
 import { formatAppError } from "@/utils/error";
@@ -32,6 +33,10 @@ const TEMPLATE_OPTIONS: { value: ScriptTemplate; labelKey: string }[] = [
   { value: "paramsModule", labelKey: "scripts.templateParamsModule" },
   { value: "blank", labelKey: "scripts.templateBlank" },
 ];
+
+const templateOptions = computed<AppSelectOption<ScriptTemplate>[]>(() =>
+  TEMPLATE_OPTIONS.map((opt) => ({ value: opt.value, label: t(opt.labelKey) })),
+);
 
 function report(err: unknown) {
   error(formatAppError(err, (key) => t(key)));
@@ -151,11 +156,7 @@ async function openItem(id: number) {
       <AppInput v-model="createName" :placeholder="t('scripts.namePlaceholder')" />
       <div class="template-row">
         <span class="template-label">{{ t("scripts.template") }}</span>
-        <select v-model="createTemplate">
-          <option v-for="opt in TEMPLATE_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ t(opt.labelKey) }}
-          </option>
-        </select>
+        <AppSelect v-model="createTemplate" class="template-select" :options="templateOptions" />
       </div>
     </AppConfirm>
 
@@ -301,14 +302,8 @@ async function openItem(id: number) {
   white-space: nowrap;
 }
 
-.template-row select {
+.template-row .template-select {
   flex: 1;
   min-width: 0;
-  min-height: 36px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  padding: 0 var(--space-2);
 }
 </style>

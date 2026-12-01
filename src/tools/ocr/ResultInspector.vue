@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppPanel from "@/components/common/AppPanel.vue";
+import AppTabs from "@/components/common/AppTabs.vue";
 import { useMessageStore } from "@/composables/messageStore";
 import { useInspectorSizeStore } from "@/tools/ocr/inspectorSizeStore";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
@@ -37,7 +38,12 @@ const { setWidth, setHeight } = useInspectorSizeStore();
 
 const open = ref(true);
 /** 词条 / 全文 / 复制日志 */
-const resultTab = ref<"full" | "words" | "log">("words");
+const resultTab = ref("words");
+const resultTabs = computed(() => [
+  { value: "words", label: t("ocr.wordList") },
+  { value: "full", label: t("ocr.fullText") },
+  { value: "log", label: t("ocr.copyLog") },
+]);
 const listEl = ref<HTMLElement | null>(null);
 const rootEl = ref<HTMLElement | null>(null);
 
@@ -257,38 +263,12 @@ function onResizePointerDown(event: PointerEvent) {
       </template>
 
       <div class="content">
-        <div class="tabs" role="tablist">
-          <button
-            type="button"
-            class="tab"
-            role="tab"
-            :aria-selected="resultTab === 'words'"
-            :class="{ active: resultTab === 'words' }"
-            @click="resultTab = 'words'"
-          >
-            {{ t("ocr.wordList") }}
-          </button>
-          <button
-            type="button"
-            class="tab"
-            role="tab"
-            :aria-selected="resultTab === 'full'"
-            :class="{ active: resultTab === 'full' }"
-            @click="resultTab = 'full'"
-          >
-            {{ t("ocr.fullText") }}
-          </button>
-          <button
-            type="button"
-            class="tab"
-            role="tab"
-            :aria-selected="resultTab === 'log'"
-            :class="{ active: resultTab === 'log' }"
-            @click="resultTab = 'log'"
-          >
-            {{ t("ocr.copyLog") }}
-          </button>
-        </div>
+        <AppTabs
+          v-model="resultTab"
+          class="tabs"
+          :items="resultTabs"
+          :label="t('ocr.resultTabs')"
+        />
 
         <template v-if="resultTab === 'log'">
           <section class="list" role="tabpanel">
@@ -532,34 +512,6 @@ function onResizePointerDown(event: PointerEvent) {
   gap: var(--space-1);
   flex-shrink: 0;
   border-bottom: 1px solid var(--border);
-}
-
-.tab {
-  appearance: none;
-  margin: 0;
-  padding: 4px var(--space-2);
-  border: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  background: transparent;
-  color: color-mix(in srgb, var(--text-muted) 85%, transparent);
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-title);
-  cursor: pointer;
-}
-
-.tab:hover {
-  color: var(--text);
-}
-
-.tab.active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
-}
-
-.tab:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 .empty {

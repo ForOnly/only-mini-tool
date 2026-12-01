@@ -5,7 +5,9 @@ import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppInput from "@/components/common/AppInput.vue";
+import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useMessageStore } from "@/composables/messageStore";
+import type { OcrInspectorPlacement } from "@/tools/ocr/settings";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 import { formatAppError } from "@/utils/error";
 
@@ -30,6 +32,16 @@ function labelForField(name: string): string {
   const key = fieldLabelKey(name);
   return te(key) ? t(key) : name;
 }
+
+const engineOptions = computed<AppSelectOption[]>(() =>
+  engines.value.map((eng) => ({ value: eng.id, label: labelForEngine(eng.id) })),
+);
+
+const placementOptions = computed<AppSelectOption<OcrInspectorPlacement>[]>(() => [
+  { value: "left", label: t("settings.ocrInspectorPlacementLeft") },
+  { value: "right", label: t("settings.ocrInspectorPlacementRight") },
+  { value: "bottom", label: t("settings.ocrInspectorPlacementBottom") },
+]);
 
 function inputType(kind: string): "text" | "password" | "url" {
   if (kind === "password") return "password";
@@ -57,11 +69,7 @@ async function onSave() {
     <p class="hint">{{ t("settings.ocrKeyringHint") }}</p>
     <label class="field">
       <span>{{ t("settings.ocrEngine") }}</span>
-      <select v-model="activeEngine">
-        <option v-for="eng in engines" :key="eng.id" :value="eng.id">
-          {{ labelForEngine(eng.id) }}
-        </option>
-      </select>
+      <AppSelect v-model="activeEngine" :options="engineOptions" />
     </label>
 
     <label v-for="field in activeFields" :key="field.settingKey" class="field">
@@ -82,11 +90,7 @@ async function onSave() {
     </label>
     <label class="field">
       <span>{{ t("settings.ocrInspectorPlacement") }}</span>
-      <select v-model="inspectorPlacement">
-        <option value="left">{{ t("settings.ocrInspectorPlacementLeft") }}</option>
-        <option value="right">{{ t("settings.ocrInspectorPlacementRight") }}</option>
-        <option value="bottom">{{ t("settings.ocrInspectorPlacementBottom") }}</option>
-      </select>
+      <AppSelect v-model="inspectorPlacement" :options="placementOptions" />
     </label>
     <AppButton variant="primary" :disabled="busy" @click="onSave">
       {{ t("settings.ocrSave") }}
@@ -122,13 +126,8 @@ h2 {
   margin-bottom: var(--space-4);
 }
 
-select {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
+/* 与 AppInput 的 420px 上限对齐 */
+.field > :last-child {
   max-width: 420px;
-  font-size: var(--text-md);
 }
 </style>

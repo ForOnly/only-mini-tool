@@ -7,20 +7,11 @@ defineProps<{
   icon: Component;
   running?: boolean;
 }>();
-
-defineEmits<{
-  click: [event: MouseEvent];
-}>();
 </script>
 
 <template>
-  <button
-    type="button"
-    class="card"
-    data-menu-anchor
-    :title="description || undefined"
-    @click="$emit('click', $event)"
-  >
+  <!-- 菜单触发、展开态与键盘操作由外层 DropdownMenuTrigger 经属性透传接管 -->
+  <button type="button" class="card" :title="description || undefined">
     <span class="icon-wrap">
       <component :is="icon" />
       <span

@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { open } from "@tauri-apps/plugin-dialog";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppInput from "@/components/common/AppInput.vue";
-import type { ScriptDto, ScriptParamDef, ScriptParamType } from "@/api/types";
+import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
+import type {
+  ScriptDto,
+  ScriptParamDef,
+  ScriptParamPassAs,
+  ScriptParamType,
+  ScriptPathMode,
+} from "@/api/types";
 
 const props = defineProps<{
   draft: ScriptDto;
@@ -18,6 +25,36 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+
+const PARAM_TYPE_OPTIONS: AppSelectOption<ScriptParamType>[] = [
+  { value: "string", label: "string" },
+  { value: "number", label: "number" },
+  { value: "boolean", label: "boolean" },
+  { value: "select", label: "select" },
+  { value: "path", label: "path" },
+];
+
+const PASS_AS_OPTIONS: AppSelectOption<ScriptParamPassAs>[] = [
+  { value: "env", label: "env" },
+  { value: "arg", label: "arg" },
+  { value: "stdin", label: "stdin" },
+];
+
+const pathModeOptions = computed<AppSelectOption<ScriptPathMode>[]>(() => [
+  { value: "file", label: t("scripts.pathFile") },
+  { value: "dir", label: t("scripts.pathDir") },
+]);
+
+const venvOptions = computed<AppSelectOption[]>(() =>
+  props.venvs.map((v) => ({
+    value: v.name,
+    label: v.pythonVersion ? `${v.name} (${v.pythonVersion})` : v.name,
+  })),
+);
+
+function optionsOf(param: ScriptParamDef): AppSelectOption[] {
+  return param.options.map((opt) => ({ value: opt, label: opt }));
+}
 
 /** 本地行数组：允许空 key 草稿行；同步回 draft.env 时再过滤。 */
 const envRows = ref<{ key: string; value: string }[]>([]);
@@ -153,15 +190,12 @@ function onTypeChange(index: number, type: ScriptParamType) {
     </label>
     <label class="field">
       <span>{{ t("scripts.venvBind") }}</span>
-      <select
-        :value="draft.venvName ?? ''"
-        @change="patch({ venvName: ($event.target as HTMLSelectElement).value || undefined })"
-      >
-        <option value="">{{ t("scripts.venvFollowGlobal") }}</option>
-        <option v-for="v in venvs" :key="v.name" :value="v.name">
-          {{ v.name }}<template v-if="v.pythonVersion"> ({{ v.pythonVersion }})</template>
-        </option>
-      </select>
+      <AppSelect
+        :model-value="draft.venvName ?? ''"
+        :options="venvOptions"
+        :unset-label="t('scripts.venvFollowGlobal')"
+        @update:model-value="(venvName) => patch({ venvName: venvName || undefined })"
+      />
       <span class="hint">{{ t("scripts.venvBindHint") }}</span>
     </label>
 
@@ -263,30 +297,16 @@ function onTypeChange(index: number, type: ScriptParamType) {
             />
           </div>
           <div class="row">
-            <select
-              :value="param.type"
-              @change="
-                onTypeChange(index, ($event.target as HTMLSelectElement).value as ScriptParamType)
-              "
-            >
-              <option value="string">string</option>
-              <option value="number">number</option>
-              <option value="boolean">boolean</option>
-              <option value="select">select</option>
-              <option value="path">path</option>
-            </select>
-            <select
-              :value="param.passAs"
-              @change="
-                updateParam(index, {
-                  passAs: ($event.target as HTMLSelectElement).value as 'env' | 'arg' | 'stdin',
-                })
-              "
-            >
-              <option value="env">env</option>
-              <option value="arg">arg</option>
-              <option value="stdin">stdin</option>
-            </select>
+            <AppSelect
+              :model-value="param.type"
+              :options="PARAM_TYPE_OPTIONS"
+              @update:model-value="(type) => onTypeChange(index, type)"
+            />
+            <AppSelect
+              :model-value="param.passAs"
+              :options="PASS_AS_OPTIONS"
+              @update:model-value="(passAs) => updateParam(index, { passAs })"
+            />
           </div>
           <div class="row">
             <label class="check">
@@ -315,18 +335,13 @@ function onTypeChange(index: number, type: ScriptParamType) {
             />
             {{ t("scripts.paramDefault") }}
           </label>
-          <select
-            v-else-if="param.type === 'select' && (param.options ?? []).length"
-            :value="param.default ?? ''"
-            @change="
-              updateParam(index, {
-                default: ($event.target as HTMLSelectElement).value || undefined,
-              })
-            "
-          >
-            <option value="">—</option>
-            <option v-for="opt in param.options" :key="opt" :value="opt">{{ opt }}</option>
-          </select>
+          <AppSelect
+            v-else-if="param.type === 'select' && param.options.length"
+            :model-value="param.default ?? ''"
+            :options="optionsOf(param)"
+            unset-label="—"
+            @update:model-value="(value) => updateParam(index, { default: value || undefined })"
+          />
           <AppInput
             v-else
             :model-value="param.default ?? ''"
@@ -346,18 +361,12 @@ function onTypeChange(index: number, type: ScriptParamType) {
               })
             "
           />
-          <select
+          <AppSelect
             v-if="param.type === 'path'"
-            :value="param.pathMode ?? 'file'"
-            @change="
-              updateParam(index, {
-                pathMode: ($event.target as HTMLSelectElement).value as 'file' | 'dir',
-              })
-            "
-          >
-            <option value="file">{{ t("scripts.pathFile") }}</option>
-            <option value="dir">{{ t("scripts.pathDir") }}</option>
-          </select>
+            :model-value="param.pathMode ?? 'file'"
+            :options="pathModeOptions"
+            @update:model-value="(pathMode) => updateParam(index, { pathMode })"
+          />
         </template>
       </div>
     </div>
@@ -392,7 +401,7 @@ function onTypeChange(index: number, type: ScriptParamType) {
 }
 
 .row > :deep(.app-input),
-.row > select {
+.row > .app-select {
   flex: 1;
   min-width: 0;
 }
@@ -498,14 +507,5 @@ function onTypeChange(index: number, type: ScriptParamType) {
   white-space: nowrap;
   color: var(--text);
   font-size: var(--text-sm);
-}
-
-select {
-  min-height: 36px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  padding: 0 var(--space-2);
 }
 </style>

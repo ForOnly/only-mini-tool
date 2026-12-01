@@ -90,6 +90,7 @@ export default {
     copyAll: "复制全文",
     fullText: "全文",
     wordList: "词条",
+    resultTabs: "结果视图",
     copyLog: "复制日志",
     copyLogEmpty: "尚未复制任何内容。",
     inspectorTitle: "识别结果",
@@ -148,6 +149,7 @@ export default {
     paramValues: "运行参数",
     noParams: "未定义参数。",
     logTitle: "运行日志",
+    panelTabs: "面板",
     logEmpty: "尚未运行。",
     logResize: "调节日志面板高度",
     editorLoadFailed: "编辑器加载失败",
@@ -208,6 +210,7 @@ export default {
   },
   terminal: {
     tabTitle: "终端",
+    tabsLabel: "会话标签",
     newTab: "新建会话",
     close: "关闭",
     exited: "已退出（退出码 {code}）",
