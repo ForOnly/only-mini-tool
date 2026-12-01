@@ -1,6 +1,8 @@
 export type { UiTheme } from "./UiTheme";
 export type { ColorScheme } from "./ColorScheme";
 export type { AppearanceDto } from "./AppearanceDto";
+export type { AppEvent } from "./AppEvent";
+export type { ScriptChanged } from "./ScriptChanged";
 export type { OcrRect } from "./OcrRect";
 export type { OcrWord } from "./OcrWord";
 export type { OcrResult } from "./OcrResult";

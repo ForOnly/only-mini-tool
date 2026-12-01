@@ -2,11 +2,13 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::appearance::{self, AppearanceHost};
 use crate::domain::{
-    AppearanceDto, OcrResult, OcrSettingsBundle, OcrSettingsSave, ScriptCreate, ScriptDto,
-    ScriptRunRequest, ScriptRunResult, ScriptSummary, ScriptUpdate, ScriptVenvSummary,
-    ScriptsSettingsBundle, ScriptsSettingsSave, SETTING_DEBUG_ENABLED, SETTING_UI_THEME,
+    AppEvent, AppearanceDto, OcrResult, OcrSettingsBundle, OcrSettingsSave, ScriptChanged,
+    ScriptCreate, ScriptDto, ScriptRunRequest, ScriptRunResult, ScriptSummary, ScriptUpdate,
+    ScriptVenvSummary, ScriptsSettingsBundle, ScriptsSettingsSave, SETTING_DEBUG_ENABLED,
+    SETTING_UI_THEME,
 };
 use crate::errors::AppError;
+use crate::infrastructure::events;
 use crate::services::log_service::LogService;
 use crate::services::ocr::OcrService;
 use crate::services::scripts::ScriptsService;
@@ -178,34 +180,64 @@ pub fn get_script(state: State<'_, AppState>, id: i64) -> Result<ScriptDto, AppE
 
 #[tauri::command]
 pub fn create_script(
+    app: AppHandle,
+    window: tauri::Window,
     state: State<'_, AppState>,
     payload: ScriptCreate,
 ) -> Result<ScriptDto, AppError> {
-    ScriptsService::create(&state.db, payload)
+    let created = ScriptsService::create(&state.db, payload)?;
+    notify_script_changed(&app, &window, created.id);
+    Ok(created)
 }
 
 #[tauri::command]
 pub async fn update_script(
     app: AppHandle,
+    window: tauri::Window,
     state: State<'_, AppState>,
     id: i64,
     payload: ScriptUpdate,
 ) -> Result<ScriptDto, AppError> {
-    ScriptsService::update(&app, &state.db, id, payload).await
+    let updated = ScriptsService::update(&app, &state.db, id, payload).await?;
+    notify_script_changed(&app, &window, id);
+    Ok(updated)
 }
 
 #[tauri::command]
-pub fn delete_script(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
-    ScriptsService::delete(&state.db, id)
+pub fn delete_script(
+    app: AppHandle,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<(), AppError> {
+    ScriptsService::delete(&state.db, id)?;
+    notify_script_changed(&app, &window, id);
+    Ok(())
 }
 
 #[tauri::command]
 pub fn rename_script(
+    app: AppHandle,
+    window: tauri::Window,
     state: State<'_, AppState>,
     id: i64,
     name: String,
 ) -> Result<ScriptDto, AppError> {
-    ScriptsService::rename(&state.db, id, name)
+    let renamed = ScriptsService::rename(&state.db, id, name)?;
+    notify_script_changed(&app, &window, id);
+    Ok(renamed)
+}
+
+/// 脚本增删改后广播，供其他窗口刷新（origin = 发起变更的窗口）。
+fn notify_script_changed(app: &AppHandle, window: &tauri::Window, script_id: i64) {
+    events::emit(
+        app,
+        AppEvent::ScriptChanged,
+        ScriptChanged {
+            script_id,
+            origin: window.label().to_string(),
+        },
+    );
 }
 
 #[tauri::command]

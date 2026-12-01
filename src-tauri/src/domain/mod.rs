@@ -85,10 +85,13 @@ pub struct OcrResult {
     pub text: String,
 }
 
+pub mod events;
 pub mod ocr_settings;
 pub mod script;
 pub mod settings;
 pub mod terminal;
+
+pub use events::{AppEvent, ScriptChanged};
 
 pub use ocr_settings::{
     OcrEngineFieldInfo, OcrEngineInfo, OcrFieldKind, OcrSettingsBundle, OcrSettingsSave,
@@ -130,6 +133,8 @@ ts_exports!(
     UiTheme,
     ColorScheme,
     AppearanceDto,
+    AppEvent,
+    ScriptChanged,
     OcrRect,
     OcrWord,
     OcrResult,

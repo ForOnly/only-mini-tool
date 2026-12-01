@@ -23,6 +23,7 @@
     "release:major": "node scripts/bump-version.mjs major --git-tag --push"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans": "5.3.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "@xterm/addon-fit": "^0.10.0",

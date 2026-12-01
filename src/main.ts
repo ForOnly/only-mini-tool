@@ -7,12 +7,20 @@ import { useDebug } from "./composables/useDebug";
 import { installDesktopGuards } from "./utils/desktopGuards";
 import ChildWindowRoot from "./windows/ChildWindowRoot.vue";
 import { resolveChildWindow } from "./windows";
+// 界面字体随包内置（仅拉丁字符集，中文由字体栈里的系统字体兜底）：
+// 不依赖 Google Fonts，离线或被墙时首屏不会被外链样式表阻塞
+import "@fontsource/ibm-plex-sans/latin-400.css";
+import "@fontsource/ibm-plex-sans/latin-500.css";
+import "@fontsource/ibm-plex-sans/latin-600.css";
+import "@fontsource/ibm-plex-sans/latin-700.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
 async function bootstrap() {
   const { refreshDebug } = useDebug();
-  const { refresh: refreshAppearance } = useAppearance();
+  const { refresh: refreshAppearance, watchRemote: watchAppearance } = useAppearance();
+  // 先订阅再取当前值：两者之间发生的主题变更不会漏
+  await watchAppearance();
   try {
     await refreshAppearance();
   } catch {

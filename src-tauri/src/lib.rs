@@ -17,15 +17,29 @@ use tauri::Manager;
 pub fn run() {
     let started = std::time::Instant::now();
     tauri::Builder::default()
+        // 须最先注册：第二个实例启动时由它接管——聚焦已有主窗口后自行退出
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .on_page_load(move |webview, payload| {
-            // 模块脚本执行完、阻塞样式表加载完后才触发，可近似前端启动完成时刻
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-                tracing::info!(
-                    "[startup] page loaded: label={} at={}ms",
-                    webview.label(),
-                    started.elapsed().as_millis()
-                );
+            match payload.event() {
+                // 页面开始加载时窗口已就绪：新建的子窗口在此补设原生主题
+                tauri::webview::PageLoadEvent::Started => {
+                    appearance::apply_to_window(webview.app_handle(), webview.label());
+                }
+                // 模块脚本执行完、阻塞样式表加载完后才触发，可近似前端启动完成时刻
+                tauri::webview::PageLoadEvent::Finished => {
+                    tracing::info!(
+                        "[startup] page loaded: label={} at={}ms",
+                        webview.label(),
+                        started.elapsed().as_millis()
+                    );
+                }
             }
         })
         .setup(move |app| {
@@ -107,7 +121,14 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, event| match event {
+        .run(|app, event| match event {
+            // 系统深浅色变化（仅原生主题为「跟随系统」的窗口会收到）
+            tauri::RunEvent::WindowEvent {
+                event: tauri::WindowEvent::ThemeChanged(theme),
+                ..
+            } => {
+                appearance::on_os_theme_changed(app, theme);
+            }
             // 窗口销毁：自动回收该窗口名下终端会话（覆盖子窗正常关闭与 webview 异常消亡）
             tauri::RunEvent::WindowEvent {
                 label,

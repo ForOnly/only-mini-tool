@@ -2,7 +2,7 @@
 /** 脚本编辑器子窗口：按脚本 ID 独立加载/编辑/保存（复用通用 CodeEditor +
  *  python 领域 providers——子窗为独立 JS 上下文，各自注册一次天然幂等）。
  *  跨窗同步：重新聚焦时拉取快照比对，非脏静默刷新、脏则三分支确认；并发保存仍以后写者胜出。
- *  dirty 关窗三分支确认；主题 3s 轮询跟随主窗。 */
+ *  dirty 关窗三分支确认；主题由入口注册的 appearance-changed 事件跟随。 */
 
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -14,7 +14,6 @@ import CodeEditor from "@/components/editor/CodeEditor.vue";
 import { loadMonaco } from "@/components/editor/monacoLoader";
 import { getScript, updateScript } from "@/api/scripts";
 import type { ScriptDto, ScriptUpdate } from "@/api/types";
-import { useAppearance } from "@/composables/useAppearance";
 import { useMessage } from "@/composables/useMessage";
 import { formatAppError } from "@/utils/error";
 import { registerPythonProviders, setParamsSchema } from "@/tools/scripts/monacoPython";
@@ -27,7 +26,6 @@ const props = defineProps<{
 
 const { t } = useI18n();
 const { success, error } = useMessage();
-const { refresh: refreshAppearance } = useAppearance();
 
 const script = ref<ScriptDto | null>(null);
 const body = ref("");
@@ -39,7 +37,6 @@ const closeConfirm = ref(false);
 const dirty = computed(() => body.value !== savedBody.value);
 
 let unlistenClose: (() => void) | null = null;
-let themeTimer: number | undefined;
 
 function report(err: unknown) {
   error(formatAppError(err, (key) => t(key)));
@@ -160,16 +157,12 @@ onMounted(async () => {
   });
   window.addEventListener("focus", onWindowFocus);
   document.addEventListener("visibilitychange", onVisibilityChange);
-  themeTimer = window.setInterval(() => {
-    void refreshAppearance();
-  }, 3000);
 });
 
 onUnmounted(() => {
   unlistenClose?.();
   window.removeEventListener("focus", onWindowFocus);
   document.removeEventListener("visibilitychange", onVisibilityChange);
-  if (themeTimer != undefined) window.clearInterval(themeTimer);
 });
 
 async function confirmCloseSave() {

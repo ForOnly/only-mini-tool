@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { getAppearance, getSetting, setSetting } from "@/api/settings";
 import type { AppearanceDto, ColorScheme, UiTheme } from "@/api/types";
 import { i18n } from "@/i18n";
+import { onAppEvent } from "@/platform/events";
 import { UI_THEME } from "@/settings/system/keys";
 import { formatAppError } from "@/utils/error";
 
@@ -39,6 +40,18 @@ export function useAppearance() {
     }
   }
 
+  /** 订阅后端主题广播；每个窗口由入口注册一次。 */
+  async function watchRemote(): Promise<void> {
+    try {
+      await onAppEvent("appearance-changed", (dto) => {
+        appearance.value = dto;
+        applyDocumentScheme(dto.resolved);
+      });
+    } catch {
+      /* 非 Tauri 环境：没有事件源 */
+    }
+  }
+
   async function loadStoredTheme(): Promise<UiTheme> {
     const value = await getSetting(UI_THEME);
     if (value === "light" || value === "dark" || value === "system") {
@@ -51,6 +64,7 @@ export function useAppearance() {
     appearance,
     errorMessage,
     refresh,
+    watchRemote,
     setTheme,
     loadStoredTheme,
   };
