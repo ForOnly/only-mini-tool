@@ -15,7 +15,9 @@
 
 ## 技术栈
 
-Tauri 2 · Rust / Tokio · Vue 3 + TypeScript + Vite · SQLite WAL · vue-i18n · mise
+Tauri 2 · Rust / Tokio · Vue 3 + TypeScript + Vite · Pinia · Vue Router · Reka UI（headless）· SQLite WAL · vue-i18n · mise
+
+前端质量门禁：ESLint + Prettier + Vitest；本地 `mise run ci` 九项对齐 GitHub Actions。
 
 ## 运行环境
 
@@ -97,7 +99,7 @@ node scripts/bump-version.mjs patch --git-tag --push  # tag 后 push
 ## 目录结构（摘要）
 
 ```
-src/                 # Vue 前端（api / composables / components / tools）
+src/                 # Vue 前端（api / router / composables / components / shell / styles / tools）
 src-tauri/src/       # Rust 后端（commands → services → repository）
 doc/                 # 权威产品与工程文档
 mise.toml            # 工具链与任务
