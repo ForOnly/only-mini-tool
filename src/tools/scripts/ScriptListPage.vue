@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { onDeactivated, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
@@ -6,14 +7,15 @@ import { useRouter } from "vue-router";
 import AppButton from "@/components/common/AppButton.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import AppInput from "@/components/common/AppInput.vue";
-import { useMessage } from "@/composables/useMessage";
-import { useScripts, type ScriptTemplate } from "@/tools/scripts/useScripts";
+import { useMessageStore } from "@/composables/messageStore";
+import { useScriptsStore, type ScriptTemplate } from "@/tools/scripts/scriptsStore";
 import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
-const { success, error } = useMessage();
+const { success, error } = useMessageStore();
 const router = useRouter();
-const { list, listLoaded, refreshList, createNew, rename, remove, openEditor } = useScripts();
+const { list, listLoaded } = storeToRefs(useScriptsStore());
+const { refreshList, createNew, rename, remove, openEditor } = useScriptsStore();
 
 const createOpen = ref(false);
 const createName = ref("");

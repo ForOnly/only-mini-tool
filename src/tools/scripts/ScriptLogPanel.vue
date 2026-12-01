@@ -6,7 +6,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import type { ScriptRunResult } from "@/api/types";
 
 const props = defineProps<{
@@ -15,7 +15,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const { success } = useMessage();
+const { success } = useMessageStore();
 
 const command = computed(() => props.result?.command ?? "");
 

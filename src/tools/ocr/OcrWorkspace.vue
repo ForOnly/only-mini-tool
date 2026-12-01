@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { computed, onActivated, onMounted, ref } from "vue";
 
 import ImageCanvas from "@/tools/ocr/ImageCanvas.vue";
 import ResultInspector from "@/tools/ocr/ResultInspector.vue";
-import { useInspectorSize } from "@/tools/ocr/useInspectorSize";
-import { useOcrSettings } from "@/tools/ocr/useOcrSettings";
+import { useInspectorSizeStore } from "@/tools/ocr/inspectorSizeStore";
+import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 
 defineOptions({ name: "OcrWorkspace" });
 
-const { inspectorPlacement, load } = useOcrSettings();
-const { widthPx, heightPx, ensureHeight } = useInspectorSize();
+const { inspectorPlacement } = storeToRefs(useOcrSettingsStore());
+const { load } = useOcrSettingsStore();
+const { widthPx, heightPx } = storeToRefs(useInspectorSizeStore());
+const { ensureHeight } = useInspectorSizeStore();
 const inspectorCollapsed = ref(false);
 const workspaceEl = ref<HTMLElement | null>(null);
 

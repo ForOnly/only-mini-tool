@@ -1,14 +1,16 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { UiTheme } from "@/api/types";
-import { useAppearance } from "@/composables/useAppearance";
-import { useMessage } from "@/composables/useMessage";
+import { useAppearanceStore } from "@/composables/appearanceStore";
+import { useMessageStore } from "@/composables/messageStore";
 
 const { t } = useI18n();
-const { appearance, errorMessage, refresh, setTheme } = useAppearance();
-const { error } = useMessage();
+const { appearance, errorMessage } = storeToRefs(useAppearanceStore());
+const { refresh, setTheme } = useAppearanceStore();
+const { error } = useMessageStore();
 
 const options: { value: UiTheme; labelKey: string }[] = [
   { value: "system", labelKey: "settings.themeSystem" },

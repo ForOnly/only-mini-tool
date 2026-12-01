@@ -6,7 +6,7 @@ import { onMounted, watch } from "vue";
 import CodeEditor from "@/components/editor/CodeEditor.vue";
 import { loadMonaco } from "@/components/editor/monacoLoader";
 import type { ScriptParamDef } from "@/api/types";
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
 import { registerPythonProviders, setParamsSchema } from "@/tools/scripts/monacoPython";
 
@@ -20,7 +20,7 @@ const emit = defineEmits<{
   save: [];
 }>();
 
-const { error: errorMessage } = useMessage();
+const { error: errorMessage } = useMessageStore();
 
 onMounted(async () => {
   try {

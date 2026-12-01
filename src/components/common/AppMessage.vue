@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 
-import type { MessageItem } from "@/composables/useMessage";
+import type { MessageItem } from "@/composables/messageStore";
 
 defineProps<{
   item: MessageItem;

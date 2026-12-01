@@ -3,13 +3,13 @@ import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
 
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
 
 /** 无边框窗口：最小化 / 最大化 / 关闭与最大化态。 */
 export function useWindowControls() {
   const { t } = useI18n();
-  const { error } = useMessage();
+  const { error } = useMessageStore();
   const isMaximized = ref(false);
   let unlisten: (() => void) | null = null;
 

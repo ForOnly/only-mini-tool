@@ -11,9 +11,9 @@ import AppButton from "@/components/common/AppButton.vue";
 import TerminalView from "@/components/terminal/TerminalView.vue";
 import { resolveScriptTerminal, terminalList } from "@/api/terminal";
 import type { TerminalCreatePayload } from "@/api/types";
-import { useTerminalSessions } from "@/components/terminal/useTerminalSessions";
+import { useTerminalSessionsStore } from "@/components/terminal/terminalSessionsStore";
 import { openChildWindow } from "@/platform/childWindow";
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
 
 const props = defineProps<{
@@ -23,8 +23,8 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const { error } = useMessage();
-const { disposeSession, getSession, reapSession } = useTerminalSessions();
+const { error } = useMessageStore();
+const { disposeSession, getSession, reapSession } = useTerminalSessionsStore();
 
 const config = ref<TerminalCreatePayload | null>(null);
 const venvName = ref<string | null>(null);

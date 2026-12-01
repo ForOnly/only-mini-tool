@@ -1,7 +1,8 @@
 import type { Component } from "vue";
+import type { StoreDefinition } from "pinia";
 import type { RouteRecordRaw } from "vue-router";
 
-/** 工具会话控制器：关闭时由 toolSession 经 registry 调度。 */
+/** 工具会话控制器：关闭时由 toolSession 经 registry 调度，只做资源释放。 */
 export interface ToolSessionController {
   dispose: () => Promise<void>;
 }
@@ -20,5 +21,7 @@ export interface ToolDefinition {
   persistOnDeactivate?: boolean;
   /** 工具自有配置段（动态 import）；无则 Launcher「配置」禁用 */
   settingsSection?: () => Promise<{ default: Component }>;
+  /** 工具级状态；关闭工具时整体 $dispose，下次使用即全新实例 */
+  stores?: StoreDefinition[];
   session?: ToolSessionController;
 }

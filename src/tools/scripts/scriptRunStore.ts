@@ -1,13 +1,14 @@
 import { ref } from "vue";
+import { defineStore } from "pinia";
 
 import type { ScriptRunResult } from "@/api/types";
 import { cancelScriptRun, runScript } from "@/api/scripts";
 
-const running = ref(false);
-const startedAt = ref<number | null>(null);
-const lastResult = ref<ScriptRunResult | null>(null);
+export const useScriptRunStore = defineStore("scriptRun", () => {
+  const running = ref(false);
+  const startedAt = ref<number | null>(null);
+  const lastResult = ref<ScriptRunResult | null>(null);
 
-export function useScriptRun() {
   async function run(scriptId: number, params: Record<string, string>) {
     running.value = true;
     startedAt.value = Date.now();
@@ -32,19 +33,6 @@ export function useScriptRun() {
     lastResult.value = null;
   }
 
-  async function resetSession() {
-    if (running.value) {
-      try {
-        await cancelScriptRun();
-      } catch {
-        /* ignore */
-      }
-    }
-    running.value = false;
-    startedAt.value = null;
-    lastResult.value = null;
-  }
-
   return {
     running,
     startedAt,
@@ -52,6 +40,5 @@ export function useScriptRun() {
     run,
     cancel,
     clearLog,
-    resetSession,
   };
-}
+});

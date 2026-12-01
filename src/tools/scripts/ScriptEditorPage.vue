@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
@@ -11,15 +12,15 @@ import ScriptParamForm from "@/tools/scripts/ScriptParamForm.vue";
 import ScriptRunBar from "@/tools/scripts/ScriptRunBar.vue";
 import { getScript, listScriptVenvs } from "@/api/scripts";
 import type { ScriptDto, ScriptVenvSummary } from "@/api/types";
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { openChildWindow } from "@/platform/childWindow";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
-import { useScriptRun } from "@/tools/scripts/useScriptRun";
-import { snapshotKey, useScripts } from "@/tools/scripts/useScripts";
+import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
+import { snapshotKey, useScriptsStore } from "@/tools/scripts/scriptsStore";
 import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
-const { success, error } = useMessage();
+const { success, error } = useMessageStore();
 const router = useRouter();
 
 /** 左栏宽度：窄窗安全 clamp（min 不大于 max，避免挤爆 Monaco） */
@@ -79,17 +80,10 @@ async function loadVenvs() {
 onMounted(() => {
   void loadVenvs();
 });
-const {
-  current,
-  draft,
-  dirty,
-  paramValues,
-  setParamValue,
-  save,
-  discardDraft,
-  persistParamValues,
-} = useScripts();
-const { running, startedAt, lastResult, run, cancel } = useScriptRun();
+const { current, draft, dirty, paramValues } = storeToRefs(useScriptsStore());
+const { setParamValue, save, discardDraft, persistParamValues } = useScriptsStore();
+const { running, startedAt, lastResult } = storeToRefs(useScriptRunStore());
+const { run, cancel } = useScriptRunStore();
 
 const saving = ref(false);
 const leaveOpen = ref(false);

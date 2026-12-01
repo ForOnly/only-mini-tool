@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ScriptDto } from "@/api/types";
 
-import { snapshotKey } from "./useScripts";
+import { snapshotKey } from "./scriptsStore";
 
 function makeDto(overrides: Partial<ScriptDto> = {}): ScriptDto {
   return {

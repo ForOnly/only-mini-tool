@@ -1,4 +1,5 @@
 import { computed, ref } from "vue";
+import { defineStore } from "pinia";
 
 import type { ScriptDto, ScriptParamDef, ScriptSummary } from "@/api/types";
 import {
@@ -54,13 +55,6 @@ print("types:", type(params.limit), type(params.debug))
 
 const PARAMS_STORAGE_PREFIX = "scripts.params.";
 
-const list = ref<ScriptSummary[]>([]);
-const current = ref<ScriptDto | null>(null);
-const draft = ref<ScriptDto | null>(null);
-const paramValues = ref<Record<string, string>>({});
-const busy = ref(false);
-const listLoaded = ref(false);
-
 /** 脚本内容快照键（跨窗口变更比对用——全字段，比 updatedAt 秒级精度可靠）。 */
 export function snapshotKey(dto: ScriptDto): string {
   return JSON.stringify({
@@ -75,44 +69,6 @@ export function snapshotKey(dto: ScriptDto): string {
   });
 }
 
-const dirty = computed(() => {
-  if (!current.value || !draft.value) return false;
-  return snapshotKey(current.value) !== snapshotKey(draft.value);
-});
-
-function loadParamValues(id: number) {
-  try {
-    const raw = localStorage.getItem(PARAMS_STORAGE_PREFIX + id);
-    if (!raw) {
-      paramValues.value = {};
-      return;
-    }
-    paramValues.value = JSON.parse(raw) as Record<string, string>;
-  } catch {
-    paramValues.value = {};
-  }
-}
-
-function persistParamValues(id: number) {
-  localStorage.setItem(PARAMS_STORAGE_PREFIX + id, JSON.stringify(paramValues.value));
-}
-
-function applyDefaultsFromSchema(schema: ScriptParamDef[]) {
-  const next = { ...paramValues.value };
-  for (const def of schema) {
-    if (next[def.key] === undefined || next[def.key] === "") {
-      if (def.default !== undefined && def.default !== null) {
-        next[def.key] = String(def.default);
-      } else if (def.type === "boolean") {
-        next[def.key] = "false";
-      } else {
-        next[def.key] = next[def.key] ?? "";
-      }
-    }
-  }
-  paramValues.value = next;
-}
-
 function cloneDto(dto: ScriptDto): ScriptDto {
   return structuredClone(dto);
 }
@@ -125,8 +81,53 @@ function normalizeEnv(env: ScriptDto["env"] | undefined): { [key in string]?: st
   return out;
 }
 
-/** 脚本库业务单例。页面切换由路由负责，这里只管数据。 */
-export function useScripts() {
+/** 脚本库数据。页面切换由路由负责；关闭工具时整店销毁，不逐项重置。 */
+export const useScriptsStore = defineStore("scripts", () => {
+  const list = ref<ScriptSummary[]>([]);
+  const current = ref<ScriptDto | null>(null);
+  const draft = ref<ScriptDto | null>(null);
+  const paramValues = ref<Record<string, string>>({});
+  const busy = ref(false);
+  const listLoaded = ref(false);
+
+  const dirty = computed(() => {
+    if (!current.value || !draft.value) return false;
+    return snapshotKey(current.value) !== snapshotKey(draft.value);
+  });
+
+  function loadParamValues(id: number) {
+    try {
+      const raw = localStorage.getItem(PARAMS_STORAGE_PREFIX + id);
+      if (!raw) {
+        paramValues.value = {};
+        return;
+      }
+      paramValues.value = JSON.parse(raw) as Record<string, string>;
+    } catch {
+      paramValues.value = {};
+    }
+  }
+
+  function persistParamValues(id: number) {
+    localStorage.setItem(PARAMS_STORAGE_PREFIX + id, JSON.stringify(paramValues.value));
+  }
+
+  function applyDefaultsFromSchema(schema: ScriptParamDef[]) {
+    const next = { ...paramValues.value };
+    for (const def of schema) {
+      if (next[def.key] === undefined || next[def.key] === "") {
+        if (def.default !== undefined && def.default !== null) {
+          next[def.key] = String(def.default);
+        } else if (def.type === "boolean") {
+          next[def.key] = "false";
+        } else {
+          next[def.key] = next[def.key] ?? "";
+        }
+      }
+    }
+    paramValues.value = next;
+  }
+
   async function refreshList() {
     list.value = await listScripts();
     listLoaded.value = true;
@@ -210,15 +211,6 @@ export function useScripts() {
     }
   }
 
-  async function resetSession() {
-    list.value = [];
-    current.value = null;
-    draft.value = null;
-    paramValues.value = {};
-    listLoaded.value = false;
-    busy.value = false;
-  }
-
   return {
     list,
     current,
@@ -236,6 +228,5 @@ export function useScripts() {
     discardDraft,
     setParamValue,
     persistParamValues,
-    resetSession,
   };
-}
+});

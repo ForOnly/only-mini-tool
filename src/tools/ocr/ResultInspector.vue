@@ -1,13 +1,14 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppPanel from "@/components/common/AppPanel.vue";
-import { useMessage } from "@/composables/useMessage";
-import { useInspectorSize } from "@/tools/ocr/useInspectorSize";
-import { useOcr } from "@/tools/ocr/useOcr";
-import { useOcrSettings } from "@/tools/ocr/useOcrSettings";
+import { useMessageStore } from "@/composables/messageStore";
+import { useInspectorSizeStore } from "@/tools/ocr/inspectorSizeStore";
+import { useOcrStore } from "@/tools/ocr/ocrStore";
+import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 
 defineOptions({ name: "ResultInspector" });
 
@@ -16,25 +17,23 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const { success, error } = useMessage();
+const { success, error } = useMessageStore();
 const {
   words,
   fullText,
   highlightIndex,
-  setHighlight,
   hasImage,
   busy,
   lastError,
   cancelled,
-  runRecognize,
-  cancelInFlight,
   revealSeq,
   revealIndex,
   copyLog,
-  copyText: copyAndLog,
-} = useOcr();
-const { inspectorPlacement } = useOcrSettings();
-const { widthPx, heightPx, setWidth, setHeight } = useInspectorSize();
+} = storeToRefs(useOcrStore());
+const { setHighlight, runRecognize, cancelInFlight, copyText: copyAndLog } = useOcrStore();
+const { inspectorPlacement } = storeToRefs(useOcrSettingsStore());
+const { widthPx, heightPx } = storeToRefs(useInspectorSizeStore());
+const { setWidth, setHeight } = useInspectorSizeStore();
 
 const open = ref(true);
 /** 词条 / 全文 / 复制日志 */

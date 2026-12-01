@@ -1,11 +1,12 @@
 import { ref } from "vue";
+import { defineStore } from "pinia";
 
 import { getSetting, setSetting } from "@/api/settings";
 import { DEBUG_ENABLED } from "@/settings/system/keys";
 
-const debugEnabled = ref(false);
+export const useDebugStore = defineStore("debug", () => {
+  const debugEnabled = ref(false);
 
-export function useDebug() {
   async function refreshDebug(): Promise<void> {
     debugEnabled.value = (await getSetting(DEBUG_ENABLED)) === "true";
   }
@@ -20,4 +21,4 @@ export function useDebug() {
     refreshDebug,
     setDebugEnabled,
   };
-}
+});

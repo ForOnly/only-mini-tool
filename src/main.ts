@@ -1,8 +1,10 @@
+import { setActivePinia } from "pinia";
 import { createApp } from "vue";
 
 import { i18n } from "./i18n";
-import { useAppearance } from "./composables/useAppearance";
-import { useDebug } from "./composables/useDebug";
+import { pinia } from "./pinia";
+import { useAppearanceStore } from "./composables/appearanceStore";
+import { useDebugStore } from "./composables/debugStore";
 import { installDesktopGuards } from "./utils/desktopGuards";
 import ChildWindowRoot from "./windows/ChildWindowRoot.vue";
 import { resolveChildWindow } from "./windows";
@@ -16,8 +18,10 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 
 async function bootstrap() {
-  const { refreshDebug } = useDebug();
-  const { refresh: refreshAppearance, watchRemote: watchAppearance } = useAppearance();
+  // 启动引导在 createApp 之前就要用 store，先手动激活（app.use 时会再设一次）
+  setActivePinia(pinia);
+  const { refreshDebug } = useDebugStore();
+  const { refresh: refreshAppearance, watchRemote: watchAppearance } = useAppearanceStore();
   // 先订阅再取当前值：两者之间发生的主题变更不会漏
   await watchAppearance();
   try {
@@ -34,7 +38,7 @@ async function bootstrap() {
   // 子窗口：同 bundle 查询参数分发裸根组件（终端/编辑器拖出）
   const spec = resolveChildWindow(new URLSearchParams(window.location.search));
   if (spec) {
-    createApp(ChildWindowRoot, { spec }).use(i18n).mount("#app");
+    createApp(ChildWindowRoot, { spec }).use(i18n).use(pinia).mount("#app");
     return;
   }
   // 壳与路由只在主窗口加载，不进子窗口的启动路径
@@ -42,7 +46,7 @@ async function bootstrap() {
     import("./App.vue"),
     import("./router"),
   ]);
-  createApp(App).use(i18n).use(router).mount("#app");
+  createApp(App).use(i18n).use(pinia).use(router).mount("#app");
 }
 
 void bootstrap();

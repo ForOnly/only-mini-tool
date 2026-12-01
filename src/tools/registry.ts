@@ -1,9 +1,14 @@
 import { markRaw } from "vue";
 
 import type { ToolDefinition } from "@/platform/toolTypes";
+import { useInspectorSizeStore } from "@/tools/ocr/inspectorSizeStore";
+import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 import { ocrSession } from "@/tools/ocr/session";
+import { useOcrStore } from "@/tools/ocr/ocrStore";
 import OcrToolIcon from "@/tools/ocr/OcrToolIcon.vue";
 import { scriptsSession } from "@/tools/scripts/session";
+import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
+import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import ScriptToolIcon from "@/tools/scripts/ScriptToolIcon.vue";
 
 export type { ToolDefinition } from "@/platform/toolTypes";
@@ -20,6 +25,7 @@ export const tools: ToolDefinition[] = [
     routes: [{ path: "", name: "page:ocr", component: () => import("@/tools/ocr/OcrStage.vue") }],
     persistOnDeactivate: true,
     settingsSection: () => import("@/tools/ocr/OcrSettingsSection.vue"),
+    stores: [useOcrStore, useOcrSettingsStore, useInspectorSizeStore],
     session: ocrSession,
   },
   {
@@ -48,6 +54,7 @@ export const tools: ToolDefinition[] = [
     ],
     persistOnDeactivate: true,
     settingsSection: () => import("@/tools/scripts/ScriptSettingsSection.vue"),
+    stores: [useScriptsStore, useScriptRunStore],
     session: scriptsSession,
   },
 ];

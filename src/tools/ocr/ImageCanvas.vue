@@ -1,19 +1,20 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { nextTick, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import AppEmpty from "@/components/common/AppEmpty.vue";
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import OcrBox from "@/tools/ocr/OcrBox.vue";
-import { useOcr } from "@/tools/ocr/useOcr";
+import { useOcrStore } from "@/tools/ocr/ocrStore";
 import { useOcrActions } from "@/tools/ocr/useOcrActions";
 
 defineOptions({ name: "ImageCanvas" });
 
 const { t } = useI18n();
-const { success, error } = useMessage();
+const { success, error } = useMessageStore();
 const canvasEl = ref<HTMLElement | null>(null);
 
 const menuOpen = ref(false);
@@ -32,6 +33,8 @@ const {
   busy,
   imageNaturalWidth,
   imageNaturalHeight,
+} = storeToRefs(useOcrStore());
+const {
   setHighlight,
   revealWord,
   zoomAt,
@@ -43,7 +46,7 @@ const {
   openFile,
   pasteImage,
   copyText,
-} = useOcr();
+} = useOcrStore();
 
 const { items: actionItems, run: runAction } = useOcrActions();
 

@@ -1,6 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { computed, ref } from "vue";
+import { defineStore } from "pinia";
 
 import {
   cancelRecognize,
@@ -12,7 +13,7 @@ import {
   stageImageFile,
 } from "@/api/ocr";
 import type { OcrResult } from "@/api/types";
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { i18n } from "@/i18n";
 import { copyTextToClipboard, extFromImageBlob } from "@/tools/ocr/copyText";
 import { formatAppError, getErrorCode } from "@/utils/error";
@@ -22,29 +23,6 @@ export type CopyLogEntry = {
   text: string;
   at: number;
 };
-
-const imagePath = ref<string | null>(null);
-const imageUrl = ref<string | null>(null);
-const result = ref<OcrResult | null>(null);
-const busy = ref(false);
-const boxesVisible = ref(true);
-const highlightIndex = ref<number | null>(null);
-const zoom = ref(1);
-const panX = ref(0);
-const panY = ref(0);
-const lastError = ref<string | null>(null);
-/** 上次识别被取消：结果为空但不是「识别完成无文字」，展示要区分 */
-const cancelled = ref(false);
-const imageNaturalWidth = ref(0);
-const imageNaturalHeight = ref(0);
-/** 画布双击等主动定位列表项（与 hover 高亮分离）。 */
-const revealIndex = ref<number | null>(null);
-const revealSeq = ref(0);
-/** 本会话复制历史（换图 / 清除时清空）。 */
-const copyLog = ref<CopyLogEntry[]>([]);
-
-/** 关闭/清除/取消时递增，丢弃进行中的识别写回。 */
-let sessionGen = 0;
 
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 5;
@@ -60,42 +38,65 @@ function errMsg(error: unknown): string {
   return formatAppError(error, tr);
 }
 
-function stale(gen: number): boolean {
-  return gen !== sessionGen;
-}
-
-function warnBusyBlocked() {
-  useMessage().warning(tr("ocr.busyBlocked"));
-}
-
 function revokeDisplayUrl(url: string | null) {
   if (url && url.startsWith("blob:")) {
     URL.revokeObjectURL(url);
   }
 }
 
-function setDisplayUrl(next: string) {
-  revokeDisplayUrl(imageUrl.value);
-  imageUrl.value = next;
-}
+export const useOcrStore = defineStore("ocr", () => {
+  const imagePath = ref<string | null>(null);
+  const imageUrl = ref<string | null>(null);
+  const result = ref<OcrResult | null>(null);
+  const busy = ref(false);
+  const boxesVisible = ref(true);
+  const highlightIndex = ref<number | null>(null);
+  const zoom = ref(1);
+  const panX = ref(0);
+  const panY = ref(0);
+  const lastError = ref<string | null>(null);
+  /** 上次识别被取消：结果为空但不是「识别完成无文字」，展示要区分 */
+  const cancelled = ref(false);
+  const imageNaturalWidth = ref(0);
+  const imageNaturalHeight = ref(0);
+  /** 画布双击等主动定位列表项（与 hover 高亮分离）。 */
+  const revealIndex = ref<number | null>(null);
+  const revealSeq = ref(0);
+  /** 本会话复制历史（换图 / 清除时清空）。 */
+  const copyLog = ref<CopyLogEntry[]>([]);
 
-function clearCopyLog() {
-  copyLog.value = [];
-}
+  /** 关闭/清除/取消时递增，丢弃进行中的识别写回。 */
+  let sessionGen = 0;
 
-function appendCopyLog(text: string) {
-  const entry: CopyLogEntry = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    text,
-    at: Date.now(),
-  };
-  copyLog.value = [entry, ...copyLog.value].slice(0, COPY_LOG_MAX);
-}
-
-export function useOcr() {
   const hasImage = computed(() => !!imagePath.value);
   const words = computed(() => result.value?.words ?? []);
   const fullText = computed(() => result.value?.text ?? "");
+
+  function stale(gen: number): boolean {
+    return gen !== sessionGen;
+  }
+
+  function warnBusyBlocked() {
+    useMessageStore().warning(tr("ocr.busyBlocked"));
+  }
+
+  function setDisplayUrl(next: string) {
+    revokeDisplayUrl(imageUrl.value);
+    imageUrl.value = next;
+  }
+
+  function clearCopyLog() {
+    copyLog.value = [];
+  }
+
+  function appendCopyLog(text: string) {
+    const entry: CopyLogEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      text,
+      at: Date.now(),
+    };
+    copyLog.value = [entry, ...copyLog.value].slice(0, COPY_LOG_MAX);
+  }
 
   function setHighlight(index: number | null) {
     highlightIndex.value = index;
@@ -361,21 +362,12 @@ export function useOcr() {
     return true;
   }
 
-  async function resetSession() {
+  /** 释放在途识别与临时文件。关闭工具时由 session 调用，状态随 store 销毁。 */
+  async function release() {
     sessionGen += 1;
-    busy.value = false;
-    imagePath.value = null;
     revokeDisplayUrl(imageUrl.value);
     imageUrl.value = null;
-    result.value = null;
-    highlightIndex.value = null;
-    lastError.value = null;
-    cancelled.value = false;
-    clearCopyLog();
-    resetView();
-    imageNaturalWidth.value = 0;
-    imageNaturalHeight.value = 0;
-    useMessage().dismissByKey("ocr.lastError");
+    useMessageStore().dismissByKey("ocr.lastError");
     try {
       await cancelRecognize();
     } catch {
@@ -388,8 +380,19 @@ export function useOcr() {
     }
   }
 
+  /** 工具内「清除」：页面还挂着，状态原地归零。 */
   async function clear() {
-    await resetSession();
+    imagePath.value = null;
+    result.value = null;
+    highlightIndex.value = null;
+    lastError.value = null;
+    cancelled.value = false;
+    busy.value = false;
+    clearCopyLog();
+    resetView();
+    imageNaturalWidth.value = 0;
+    imageNaturalHeight.value = 0;
+    await release();
   }
 
   return {
@@ -429,9 +432,9 @@ export function useOcr() {
     rotateClockwise,
     toggleBoxes,
     clear,
-    resetSession,
+    release,
     runRecognize,
     cancelInFlight,
     copyText,
   };
-}
+});

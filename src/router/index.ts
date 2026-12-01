@@ -4,7 +4,7 @@ import SettingsView from "@/settings/SettingsView.vue";
 import ToolConfigView from "@/shell/ToolConfigView.vue";
 import ToolLauncher from "@/shell/ToolLauncher.vue";
 import ToolStageView from "@/shell/ToolStageView.vue";
-import { useToolSession } from "@/platform/toolSession";
+import { useToolSessionStore } from "@/platform/toolSessionStore";
 import { tools } from "@/tools/registry";
 
 declare module "vue-router" {
@@ -55,7 +55,7 @@ export const router = createRouter({
 const lastToolPaths = new Map<string, string>();
 
 export function toolEntryPath(toolId: string): string {
-  if (!useToolSession().isRunning(toolId)) {
+  if (!useToolSessionStore().isRunning(toolId)) {
     return `/tool/${toolId}`;
   }
   return lastToolPaths.get(toolId) ?? `/tool/${toolId}`;
@@ -65,12 +65,12 @@ router.beforeEach(async (to, from) => {
   // 离开工具去桌面：按工具声明决定保活还是销毁；去设置页不打扰
   const fromTool = from.meta.tool;
   if (fromTool && to.meta.tool !== fromTool && to.name !== "settings") {
-    await useToolSession().deactivate();
+    await useToolSessionStore().deactivate();
   }
   // 进入工具前先开会话（等待进行中的销毁结束）
   const toTool = to.meta.tool;
-  if (toTool && !useToolSession().isRunning(toTool)) {
-    await useToolSession().open(toTool);
+  if (toTool && !useToolSessionStore().isRunning(toTool)) {
+    await useToolSessionStore().open(toTool);
   }
 });
 

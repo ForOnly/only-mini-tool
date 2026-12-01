@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import AppMessage from "@/components/common/AppMessage.vue";
-import { useMessage } from "@/composables/useMessage";
+import { storeToRefs } from "pinia";
 
-const { messages, dismiss } = useMessage();
+import AppMessage from "@/components/common/AppMessage.vue";
+import { useMessageStore } from "@/composables/messageStore";
+
+const { messages } = storeToRefs(useMessageStore());
+const { dismiss } = useMessageStore();
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { defineStore } from "pinia";
 
 export type MessageType = "success" | "error" | "info" | "warning";
 
@@ -20,10 +21,6 @@ export interface MessageShowOptions {
   key?: string;
 }
 
-const messages = ref<MessageItem[]>([]);
-const timers = new Map<number, number>();
-let seq = 0;
-
 const MAX_VISIBLE = 3;
 
 const DEFAULT_DURATION: Record<MessageType, number> = {
@@ -33,29 +30,33 @@ const DEFAULT_DURATION: Record<MessageType, number> = {
   error: 0,
 };
 
-function clearTimer(id: number) {
-  const timer = timers.get(id);
-  if (timer !== undefined) {
-    clearTimeout(timer);
-    timers.delete(id);
-  }
-}
+export const useMessageStore = defineStore("message", () => {
+  const messages = ref<MessageItem[]>([]);
+  const timers = new Map<number, number>();
+  let seq = 0;
 
-function trimQueue() {
-  while (messages.value.length > MAX_VISIBLE) {
-    const drop =
-      messages.value.find((m) => !m.sticky && !m.key) ??
-      messages.value.find((m) => !m.sticky) ??
-      messages.value[0];
-    if (!drop) {
-      break;
+  function clearTimer(id: number) {
+    const timer = timers.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timers.delete(id);
     }
-    clearTimer(drop.id);
-    messages.value = messages.value.filter((m) => m.id !== drop.id);
   }
-}
 
-export function useMessage() {
+  function trimQueue() {
+    while (messages.value.length > MAX_VISIBLE) {
+      const drop =
+        messages.value.find((m) => !m.sticky && !m.key) ??
+        messages.value.find((m) => !m.sticky) ??
+        messages.value[0];
+      if (!drop) {
+        break;
+      }
+      clearTimer(drop.id);
+      messages.value = messages.value.filter((m) => m.id !== drop.id);
+    }
+  }
+
   function dismiss(id: number) {
     clearTimer(id);
     messages.value = messages.value.filter((m) => m.id !== id);
@@ -123,4 +124,4 @@ export function useMessage() {
     dismiss,
     dismissByKey,
   };
-}
+});

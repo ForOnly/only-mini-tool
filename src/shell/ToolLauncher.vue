@@ -8,14 +8,14 @@ import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
 import ToolCard from "@/components/common/ToolCard.vue";
 import { toolEntryPath } from "@/router";
-import { useToolSession } from "@/platform/toolSession";
+import { useToolSessionStore } from "@/platform/toolSessionStore";
 import { tools } from "@/tools/registry";
 
 const MENU_HALF = 68;
 
 const { t } = useI18n();
 const router = useRouter();
-const session = useToolSession();
+const session = useToolSessionStore();
 
 const sortedTools = computed(() => [...tools].sort((a, b) => a.order - b.order));
 

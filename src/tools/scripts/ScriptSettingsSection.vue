@@ -18,11 +18,11 @@ import {
 import { setSetting } from "@/api/settings";
 import type { ScriptVenvSummary } from "@/api/types";
 import { openChildWindow } from "@/platform/childWindow";
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
-const { success, error } = useMessage();
+const { success, error } = useMessageStore();
 
 const pythonPath = ref("python");
 const defaultWorkspace = ref("");

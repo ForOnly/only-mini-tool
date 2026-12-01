@@ -1,4 +1,5 @@
 import { computed, ref } from "vue";
+import { defineStore } from "pinia";
 
 import { getOcrSettings, saveOcrSettings } from "@/api/ocr";
 import type { OcrEngineInfo, OcrSettingsBundle } from "@/api/types";
@@ -11,19 +12,19 @@ import {
 } from "@/tools/ocr/settings";
 import { formatAppError } from "@/utils/error";
 
-const engines = ref<OcrEngineInfo[]>([]);
-const values = ref<Record<string, string>>({});
-const activeEngine = ref(DEFAULT_OCR_ACTIVE_ENGINE);
-const timeoutMs = ref(DEFAULT_OCR_TIMEOUT_MS);
-const inspectorPlacement = ref<OcrInspectorPlacement>(DEFAULT_OCR_INSPECTOR_PLACEMENT);
-const busy = ref(false);
-const errorMessage = ref<string | null>(null);
+export const useOcrSettingsStore = defineStore("ocrSettings", () => {
+  const engines = ref<OcrEngineInfo[]>([]);
+  const values = ref<Record<string, string>>({});
+  const activeEngine = ref(DEFAULT_OCR_ACTIVE_ENGINE);
+  const timeoutMs = ref(DEFAULT_OCR_TIMEOUT_MS);
+  const inspectorPlacement = ref<OcrInspectorPlacement>(DEFAULT_OCR_INSPECTOR_PLACEMENT);
+  const busy = ref(false);
+  const errorMessage = ref<string | null>(null);
 
-const activeEngineInfo = computed(
-  () => engines.value.find((e) => e.id === activeEngine.value) ?? engines.value[0] ?? null,
-);
+  const activeEngineInfo = computed(
+    () => engines.value.find((e) => e.id === activeEngine.value) ?? engines.value[0] ?? null,
+  );
 
-export function useOcrSettings() {
   async function load(): Promise<void> {
     const bundle: OcrSettingsBundle = await getOcrSettings();
     engines.value = bundle.engines;
@@ -89,4 +90,4 @@ export function useOcrSettings() {
     fieldLabelKey,
     engineLabelKey,
   };
-}
+});

@@ -3,11 +3,12 @@
  *  options prop 浅合并覆盖默认值（嵌套对象整体替换）；领域 provider 由调用方
  *  经 registerMonacoProviders 注册（见 tools/scripts/monacoPython.ts 示例）。 */
 
+import { storeToRefs } from "pinia";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { IDisposable, editor } from "monaco-editor/esm/vs/editor/editor.api";
 
-import { useAppearance } from "@/composables/useAppearance";
+import { useAppearanceStore } from "@/composables/appearanceStore";
 import { ensureLanguage, loadMonaco } from "@/components/editor/monacoLoader";
 import { defineOnlyThemes, themeNameFor, watchMonacoTheme } from "@/components/editor/monacoThemes";
 
@@ -23,7 +24,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const { appearance } = useAppearance();
+const { appearance } = storeToRefs(useAppearanceStore());
 
 const host = ref<HTMLDivElement | null>(null);
 const loadError = ref<string | null>(null);

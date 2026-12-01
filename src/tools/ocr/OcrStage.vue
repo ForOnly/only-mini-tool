@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { storeToRefs } from "pinia";
 import { onActivated, onDeactivated, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { extractClipboardImageBlob } from "@/tools/ocr/copyText";
-import { useOcr } from "@/tools/ocr/useOcr";
+import { useOcrStore } from "@/tools/ocr/ocrStore";
 import OcrWorkspace from "@/tools/ocr/OcrWorkspace.vue";
 
 defineOptions({ name: "OcrStage" });
@@ -13,8 +14,9 @@ defineOptions({ name: "OcrStage" });
 const OCR_ERROR_KEY = "ocr.lastError";
 
 const { t } = useI18n();
-const { pasteImage, pasteFromBlob, openDroppedPaths, lastError, busy, result } = useOcr();
-const { success, error, dismissByKey } = useMessage();
+const { lastError, busy, result } = storeToRefs(useOcrStore());
+const { pasteImage, pasteFromBlob, openDroppedPaths } = useOcrStore();
+const { success, error, dismissByKey } = useMessageStore();
 
 let unlistenDrop: (() => void) | undefined;
 let listenersBound = false;

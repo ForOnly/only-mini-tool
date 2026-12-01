@@ -8,7 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useI18n } from "vue-i18n";
 
 import TerminalTabs from "@/components/terminal/TerminalTabs.vue";
-import { useTerminalSessions } from "@/components/terminal/useTerminalSessions";
+import { useTerminalSessionsStore } from "@/components/terminal/terminalSessionsStore";
 import ChildWindowTitleBar from "@/windows/ChildWindowTitleBar.vue";
 
 const props = defineProps<{
@@ -17,7 +17,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const { disposeById } = useTerminalSessions();
+const { disposeById } = useTerminalSessionsStore();
 
 const tabs = ref<InstanceType<typeof TerminalTabs> | null>(null);
 let unlistenClose: (() => void) | null = null;

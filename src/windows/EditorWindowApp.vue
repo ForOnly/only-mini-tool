@@ -14,10 +14,10 @@ import CodeEditor from "@/components/editor/CodeEditor.vue";
 import { loadMonaco } from "@/components/editor/monacoLoader";
 import { getScript, updateScript } from "@/api/scripts";
 import type { ScriptDto, ScriptUpdate } from "@/api/types";
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
 import { registerPythonProviders, setParamsSchema } from "@/tools/scripts/monacoPython";
-import { snapshotKey } from "@/tools/scripts/useScripts";
+import { snapshotKey } from "@/tools/scripts/scriptsStore";
 import ChildWindowTitleBar from "@/windows/ChildWindowTitleBar.vue";
 
 const props = defineProps<{
@@ -25,7 +25,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const { success, error } = useMessage();
+const { success, error } = useMessageStore();
 
 const script = ref<ScriptDto | null>(null);
 const body = ref("");

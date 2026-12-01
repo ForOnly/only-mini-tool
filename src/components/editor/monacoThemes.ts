@@ -1,9 +1,10 @@
 /** Monaco 主题（从 ScriptEditor.vue 迁出）：only-light / only-dark + 外观跟随。 */
 
+import { storeToRefs } from "pinia";
 import { watch } from "vue";
 
 import type { ColorScheme } from "@/api/types";
-import { useAppearance } from "@/composables/useAppearance";
+import { useAppearanceStore } from "@/composables/appearanceStore";
 import { getMonaco } from "@/components/editor/monacoLoader";
 import type { MonacoModule } from "@/components/editor/monacoLoader";
 
@@ -39,7 +40,7 @@ export function applyMonacoTheme(scheme: ColorScheme) {
 /** 外观跟随（组件 setup 作用域调用；返回取消函数）。
  *  monaco 主题为全局态，多编辑器实例各自订阅同一结果，幂等无害。 */
 export function watchMonacoTheme(): () => void {
-  const { appearance } = useAppearance();
+  const { appearance } = storeToRefs(useAppearanceStore());
   const stop = watch(
     () => appearance.value?.resolved,
     (scheme) => {

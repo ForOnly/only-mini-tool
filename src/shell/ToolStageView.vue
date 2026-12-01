@@ -2,13 +2,13 @@
 import { computed, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { useToolSession } from "@/platform/toolSession";
+import { useToolSessionStore } from "@/platform/toolSessionStore";
 import { tools } from "@/tools/registry";
 
 defineOptions({ name: "ToolStageView" });
 
 const router = useRouter();
-const session = useToolSession();
+const session = useToolSessionStore();
 
 // 舞台按工具各缓存一份，建立时认领工具；缓存期间全局路由已指向别处，不能再跟着 route 走
 const stageRoute = shallowRef(router.currentRoute.value);

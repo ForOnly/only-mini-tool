@@ -9,7 +9,7 @@ import { useI18n } from "vue-i18n";
 import AppButton from "@/components/common/AppButton.vue";
 import AppTab from "@/components/common/AppTab.vue";
 import TerminalView from "@/components/terminal/TerminalView.vue";
-import { useTerminalSessions } from "@/components/terminal/useTerminalSessions";
+import { useTerminalSessionsStore } from "@/components/terminal/terminalSessionsStore";
 import type { TerminalCreatePayload } from "@/api/types";
 
 interface TabDef {
@@ -35,7 +35,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const { disposeSession, disposeById, getSession } = useTerminalSessions();
+const { disposeSession, disposeById, getSession } = useTerminalSessionsStore();
 
 const tabs = ref<TabDef[]>([]);
 const activeKey = ref<string | null>(null);

@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { defineStore } from "pinia";
 
 import { getAppearance, getSetting, setSetting } from "@/api/settings";
 import type { AppearanceDto, ColorScheme, UiTheme } from "@/api/types";
@@ -7,17 +8,17 @@ import { onAppEvent } from "@/platform/events";
 import { UI_THEME } from "@/settings/system/keys";
 import { formatAppError } from "@/utils/error";
 
-const appearance = ref<AppearanceDto | null>(null);
-const errorMessage = ref<string | null>(null);
-
-// 启动引导在 createApp 之前就会调用本组合函数，取不到组件内的 useI18n
+// 启动引导在 createApp 之前就会调用本 store，取不到组件内的 useI18n
 const tr = (key: string) => i18n.global.t(key);
 
 function applyDocumentScheme(scheme: ColorScheme) {
   document.documentElement.dataset.scheme = scheme;
 }
 
-export function useAppearance() {
+export const useAppearanceStore = defineStore("appearance", () => {
+  const appearance = ref<AppearanceDto | null>(null);
+  const errorMessage = ref<string | null>(null);
+
   async function refresh() {
     try {
       appearance.value = await getAppearance();
@@ -68,4 +69,4 @@ export function useAppearance() {
     setTheme,
     loadStoredTheme,
   };
-}
+});

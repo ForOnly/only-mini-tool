@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { defineStore } from "pinia";
 
 /** localStorage：结果面板尺寸（像素）。 */
 export const LS_INSPECTOR_WIDTH = "ocr.inspector.size.width";
@@ -38,15 +39,15 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-const storedW = readStoredPx(LS_INSPECTOR_WIDTH);
-const widthPx = ref(
-  clamp(storedW ?? INSPECTOR_WIDTH_DEFAULT, INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX),
-);
+export const useInspectorSizeStore = defineStore("inspectorSize", () => {
+  const storedW = readStoredPx(LS_INSPECTOR_WIDTH);
+  const widthPx = ref(
+    clamp(storedW ?? INSPECTOR_WIDTH_DEFAULT, INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX),
+  );
 
-const storedH = readStoredPx(LS_INSPECTOR_HEIGHT);
-const heightPx = ref(storedH != null && storedH >= INSPECTOR_HEIGHT_MIN ? storedH : null);
+  const storedH = readStoredPx(LS_INSPECTOR_HEIGHT);
+  const heightPx = ref(storedH != null && storedH >= INSPECTOR_HEIGHT_MIN ? storedH : null);
 
-export function useInspectorSize() {
   function setWidth(px: number) {
     const next = clamp(Math.round(px), INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX);
     widthPx.value = next;
@@ -83,4 +84,4 @@ export function useInspectorSize() {
     setHeight,
     ensureHeight,
   };
-}
+});

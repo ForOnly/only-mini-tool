@@ -1,28 +1,19 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppInput from "@/components/common/AppInput.vue";
-import { useMessage } from "@/composables/useMessage";
-import { useOcrSettings } from "@/tools/ocr/useOcrSettings";
+import { useMessageStore } from "@/composables/messageStore";
+import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 import { formatAppError } from "@/utils/error";
 
 const { t, te } = useI18n();
-const { success, error } = useMessage();
-const {
-  engines,
-  values,
-  activeEngine,
-  activeEngineInfo,
-  timeoutMs,
-  inspectorPlacement,
-  busy,
-  load,
-  save,
-  fieldLabelKey,
-  engineLabelKey,
-} = useOcrSettings();
+const { success, error } = useMessageStore();
+const { engines, values, activeEngine, activeEngineInfo, timeoutMs, inspectorPlacement, busy } =
+  storeToRefs(useOcrSettingsStore());
+const { load, save, fieldLabelKey, engineLabelKey } = useOcrSettingsStore();
 
 const activeFields = computed(() => activeEngineInfo.value?.fields ?? []);
 

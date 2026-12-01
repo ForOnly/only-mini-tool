@@ -1,8 +1,9 @@
+import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
-import { useOcr } from "@/tools/ocr/useOcr";
+import { useOcrStore } from "@/tools/ocr/ocrStore";
 
 export type OcrActionId =
   "open" | "paste" | "toggleBoxes" | "rotate" | "clear" | "retry" | "cancel";
@@ -10,12 +11,8 @@ export type OcrActionId =
 /** OCR 画布右键 / ⋯ 共用动作表。 */
 export function useOcrActions() {
   const { t } = useI18n();
+  const { busy, hasImage, boxesVisible, lastError, cancelled } = storeToRefs(useOcrStore());
   const {
-    busy,
-    hasImage,
-    boxesVisible,
-    lastError,
-    cancelled,
     openFile,
     pasteImage,
     toggleBoxes,
@@ -23,7 +20,7 @@ export function useOcrActions() {
     clear,
     runRecognize,
     cancelInFlight,
-  } = useOcr();
+  } = useOcrStore();
 
   const items = computed<ContextMenuItem[]>(() => {
     const list: ContextMenuItem[] = [

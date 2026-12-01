@@ -1,9 +1,10 @@
-/** 终端会话前端登记表（模块级单例，对齐 useScripts 风格）：
+/** 终端会话前端登记表（窗口级 store）：
  *  key（业务键，如 `script:3:dev:D:\\ws` / `venv:dev`）→ Rust 会话 id。
  *  会话生命周期独立于视图——unmount 只 detach，显式 dispose 才销毁；
  *  Exit 事件后 10s 自动回收（退出的 shell 不再常驻 conhost）。 */
 
 import { ref } from "vue";
+import { defineStore } from "pinia";
 
 import { terminalCreate, terminalDispose } from "@/api/terminal";
 import type { TerminalCreatePayload } from "@/api/types";
@@ -15,36 +16,37 @@ export interface TerminalSessionState {
   exitCode: number | null;
 }
 
-const sessions = ref<TerminalSessionState[]>([]);
-/** 同 key 创建并发去重（in-flight 复用同一 Promise）。 */
-const pending = new Map<string, Promise<string>>();
-/** Exit 后自动回收定时器（会话 id → timer）。 */
-const exitTimers = new Map<string, number>();
 const EXIT_CLEANUP_DELAY = 10_000;
 
-function clearExitTimer(id: string) {
-  const timer = exitTimers.get(id);
-  if (timer != undefined) {
-    window.clearTimeout(timer);
-    exitTimers.delete(id);
+export const useTerminalSessionsStore = defineStore("terminalSessions", () => {
+  const sessions = ref<TerminalSessionState[]>([]);
+  /** 同 key 创建并发去重（in-flight 复用同一 Promise）。 */
+  const pending = new Map<string, Promise<string>>();
+  /** Exit 后自动回收定时器（会话 id → timer）。 */
+  const exitTimers = new Map<string, number>();
+
+  function clearExitTimer(id: string) {
+    const timer = exitTimers.get(id);
+    if (timer != undefined) {
+      window.clearTimeout(timer);
+      exitTimers.delete(id);
+    }
   }
-}
 
-/** Exit 后自动回收：终态覆盖层的文本活在本地 xterm 缓冲，会话死后无损失；
- *  期间用户点「新建会话」会先 dispose（清本定时器），无误杀。 */
-function scheduleExitCleanup(id: string, delay = EXIT_CLEANUP_DELAY) {
-  if (exitTimers.has(id)) return;
-  const timer = window.setTimeout(() => {
-    exitTimers.delete(id);
-    sessions.value = sessions.value.filter((s) => s.id !== id);
-    void terminalDispose(id).catch(() => {
-      // 幂等
-    });
-  }, delay);
-  exitTimers.set(id, timer);
-}
+  /** Exit 后自动回收：终态覆盖层的文本活在本地 xterm 缓冲，会话死后无损失；
+   *  期间用户点「新建会话」会先 dispose（清本定时器），无误杀。 */
+  function scheduleExitCleanup(id: string, delay = EXIT_CLEANUP_DELAY) {
+    if (exitTimers.has(id)) return;
+    const timer = window.setTimeout(() => {
+      exitTimers.delete(id);
+      sessions.value = sessions.value.filter((s) => s.id !== id);
+      void terminalDispose(id).catch(() => {
+        // 幂等
+      });
+    }, delay);
+    exitTimers.set(id, timer);
+  }
 
-export function useTerminalSessions() {
   async function ensureSession(
     key: string,
     configFactory: () => TerminalCreatePayload,
@@ -126,4 +128,4 @@ export function useTerminalSessions() {
     disposeSession,
     disposeById,
   };
-}
+});

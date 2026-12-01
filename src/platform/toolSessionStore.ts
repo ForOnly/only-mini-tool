@@ -1,12 +1,8 @@
 import { computed, ref } from "vue";
+import { defineStore } from "pinia";
 
+import { pinia } from "@/pinia";
 import { tools } from "@/tools/registry";
-
-const running = ref<Record<string, true>>({});
-const disposing = ref<Record<string, true>>({});
-const activeToolId = ref<string | null>(null);
-
-const inflight = new Map<string, Promise<void>>();
 
 function findTool(id: string) {
   return tools.find((t) => t.id === id) ?? null;
@@ -16,7 +12,13 @@ function persistOnDeactivate(id: string): boolean {
   return findTool(id)?.persistOnDeactivate !== false;
 }
 
-export function useToolSession() {
+export const useToolSessionStore = defineStore("toolSession", () => {
+  const running = ref<Record<string, true>>({});
+  const disposing = ref<Record<string, true>>({});
+  const activeToolId = ref<string | null>(null);
+
+  const inflight = new Map<string, Promise<void>>();
+
   const activeTool = computed(() => {
     const id = activeToolId.value;
     return id ? findTool(id) : null;
@@ -66,7 +68,14 @@ export function useToolSession() {
     const run = (async () => {
       disposing.value = { ...disposing.value, [id]: true };
       try {
-        await findTool(id)?.session?.dispose();
+        const tool = findTool(id);
+        await tool?.session?.dispose();
+        // 状态不逐项重置：登记的 store 整体销毁，下次使用即全新实例
+        for (const useStore of tool?.stores ?? []) {
+          useStore(pinia).$dispose();
+          // $dispose 只停 scope、清注册表；状态树里的条目留着，重建时会拿旧值水合
+          delete pinia.state.value[useStore.$id];
+        }
       } finally {
         const nextRunning = { ...running.value };
         delete nextRunning[id];
@@ -98,4 +107,4 @@ export function useToolSession() {
     deactivate,
     dispose,
   };
-}
+});

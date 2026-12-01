@@ -3,7 +3,7 @@
 
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-import { useMessage } from "@/composables/useMessage";
+import { useMessageStore } from "@/composables/messageStore";
 import { i18n } from "@/i18n";
 
 export type ChildWindowKind = "terminal" | "editor";
@@ -46,7 +46,7 @@ export async function openChildWindow(opts: OpenChildWindowOptions): Promise<Web
   });
   win.once("tauri://error", (event) => {
     console.error("[childWindow] create failed:", event.payload);
-    useMessage().error(i18n.global.t("errors.childWindowCreate"));
+    useMessageStore().error(i18n.global.t("errors.childWindowCreate"));
   });
   return win;
 }

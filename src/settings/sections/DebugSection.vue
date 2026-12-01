@@ -1,17 +1,19 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { openDevtools } from "@/api/debug";
 import { clearAppLog, getLogsDir, openLogsDir, readAppLog } from "@/api/logs";
 import AppButton from "@/components/common/AppButton.vue";
-import { useDebug } from "@/composables/useDebug";
-import { useMessage } from "@/composables/useMessage";
+import { useDebugStore } from "@/composables/debugStore";
+import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
-const { debugEnabled, setDebugEnabled } = useDebug();
-const { error } = useMessage();
+const { debugEnabled } = storeToRefs(useDebugStore());
+const { setDebugEnabled } = useDebugStore();
+const { error } = useMessageStore();
 
 const logText = ref("");
 const logsPath = ref("");

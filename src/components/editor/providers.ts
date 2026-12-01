@@ -4,7 +4,7 @@
 import { getMonaco } from "@/components/editor/monacoLoader";
 import type { MonacoModule } from "@/components/editor/monacoLoader";
 
-/** provider 运行期错误上报（如格式化失败——注册期拿不到 useMessage 上下文，
+/** provider 运行期错误上报（如格式化失败——注册期拿不到组件内的消息上下文，
  *  由首个调用方注入）。 */
 export type ReportError = (err: unknown) => void;
 

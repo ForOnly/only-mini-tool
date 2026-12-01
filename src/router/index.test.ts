@@ -1,10 +1,13 @@
+import { createPinia, setActivePinia } from "pinia";
 import { isNavigationFailure, NavigationFailureType } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// 工具注册表与会话的替身：守卫只关心 id、是否保活、是否在运行
-const fake = vi.hoisted(() => {
+// 工具注册表用替身：守卫只关心 id、是否保活；会话清理用可观测的桩
+const fake = await vi.hoisted(async () => {
+  const { createPinia } = await import("pinia");
   const page = { name: "Page", render: () => null };
   const section = () => Promise.resolve({ default: { name: "Section" } });
+  const session = { dispose: vi.fn(async () => {}) };
   const tools = [
     {
       id: "alpha",
@@ -14,6 +17,7 @@ const fake = vi.hoisted(() => {
       routes: [{ path: "", name: "page:alpha", component: page }],
       persistOnDeactivate: false,
       settingsSection: section,
+      session,
     },
     {
       id: "beta",
@@ -30,30 +34,31 @@ const fake = vi.hoisted(() => {
           ],
         },
       ],
+      session,
     },
   ];
-  const running = new Set<string>();
-  let active: string | null = null;
-  return {
-    tools,
-    running,
-    open: vi.fn(async (id: string) => {
-      running.add(id);
-      active = id;
-    }),
-    deactivate: vi.fn(async () => {
-      if (active && tools.find((t) => t.id === active)?.persistOnDeactivate === false) {
-        running.delete(active);
-      }
-    }),
-    isRunning: (id: string) => running.has(id),
-  };
+  return { tools, session, pinia: createPinia() };
 });
 
-vi.mock("@/platform/toolSession", () => ({ useToolSession: () => fake }));
+// 会话清理走显式的 pinia 实例；每个用例换新的一份，状态不互相串
+vi.mock("@/pinia", () => ({
+  get pinia() {
+    return fake.pinia;
+  },
+}));
 vi.mock("@/tools/registry", () => ({ tools: fake.tools }));
 
 const { buildRoutes, router, toolEntryPath } = await import("@/router");
+const { useToolSessionStore } = await import("@/platform/toolSessionStore");
+
+/** 会话 store 上某个动作的调用记录 */
+function spyAction(name: string) {
+  const spy = vi.fn();
+  useToolSessionStore().$onAction(({ name: invoked, args }) => {
+    if (invoked === name) spy(...args);
+  });
+  return spy;
+}
 
 describe("buildRoutes", () => {
   const routes = buildRoutes();
@@ -82,48 +87,52 @@ describe("buildRoutes", () => {
 
 describe("导航守卫", () => {
   beforeEach(async () => {
-    // 先归位再清记录：归位本身可能正当触发 deactivate
+    fake.pinia = createPinia();
+    setActivePinia(fake.pinia);
+    fake.session.dispose.mockClear();
     await router.replace("/");
-    fake.running.clear();
-    fake.open.mockClear();
-    fake.deactivate.mockClear();
   });
 
   it("进入未运行的工具先开会话", async () => {
+    const open = spyAction("open");
     await router.push("/tool/beta");
-    expect(fake.open).toHaveBeenCalledTimes(1);
-    expect(fake.open).toHaveBeenCalledWith("beta");
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith("beta");
     expect(router.currentRoute.value.path).toBe("/tool/beta");
   });
 
   it("工具内切换页面不重复开会话", async () => {
+    const open = spyAction("open");
     await router.push("/tool/beta");
     await router.push("/tool/beta/7");
-    expect(fake.open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
   });
 
   it("回桌面触发 deactivate，去设置不触发", async () => {
+    const deactivate = spyAction("deactivate");
     await router.push("/tool/beta");
     await router.push("/settings");
-    expect(fake.deactivate).not.toHaveBeenCalled();
+    expect(deactivate).not.toHaveBeenCalled();
     await router.push("/tool/beta");
-    expect(fake.deactivate).not.toHaveBeenCalled();
+    expect(deactivate).not.toHaveBeenCalled();
     await router.push("/");
-    expect(fake.deactivate).toHaveBeenCalledTimes(1);
+    expect(deactivate).toHaveBeenCalledTimes(1);
   });
 
   it("声明不保活的工具回桌面即关闭，再进从根页面开", async () => {
     await router.push("/tool/alpha");
     await router.push("/");
-    expect(fake.isRunning("alpha")).toBe(false);
+    expect(fake.session.dispose).toHaveBeenCalledTimes(1);
+    expect(useToolSessionStore().isRunning("alpha")).toBe(false);
     expect(toolEntryPath("alpha")).toBe("/tool/alpha");
   });
 
-  it("保活的工具记住最后停留的页面", async () => {
+  it("保活的工具回桌面不关闭，并记住最后停留的页面", async () => {
     await router.push("/tool/beta");
     await router.push("/tool/beta/7");
     await router.push("/");
-    expect(fake.isRunning("beta")).toBe(true);
+    expect(fake.session.dispose).not.toHaveBeenCalled();
+    expect(useToolSessionStore().isRunning("beta")).toBe(true);
     expect(toolEntryPath("beta")).toBe("/tool/beta/7");
   });
 

@@ -3,6 +3,7 @@
  *  生命周期语义（D3）：unmount 只 detach（会话保留，重挂回放）；
  *  显式关闭（disposeSession/restart）才销毁会话。 */
 
+import { storeToRefs } from "pinia";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Channel } from "@tauri-apps/api/core";
@@ -20,8 +21,8 @@ import {
   terminalWrite,
 } from "@/api/terminal";
 import type { ColorScheme, TerminalCreatePayload, TerminalEvent } from "@/api/types";
-import { useAppearance } from "@/composables/useAppearance";
-import { useTerminalSessions } from "@/components/terminal/useTerminalSessions";
+import { useAppearanceStore } from "@/composables/appearanceStore";
+import { useTerminalSessionsStore } from "@/components/terminal/terminalSessionsStore";
 import { applyTheme } from "@/components/terminal/terminalTheme";
 import { loadXterm } from "@/components/terminal/xtermLoader";
 import { formatAppError } from "@/utils/error";
@@ -41,9 +42,9 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const { appearance } = useAppearance();
+const { appearance } = storeToRefs(useAppearanceStore());
 const { ensureSession, markExited, reapSession, scheduleExitCleanup, disposeSession } =
-  useTerminalSessions();
+  useTerminalSessionsStore();
 
 const host = ref<HTMLDivElement | null>(null);
 const loadError = ref<string | null>(null);
