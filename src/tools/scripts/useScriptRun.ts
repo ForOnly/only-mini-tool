@@ -1,20 +1,20 @@
 import { ref } from "vue";
 
 import type { ScriptRunResult } from "@/api/types";
-import { cancelScriptRun, runScript, type ScriptId } from "@/api/scripts";
+import { cancelScriptRun, runScript } from "@/api/scripts";
 
 const running = ref(false);
 const startedAt = ref<number | null>(null);
 const lastResult = ref<ScriptRunResult | null>(null);
 
 export function useScriptRun() {
-  async function run(scriptId: ScriptId, params: Record<string, string>) {
+  async function run(scriptId: number, params: Record<string, string>) {
     running.value = true;
     startedAt.value = Date.now();
     lastResult.value = null;
     try {
       lastResult.value = await runScript({
-        scriptId: scriptId as unknown as bigint,
+        scriptId,
         params,
       });
       return lastResult.value;

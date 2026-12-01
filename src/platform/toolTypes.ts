@@ -10,8 +10,8 @@ export interface ToolDefinition {
   id: string;
   labelKey: string;
   descriptionKey?: string;
-  /** 图标标识，Launcher 内映射为 SVG */
-  icon: string;
+  /** Launcher 卡片图标：各工具自带，根元素带 .icon */
+  icon: Component;
   order: number;
   stage: Component;
   /** 回桌面是否保活；false 时 deactivate 等同 dispose。默认 true */

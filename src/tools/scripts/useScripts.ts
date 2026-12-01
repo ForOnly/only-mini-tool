@@ -8,7 +8,6 @@ import {
   listScripts,
   renameScript,
   updateScript,
-  type ScriptId,
 } from "@/api/scripts";
 
 export type ScriptsPage = "list" | "editor";
@@ -84,10 +83,6 @@ const dirty = computed(() => {
   return snapshotKey(current.value) !== snapshotKey(draft.value);
 });
 
-function scriptIdNum(id: ScriptDto["id"] | ScriptSummary["id"]): number {
-  return Number(id);
-}
-
 function loadParamValues(id: number) {
   try {
     const raw = localStorage.getItem(PARAMS_STORAGE_PREFIX + id);
@@ -147,13 +142,13 @@ export function useScripts() {
     await refreshList();
   }
 
-  async function openEditor(id: ScriptId) {
+  async function openEditor(id: number) {
     busy.value = true;
     try {
       const dto = await getScript(id);
       current.value = dto;
       draft.value = cloneDto(dto);
-      loadParamValues(scriptIdNum(dto.id));
+      loadParamValues(dto.id);
       applyDefaultsFromSchema(dto.paramsSchema);
       pageRef.value = "editor";
     } finally {
@@ -168,22 +163,22 @@ export function useScripts() {
       body: SCRIPT_TEMPLATES[template],
     });
     await refreshList();
-    await openEditor(scriptIdNum(dto.id));
+    await openEditor(dto.id);
   }
 
-  async function rename(id: ScriptId, name: string) {
+  async function rename(id: number, name: string) {
     await renameScript(id, name);
     await refreshList();
-    if (draft.value && scriptIdNum(draft.value.id) === id) {
+    if (draft.value && draft.value.id === id) {
       draft.value = { ...draft.value, name };
       if (current.value) current.value = { ...current.value, name };
     }
   }
 
-  async function remove(id: ScriptId) {
+  async function remove(id: number) {
     await deleteScript(id);
     localStorage.removeItem(PARAMS_STORAGE_PREFIX + id);
-    if (draft.value && scriptIdNum(draft.value.id) === id) {
+    if (draft.value && draft.value.id === id) {
       await openList();
     } else {
       await refreshList();
@@ -195,7 +190,7 @@ export function useScripts() {
       throw new Error("no draft");
     }
     const d = draft.value;
-    const updated = await updateScript(scriptIdNum(d.id), {
+    const updated = await updateScript(d.id, {
       name: d.name,
       description: d.description,
       body: d.body,
@@ -207,7 +202,7 @@ export function useScripts() {
     });
     current.value = updated;
     draft.value = cloneDto(updated);
-    persistParamValues(scriptIdNum(updated.id));
+    persistParamValues(updated.id);
     await refreshList();
     return updated;
   }
@@ -221,7 +216,7 @@ export function useScripts() {
   function setParamValue(key: string, value: string) {
     paramValues.value = { ...paramValues.value, [key]: value };
     if (draft.value) {
-      persistParamValues(scriptIdNum(draft.value.id));
+      persistParamValues(draft.value.id);
     }
   }
 
@@ -244,7 +239,6 @@ export function useScripts() {
     busy,
     listLoaded,
     dirty,
-    scriptIdNum,
     refreshList,
     openList,
     openEditor,

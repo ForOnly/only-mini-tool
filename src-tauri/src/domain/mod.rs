@@ -111,114 +111,50 @@ pub use terminal::{
     ScriptTerminalConfig, TerminalCreatePayload, TerminalEvent, TerminalEventKind, TerminalInfo,
 };
 
-pub fn export_all_ts(out_dir: &std::path::Path) {
-    let _ = std::fs::create_dir_all(out_dir);
-    UiTheme::export_all().expect("export UiTheme");
-    ColorScheme::export_all().expect("export ColorScheme");
-    AppearanceDto::export_all().expect("export AppearanceDto");
-    OcrRect::export_all().expect("export OcrRect");
-    OcrWord::export_all().expect("export OcrWord");
-    OcrResult::export_all().expect("export OcrResult");
-    OcrFieldKind::export_all().expect("export OcrFieldKind");
-    OcrEngineFieldInfo::export_all().expect("export OcrEngineFieldInfo");
-    OcrEngineInfo::export_all().expect("export OcrEngineInfo");
-    OcrSettingsBundle::export_all().expect("export OcrSettingsBundle");
-    OcrSettingsSave::export_all().expect("export OcrSettingsSave");
-    ScriptParamType::export_all().expect("export ScriptParamType");
-    ScriptParamPassAs::export_all().expect("export ScriptParamPassAs");
-    ScriptPathMode::export_all().expect("export ScriptPathMode");
-    ScriptParamDef::export_all().expect("export ScriptParamDef");
-    ScriptArgsTemplate::export_all().expect("export ScriptArgsTemplate");
-    ScriptSummary::export_all().expect("export ScriptSummary");
-    ScriptDto::export_all().expect("export ScriptDto");
-    ScriptCreate::export_all().expect("export ScriptCreate");
-    ScriptUpdate::export_all().expect("export ScriptUpdate");
-    ScriptsSettingsBundle::export_all().expect("export ScriptsSettingsBundle");
-    ScriptsSettingsSave::export_all().expect("export ScriptsSettingsSave");
-    ScriptVenvSummary::export_all().expect("export ScriptVenvSummary");
-    ScriptRunRequest::export_all().expect("export ScriptRunRequest");
-    ScriptRunResult::export_all().expect("export ScriptRunResult");
-    TerminalCreatePayload::export_all().expect("export TerminalCreatePayload");
-    TerminalInfo::export_all().expect("export TerminalInfo");
-    TerminalEventKind::export_all().expect("export TerminalEventKind");
-    TerminalEvent::export_all().expect("export TerminalEvent");
-    ScriptTerminalConfig::export_all().expect("export ScriptTerminalConfig");
-
-    let bindings = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bindings");
-    let alt_bindings = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bindings");
-    let _ = std::fs::create_dir_all(out_dir);
-    for name in [
-        "UiTheme.ts",
-        "ColorScheme.ts",
-        "AppearanceDto.ts",
-        "OcrRect.ts",
-        "OcrWord.ts",
-        "OcrResult.ts",
-        "OcrFieldKind.ts",
-        "OcrEngineFieldInfo.ts",
-        "OcrEngineInfo.ts",
-        "OcrSettingsBundle.ts",
-        "OcrSettingsSave.ts",
-        "ScriptParamType.ts",
-        "ScriptParamPassAs.ts",
-        "ScriptPathMode.ts",
-        "ScriptParamDef.ts",
-        "ScriptArgsTemplate.ts",
-        "ScriptSummary.ts",
-        "ScriptDto.ts",
-        "ScriptCreate.ts",
-        "ScriptUpdate.ts",
-        "ScriptsSettingsBundle.ts",
-        "ScriptsSettingsSave.ts",
-        "ScriptVenvSummary.ts",
-        "ScriptRunRequest.ts",
-        "ScriptRunResult.ts",
-        "TerminalCreatePayload.ts",
-        "TerminalInfo.ts",
-        "TerminalEventKind.ts",
-        "TerminalEvent.ts",
-        "ScriptTerminalConfig.ts",
-    ] {
-        let src = if bindings.join(name).exists() {
-            bindings.join(name)
-        } else {
-            alt_bindings.join(name)
-        };
-        let dst = out_dir.join(name);
-        if src.exists() {
-            let _ = std::fs::copy(&src, &dst);
+/// 导出清单（唯一来源）：ts-rs 按类型名命名文件，index.ts 由同一份清单生成
+macro_rules! ts_exports {
+    ($($t:ident),* $(,)?) => {
+        pub fn export_all_ts(out_dir: &std::path::Path) {
+            let _ = std::fs::create_dir_all(out_dir);
+            $( $t::export_all_to(out_dir).expect(concat!("export ", stringify!($t))); )*
+            let index: String = [$((stringify!($t)),)*]
+                .iter()
+                .map(|name| format!("export type {{ {name} }} from \"./{name}\";\n"))
+                .collect();
+            std::fs::write(out_dir.join("index.ts"), index).expect("write index.ts");
         }
-    }
-    let index = r#"export type { UiTheme } from "./UiTheme";
-export type { ColorScheme } from "./ColorScheme";
-export type { AppearanceDto } from "./AppearanceDto";
-export type { OcrRect } from "./OcrRect";
-export type { OcrWord } from "./OcrWord";
-export type { OcrResult } from "./OcrResult";
-export type { OcrFieldKind } from "./OcrFieldKind";
-export type { OcrEngineFieldInfo } from "./OcrEngineFieldInfo";
-export type { OcrEngineInfo } from "./OcrEngineInfo";
-export type { OcrSettingsBundle } from "./OcrSettingsBundle";
-export type { OcrSettingsSave } from "./OcrSettingsSave";
-export type { ScriptParamType } from "./ScriptParamType";
-export type { ScriptParamPassAs } from "./ScriptParamPassAs";
-export type { ScriptPathMode } from "./ScriptPathMode";
-export type { ScriptParamDef } from "./ScriptParamDef";
-export type { ScriptArgsTemplate } from "./ScriptArgsTemplate";
-export type { ScriptSummary } from "./ScriptSummary";
-export type { ScriptDto } from "./ScriptDto";
-export type { ScriptCreate } from "./ScriptCreate";
-export type { ScriptUpdate } from "./ScriptUpdate";
-export type { ScriptsSettingsBundle } from "./ScriptsSettingsBundle";
-export type { ScriptsSettingsSave } from "./ScriptsSettingsSave";
-export type { ScriptVenvSummary } from "./ScriptVenvSummary";
-export type { ScriptRunRequest } from "./ScriptRunRequest";
-export type { ScriptRunResult } from "./ScriptRunResult";
-export type { TerminalCreatePayload } from "./TerminalCreatePayload";
-export type { TerminalInfo } from "./TerminalInfo";
-export type { TerminalEventKind } from "./TerminalEventKind";
-export type { TerminalEvent } from "./TerminalEvent";
-export type { ScriptTerminalConfig } from "./ScriptTerminalConfig";
-"#;
-    std::fs::write(out_dir.join("index.ts"), index).expect("write index.ts");
+    };
 }
+
+ts_exports!(
+    UiTheme,
+    ColorScheme,
+    AppearanceDto,
+    OcrRect,
+    OcrWord,
+    OcrResult,
+    OcrFieldKind,
+    OcrEngineFieldInfo,
+    OcrEngineInfo,
+    OcrSettingsBundle,
+    OcrSettingsSave,
+    ScriptParamType,
+    ScriptParamPassAs,
+    ScriptPathMode,
+    ScriptParamDef,
+    ScriptArgsTemplate,
+    ScriptSummary,
+    ScriptDto,
+    ScriptCreate,
+    ScriptUpdate,
+    ScriptsSettingsBundle,
+    ScriptsSettingsSave,
+    ScriptVenvSummary,
+    ScriptRunRequest,
+    ScriptRunResult,
+    TerminalCreatePayload,
+    TerminalInfo,
+    TerminalEventKind,
+    TerminalEvent,
+    ScriptTerminalConfig,
+);

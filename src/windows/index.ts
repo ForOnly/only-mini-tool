@@ -16,11 +16,8 @@ export function resolveChildWindow(query: URLSearchParams): ChildWindowSpec | nu
   const kind = query.get("win");
   if (!kind) return null;
   if (kind === "terminal") {
-    const sessionIds = (query.get("sessionIds") ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const titles = (query.get("titles") ?? "").split(",").filter(Boolean);
+    const sessionIds = query.getAll("sessionIds");
+    const titles = query.getAll("titles");
     return {
       title: "Terminal",
       component: markRaw(TerminalWindowApp),

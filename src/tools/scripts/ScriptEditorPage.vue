@@ -84,7 +84,6 @@ const {
   draft,
   dirty,
   paramValues,
-  scriptIdNum,
   setParamValue,
   save,
   discardDraft,
@@ -167,7 +166,7 @@ async function onRun() {
         saving.value = false;
       }
     }
-    const id = scriptIdNum(draft.value.id);
+    const id = draft.value.id;
     persistParamValues(id);
     await run(id, { ...paramValues.value });
   } catch (err) {
@@ -188,7 +187,7 @@ async function onCancel() {
 async function onPopOutEditor() {
   if (!draft.value) return;
   try {
-    const id = scriptIdNum(draft.value.id);
+    const id = draft.value.id;
     await openChildWindow({
       kind: "editor",
       label: `editor-script-${id}`,
@@ -207,7 +206,7 @@ const remoteConfirmOpen = ref(false);
 async function syncFromRemote() {
   if (saving.value || running.value || !current.value || !draft.value) return;
   try {
-    const remote = await getScript(scriptIdNum(current.value.id));
+    const remote = await getScript(current.value.id);
     if (snapshotKey(remote) === snapshotKey(current.value)) return; // 无变化
     if (!dirty.value) {
       current.value = remote;
@@ -343,7 +342,7 @@ const statusText = computed(() => {
       :running="running"
       :status-text="statusText"
       :status-dirty="dirty"
-      :script-id="scriptIdNum(draft.id)"
+      :script-id="draft.id"
       :venv-binding="current?.venvName ?? ''"
     />
 

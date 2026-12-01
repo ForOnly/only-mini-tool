@@ -13,7 +13,8 @@ export interface OpenChildWindowOptions {
   /** 窗口标签（全局唯一；建议含业务 id 实现同对象聚焦） */
   label: string;
   title: string;
-  params: Record<string, string>;
+  /** 数组值编码为重复的同名查询参数（值里含逗号也安全） */
+  params: Record<string, string | string[]>;
   width?: number;
   height?: number;
 }
@@ -24,7 +25,12 @@ export async function openChildWindow(opts: OpenChildWindowOptions): Promise<Web
     await existing.setFocus();
     return existing;
   }
-  const qs = new URLSearchParams({ win: opts.kind, ...opts.params });
+  const qs = new URLSearchParams({ win: opts.kind });
+  for (const [key, value] of Object.entries(opts.params)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      qs.append(key, item);
+    }
+  }
   // 相对当前窗口地址解析——dev（devUrl）与 prod（tauri://localhost）两态一致
   const url = new URL(`?${qs.toString()}`, window.location.href).href;
   const win = new WebviewWindow(opts.label, {

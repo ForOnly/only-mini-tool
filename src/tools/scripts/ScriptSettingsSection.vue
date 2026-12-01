@@ -188,8 +188,8 @@ async function popOutTerminals() {
     label,
     title: t("terminal.tabTitle"),
     params: {
-      sessionIds: payload.ids.join(","),
-      titles: payload.titles.join(","),
+      sessionIds: payload.ids,
+      titles: payload.titles,
     },
   });
   terminalTabs.value?.releaseAllTabs();

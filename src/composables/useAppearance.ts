@@ -2,11 +2,15 @@ import { ref } from "vue";
 
 import { getAppearance, getSetting, setSetting } from "@/api/settings";
 import type { AppearanceDto, ColorScheme, UiTheme } from "@/api/types";
+import { i18n } from "@/i18n";
 import { UI_THEME } from "@/settings/system/keys";
 import { formatAppError } from "@/utils/error";
 
 const appearance = ref<AppearanceDto | null>(null);
 const errorMessage = ref<string | null>(null);
+
+// 启动引导在 createApp 之前就会调用本组合函数，取不到组件内的 useI18n
+const tr = (key: string) => i18n.global.t(key);
 
 function applyDocumentScheme(scheme: ColorScheme) {
   document.documentElement.dataset.scheme = scheme;
@@ -21,7 +25,7 @@ export function useAppearance() {
       }
       errorMessage.value = null;
     } catch (error) {
-      errorMessage.value = formatAppError(error);
+      errorMessage.value = formatAppError(error, tr);
     }
   }
 
@@ -31,7 +35,7 @@ export function useAppearance() {
       await refresh();
       errorMessage.value = null;
     } catch (error) {
-      errorMessage.value = formatAppError(error);
+      errorMessage.value = formatAppError(error, tr);
     }
   }
 

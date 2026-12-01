@@ -6,7 +6,7 @@ import { snapshotKey } from "./useScripts";
 
 function makeDto(overrides: Partial<ScriptDto> = {}): ScriptDto {
   return {
-    id: 1n,
+    id: 1,
     name: "demo",
     description: "",
     language: "python",
@@ -22,8 +22,8 @@ function makeDto(overrides: Partial<ScriptDto> = {}): ScriptDto {
 
 describe("snapshotKey", () => {
   it("内容相同的脚本键相同，id 与时间戳不参与", () => {
-    const a = makeDto({ id: 1n, updatedAt: "2026-01-01" });
-    const b = makeDto({ id: 2n, updatedAt: "2026-12-31" });
+    const a = makeDto({ id: 1, updatedAt: "2026-01-01" });
+    const b = makeDto({ id: 2, updatedAt: "2026-12-31" });
     expect(snapshotKey(b)).toBe(snapshotKey(a));
   });
 

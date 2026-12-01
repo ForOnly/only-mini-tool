@@ -13,8 +13,7 @@ import { formatAppError } from "@/utils/error";
 const { t } = useI18n();
 const { success, error } = useMessage();
 const { mainView } = useWorkbench();
-const { list, listLoaded, scriptIdNum, refreshList, createNew, rename, remove, openEditor } =
-  useScripts();
+const { list, listLoaded, refreshList, createNew, rename, remove, openEditor } = useScripts();
 
 const createOpen = ref(false);
 const createName = ref("");
@@ -123,16 +122,16 @@ async function openItem(id: number) {
 
     <ul v-else class="items">
       <li v-for="item in list" :key="String(item.id)" class="item">
-        <button type="button" class="main" @click="openItem(scriptIdNum(item.id))">
+        <button type="button" class="main" @click="openItem(item.id)">
           <span class="name">{{ item.name }}</span>
           <span v-if="item.description" class="desc">{{ item.description }}</span>
           <span class="meta">{{ item.updatedAt }}</span>
         </button>
         <div class="actions">
-          <AppButton @click="startRename(scriptIdNum(item.id), item.name)">
+          <AppButton @click="startRename(item.id, item.name)">
             {{ t("scripts.rename") }}
           </AppButton>
-          <AppButton variant="ghost" @click="startDelete(scriptIdNum(item.id), item.name)">
+          <AppButton variant="ghost" @click="startDelete(item.id, item.name)">
             {{ t("scripts.delete") }}
           </AppButton>
         </div>

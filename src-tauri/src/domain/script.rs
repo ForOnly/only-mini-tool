@@ -68,6 +68,7 @@ pub struct ScriptArgsTemplate {
 #[serde(rename_all = "camelCase")]
 #[ts(export, rename_all = "camelCase")]
 pub struct ScriptSummary {
+    #[ts(type = "number")]
     pub id: i64,
     pub name: String,
     pub description: String,
@@ -79,6 +80,7 @@ pub struct ScriptSummary {
 #[serde(rename_all = "camelCase")]
 #[ts(export, rename_all = "camelCase")]
 pub struct ScriptDto {
+    #[ts(type = "number")]
     pub id: i64,
     pub name: String,
     pub description: String,
@@ -165,6 +167,7 @@ pub struct ScriptVenvSummary {
 #[serde(rename_all = "camelCase")]
 #[ts(export, rename_all = "camelCase")]
 pub struct ScriptRunRequest {
+    #[ts(type = "number")]
     pub script_id: i64,
     /// 表单取值，统一为字符串（boolean 用 "true"/"false"）。
     pub params: HashMap<String, String>,

@@ -12,14 +12,11 @@ import type {
   ScriptVenvSummary,
 } from "./types";
 
-/** ts-rs 将 i64 标成 bigint，IPC JSON 实际为 number。 */
-export type ScriptId = number;
-
 export function listScripts(): Promise<ScriptSummary[]> {
   return invoke<ScriptSummary[]>("list_scripts");
 }
 
-export function getScript(id: ScriptId): Promise<ScriptDto> {
+export function getScript(id: number): Promise<ScriptDto> {
   return invoke<ScriptDto>("get_script", { id });
 }
 
@@ -27,15 +24,15 @@ export function createScript(payload: ScriptCreate): Promise<ScriptDto> {
   return invoke<ScriptDto>("create_script", { payload });
 }
 
-export function updateScript(id: ScriptId, payload: ScriptUpdate): Promise<ScriptDto> {
+export function updateScript(id: number, payload: ScriptUpdate): Promise<ScriptDto> {
   return invoke<ScriptDto>("update_script", { id, payload });
 }
 
-export function deleteScript(id: ScriptId): Promise<void> {
+export function deleteScript(id: number): Promise<void> {
   return invoke("delete_script", { id });
 }
 
-export function renameScript(id: ScriptId, name: string): Promise<ScriptDto> {
+export function renameScript(id: number, name: string): Promise<ScriptDto> {
   return invoke<ScriptDto>("rename_script", { id, name });
 }
 
