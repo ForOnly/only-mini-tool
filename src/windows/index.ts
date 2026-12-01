@@ -1,5 +1,4 @@
-/** 子窗口分发：?win=<kind>&<params> → 裸根组件（不经 AppShell）。
- *  editor 分支在 P6 接入。 */
+/** 子窗口分发：?win=<kind>&<params> → 裸根组件（不经 AppShell）。 */
 
 import { markRaw } from "vue";
 import type { Component } from "vue";

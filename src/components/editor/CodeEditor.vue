@@ -5,7 +5,7 @@
 
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { editor } from "monaco-editor/esm/vs/editor/editor.api";
+import type { IDisposable, editor } from "monaco-editor/esm/vs/editor/editor.api";
 
 import { useAppearance } from "@/composables/useAppearance";
 import { ensureLanguage, loadMonaco } from "@/components/editor/monacoLoader";
@@ -28,6 +28,7 @@ const { appearance } = useAppearance();
 const host = ref<HTMLDivElement | null>(null);
 const loadError = ref<string | null>(null);
 let codeEditor: editor.IStandaloneCodeEditor | null = null;
+let saveAction: IDisposable | null = null;
 let stopThemeWatch: (() => void) | null = null;
 
 /** 基线选项（自原 ScriptEditor 迁入；options prop 浅合并覆盖） */
@@ -73,8 +74,14 @@ onMounted(async () => {
     codeEditor.onDidChangeModelContent(() => {
       emit("update:modelValue", codeEditor?.getValue() ?? "");
     });
-    // Ctrl+S → 保存（与调用方保存动作同函数）
-    codeEditor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => emit("save"));
+    // Ctrl+S → 保存（与调用方保存动作同函数）。用 addAction 而非 addCommand：
+    // addCommand 登记的命令与键位不随编辑器销毁，每次挂载都会累积
+    saveAction = codeEditor.addAction({
+      id: "only-tool-save",
+      label: "Save",
+      keybindings: [m.KeyMod.CtrlCmd | m.KeyCode.KeyS],
+      run: () => emit("save"),
+    });
     stopThemeWatch = watchMonacoTheme();
   } catch (err) {
     console.error("[monaco] load failed:", err);
@@ -107,6 +114,8 @@ watch(
 onBeforeUnmount(() => {
   stopThemeWatch?.();
   stopThemeWatch = null;
+  saveAction?.dispose();
+  saveAction = null;
   codeEditor?.dispose();
   codeEditor = null;
 });

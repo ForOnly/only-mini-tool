@@ -82,6 +82,7 @@ export default {
     statusBusy: "识别中…",
     statusReady: "已加载",
     statusError: "识别失败",
+    statusCancelled: "已取消",
     success: "识别完成",
     copied: "已复制",
     copyFailed: "复制失败",
@@ -95,6 +96,7 @@ export default {
     inspectorEmpty: "识别完成后，词条与全文将显示于此。",
     inspectorBusy: "正在识别，请稍候…",
     inspectorFailed: "识别失败，可点击重试。",
+    inspectorCancelled: "识别已取消，可点击重试。",
     inspectorNoWords: "未识别到文字。",
     inspectorCollapse: "收起",
     inspectorExpand: "展开结果面板",
@@ -252,5 +254,6 @@ export default {
     validation_error: "参数无效",
     db_error: "数据库错误",
     internal_error: "内部错误",
+    childWindowCreate: "无法打开独立窗口",
   },
 };

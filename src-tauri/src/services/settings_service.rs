@@ -4,12 +4,13 @@ use crate::domain::{
     OCR_ENGINE_KEY_PREFIX, OCR_SETTINGS_VERSION, SETTING_DEBUG_ENABLED, SETTING_OCR_ACTIVE_ENGINE,
     SETTING_OCR_INSPECTOR_PLACEMENT, SETTING_OCR_SETTINGS_VERSION, SETTING_OCR_TIMEOUT_MS,
     SETTING_SCRIPTS_DEFAULT_WORKSPACE, SETTING_SCRIPTS_ENV_JSON, SETTING_SCRIPTS_PYTHON_PATH,
-    SETTING_UI_THEME,
+    SETTING_SCRIPTS_VENV, SETTING_UI_THEME,
 };
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
 use crate::repository::settings::SettingsRepo;
 use crate::services::ocr::{wipe_engine_secrets_on_schema_reset, OcrRegistry};
+use crate::services::scripts::validate;
 
 pub struct SettingsService;
 
@@ -92,6 +93,16 @@ impl SettingsService {
         if key == SETTING_OCR_SETTINGS_VERSION || key.starts_with(OCR_ENGINE_KEY_PREFIX) {
             return Err(AppError::ValidationError {
                 message: format!("key must be written via OCR settings bundle: {key}"),
+            });
+        }
+        if key == SETTING_SCRIPTS_VENV {
+            // 「设为默认」的单键写入：仅校验名称，空 = 取消启用（与 save_scripts_settings 一致）
+            if !value.trim().is_empty() {
+                validate::validate_venv_name(value)?;
+            }
+        } else if key.starts_with("scripts.") {
+            return Err(AppError::ValidationError {
+                message: format!("key must be written via scripts settings bundle: {key}"),
             });
         }
         if key == SETTING_UI_THEME {

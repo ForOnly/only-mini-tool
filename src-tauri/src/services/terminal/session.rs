@@ -97,6 +97,9 @@ pub struct TerminalSession {
     writer: Mutex<Option<Box<dyn Write + Send>>>,
     scrollback: Mutex<Scrollback>,
     subscribers: Mutex<Vec<Subscriber>>,
+    /// 子进程句柄保活到会话销毁：句柄在，PID 就不会被系统复用，
+    /// dispose 时对已退出会话的 taskkill 不会误伤别的进程树
+    child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
     child_pid: Option<u32>,
     exit_code: Mutex<Option<i32>>,
     exited: AtomicBool,
@@ -139,7 +142,7 @@ impl TerminalSession {
             &cfg.cwd,
             &cfg.env_overlay,
         );
-        let mut child = pair
+        let child = pair
             .slave
             .spawn_command(cmd)
             .map_err(|e| AppError::TerminalSpawn {
@@ -173,16 +176,22 @@ impl TerminalSession {
             writer: Mutex::new(Some(writer)),
             scrollback: Mutex::new(Scrollback::new(SCROLLBACK_BUDGET_BYTES)),
             subscribers: Mutex::new(Vec::new()),
+            child: Mutex::new(child),
             child_pid,
             exit_code: Mutex::new(None),
             exited: AtomicBool::new(false),
         });
 
-        // waiter：阻塞 wait 记录退出码（持有 child 所有权）
+        // waiter：阻塞 wait 记录退出码。句柄锁在 wait 期间一直持有——只有本线程用句柄
         {
             let waiter_session = Arc::clone(&session);
             std::thread::spawn(move || {
-                if let Ok(status) = child.wait() {
+                let status = waiter_session
+                    .child
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .wait();
+                if let Ok(status) = status {
                     if let Ok(mut code) = waiter_session.exit_code.lock() {
                         *code = Some(status.exit_code() as i32);
                     }
@@ -336,12 +345,8 @@ impl TerminalSession {
     /// 「reader 无 EOF → 线程常驻 → 句柄泄漏」路径。幂等（take None 为 no-op）。
     pub fn dispose(&self) {
         runner::kill_tree(self.child_pid);
-        if let Ok(mut guard) = self.master.lock() {
-            *guard = None;
-        }
-        if let Ok(mut guard) = self.writer.lock() {
-            *guard = None;
-        }
+        *self.master.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.writer.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     pub fn is_exited(&self) -> bool {
@@ -494,5 +499,37 @@ mod tests {
         s.push("");
         assert_eq!(s.snapshot(), "");
         assert_eq!(s.len, 0);
+    }
+
+    #[test]
+    fn dispose_after_natural_exit() {
+        // 进程自行退出后再销毁：句柄仍在，taskkill 不会落到被复用的 PID 上
+        let session = TerminalSession::spawn(SessionSpawn {
+            program: if cfg!(windows) {
+                "cmd.exe".into()
+            } else {
+                "/bin/sh".into()
+            },
+            args: if cfg!(windows) {
+                vec!["/c".into(), "exit".into(), "0".into()]
+            } else {
+                vec!["-c".into(), "exit 0".into()]
+            },
+            cwd: std::env::temp_dir(),
+            env_overlay: Default::default(),
+            cols: 20,
+            rows: 5,
+            shell_label: "test".into(),
+            venv_label: None,
+            title: None,
+            init_commands: vec![],
+        })
+        .expect("spawn short-lived process");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !session.is_exited() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(session.is_exited(), "process should exit on its own");
+        session.dispose();
     }
 }

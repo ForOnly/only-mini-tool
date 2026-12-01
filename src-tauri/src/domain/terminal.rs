@@ -26,7 +26,7 @@ pub struct TerminalCreatePayload {
     /// "pwsh" | "powershell" | "cmd" | 可执行文件路径；None = 自动探测
     #[ts(optional)]
     pub shell: Option<String>,
-    /// 会话启动后追加写入的命令（逐条补 \r）；排在默认编码/提示符命令之后
+    /// 用户自定义的启动命令，延迟逐条写入（会回显）；编码与提示符已改由启动参数注入
     #[serde(default)]
     #[ts(optional)]
     pub init_commands: Option<Vec<String>>,

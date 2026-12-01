@@ -25,6 +25,7 @@ const {
   hasImage,
   busy,
   lastError,
+  cancelled,
   runRecognize,
   cancelInFlight,
   revealSeq,
@@ -48,6 +49,9 @@ const statusText = computed(() => {
   if (lastError.value) {
     return t("ocr.statusError");
   }
+  if (cancelled.value) {
+    return t("ocr.statusCancelled");
+  }
   if (hasImage.value) {
     return t("ocr.statusReady");
   }
@@ -64,10 +68,15 @@ const emptyHint = computed(() => {
   if (lastError.value) {
     return t("ocr.inspectorFailed");
   }
+  if (cancelled.value) {
+    return t("ocr.inspectorCancelled");
+  }
   return t("ocr.inspectorNoWords");
 });
 
-const showRetry = computed(() => !!lastError.value && hasImage.value && !busy.value);
+const showRetry = computed(
+  () => !!(lastError.value || cancelled.value) && hasImage.value && !busy.value,
+);
 const showCancel = computed(() => busy.value);
 
 const expandGlyph = computed(() => {

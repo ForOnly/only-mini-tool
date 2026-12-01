@@ -670,7 +670,7 @@ impl ScriptsService {
         let projected =
             prepare::project_params(&script.params_schema, &effective, &settings.env_prefix);
 
-        // 先解析 cwd，再探测其下 venv，最后定解释器（链：脚本覆盖 > venv > 全局）
+        // 先解析 cwd，再探测其下 venv，最后定解释器（链：脚本绑定 venv > 全局启用 venv > cwd 下 .venv > 全局）
         let target = Self::resolve_run_target(app, db, &script).await?;
         let cwd = target.cwd.clone();
         tokio::fs::create_dir_all(&cwd)
@@ -720,8 +720,6 @@ impl ScriptsService {
             &script.args_template,
             &projected.args,
         );
-
-        tracing::info!("[scripts.run] command: {command}");
 
         let outcome = runner::spawn_and_stream(
             SpawnOptions {

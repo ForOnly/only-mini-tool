@@ -178,19 +178,24 @@ impl TerminalRegistry {
     /// 销毁某窗口名下全部会话（窗口 Destroyed 时调用——覆盖子窗正常关闭与
     /// webview 异常消亡）。返回销毁数（供 tracing）。
     pub fn dispose_owned_by(&self, label: &str) -> usize {
-        let mut state = self.lock();
-        let ids: Vec<String> = state
-            .map
-            .iter()
-            .filter(|(_, owned)| owned.owner == label)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in &ids {
-            if let Some(owned) = state.map.remove(id) {
-                owned.session.dispose();
-            }
+        let sessions: Vec<Arc<TerminalSession>> = {
+            let mut state = self.lock();
+            let ids: Vec<String> = state
+                .map
+                .iter()
+                .filter(|(_, owned)| owned.owner == label)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.iter()
+                .filter_map(|id| state.map.remove(id))
+                .map(|owned| owned.session)
+                .collect()
+        };
+        // taskkill 是阻塞调用，放在锁外（同 dispose_all）
+        for session in &sessions {
+            session.dispose();
         }
-        ids.len()
+        sessions.len()
     }
 
     /// app 退出清理：杀全部会话进程树（PTY 随进程树终结关闭）。

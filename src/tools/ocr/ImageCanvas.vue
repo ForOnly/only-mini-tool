@@ -132,9 +132,12 @@ function onPointerDown(event: PointerEvent) {
   const up = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+  // 触摸拖拽被系统接管时来的是 pointercancel，只摘 pointerup 会留下监听
+  window.addEventListener("pointercancel", up);
 }
 
 function onImgLoad(event: Event) {

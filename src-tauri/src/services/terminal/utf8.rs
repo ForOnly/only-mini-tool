@@ -16,33 +16,38 @@ impl Utf8Accumulator {
     /// 喂入一段字节，返回本轮可完整解码的文本（可能为空）。
     pub fn push(&mut self, bytes: &[u8]) -> String {
         self.pending.extend_from_slice(bytes);
-        let mut out = String::new();
+        let mut out = String::with_capacity(self.pending.len());
+        let mut cursor = 0;
         loop {
-            match std::str::from_utf8(&self.pending) {
+            match std::str::from_utf8(&self.pending[cursor..]) {
                 Ok(s) => {
                     out.push_str(s);
-                    self.pending.clear();
-                    return out;
+                    cursor = self.pending.len();
+                    break;
                 }
                 Err(e) => {
-                    let valid = e.valid_up_to();
-                    if valid > 0 {
-                        out.push_str(&String::from_utf8_lossy(&self.pending[..valid]));
-                        self.pending.drain(..valid);
+                    let valid = cursor + e.valid_up_to();
+                    if valid > cursor {
+                        out.push_str(&String::from_utf8_lossy(&self.pending[cursor..valid]));
+                        cursor = valid;
                     }
                     match e.error_len() {
                         // 确定性非法序列：以 U+FFFD 损耗后继续处理剩余
                         Some(invalid_len) => {
                             out.push('\u{FFFD}');
-                            let take = invalid_len.min(self.pending.len());
-                            self.pending.drain(..take);
+                            cursor += invalid_len;
                         }
                         // 末尾不完整序列（≤3 字节）：扣留到下一轮
-                        None => return out,
+                        None => break,
                     }
                 }
             }
         }
+        // 已消费部分一次性丢弃：逐段丢弃队首会把剩余字节反复前移，纯 GBK 流下是平方级
+        if cursor > 0 {
+            self.pending.drain(..cursor);
+        }
+        out
     }
 
     /// 无扣留残余（单测断言用）。
@@ -87,6 +92,24 @@ mod tests {
         // 0xFF 非法；随后 "文"（E6 96 87）应正常解码
         let text = acc.push(&[0xFF, 0xE6, 0x96, 0x87]);
         assert_eq!(text, "\u{FFFD}文");
+        assert!(acc.is_empty());
+    }
+
+    #[test]
+    fn gbk_bulk_decode_stays_linear() {
+        let gbk: Vec<u8> = [0xD6, 0xD0]
+            .iter()
+            .cycle()
+            .copied()
+            .take(1024 * 1024)
+            .collect();
+        let mut acc = Utf8Accumulator::new();
+        let started = std::time::Instant::now();
+        let out = acc.push(&gbk);
+        // 纯 GBK 流若逐段丢弃队首会退化为平方级，这里卡住线性耗时
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(out.chars().count(), 1024 * 1024 - 1);
+        assert_eq!(acc.push(b"x"), "\u{FFFD}x");
         assert!(acc.is_empty());
     }
 

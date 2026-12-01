@@ -22,7 +22,7 @@ const { t } = useI18n();
 
 <template>
   <div class="run-bar">
-    <!-- 左侧图标组：返回 + 拖出编辑器（状态文字已移底栏头部；250px 窄栏稳定单行） -->
+    <!-- 左侧图标组：返回 + 拖出编辑器（状态文字已移底栏头部；260px 窄栏稳定单行） -->
     <div class="icon-group">
       <AppButton
         variant="ghost"

@@ -191,7 +191,6 @@ defineExpose({
   min-height: 30px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .tabbar::-webkit-scrollbar {

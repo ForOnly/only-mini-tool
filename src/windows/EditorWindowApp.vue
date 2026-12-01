@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 脚本编辑器子窗口：按脚本 ID 独立加载/编辑/保存（复用通用 CodeEditor +
  *  python 领域 providers——子窗为独立 JS 上下文，各自注册一次天然幂等）。
- *  已知限制（last-save-wins）：与主窗并行编辑同一脚本，后保存者胜出，无跨窗同步。
+ *  跨窗同步：重新聚焦时拉取快照比对，非脏静默刷新、脏则三分支确认；并发保存仍以后写者胜出。
  *  dirty 关窗三分支确认；主题 3s 轮询跟随主窗。 */
 
 import { computed, onMounted, onUnmounted, ref } from "vue";

@@ -15,6 +15,7 @@ export function useOcrActions() {
     hasImage,
     boxesVisible,
     lastError,
+    cancelled,
     openFile,
     pasteImage,
     toggleBoxes,
@@ -52,7 +53,7 @@ export function useOcrActions() {
         danger: true,
       });
     }
-    if (lastError.value && hasImage.value) {
+    if ((lastError.value || cancelled.value) && hasImage.value) {
       list.push({
         id: "retry",
         label: t("ocr.retry"),

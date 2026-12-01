@@ -1,8 +1,15 @@
 import { onMounted, onUnmounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@tauri-apps/api/core";
+
+import { useMessage } from "@/composables/useMessage";
+import { formatAppError } from "@/utils/error";
 
 /** 无边框窗口：最小化 / 最大化 / 关闭与最大化态。 */
 export function useWindowControls() {
+  const { t } = useI18n();
+  const { error } = useMessage();
   const isMaximized = ref(false);
   let unlisten: (() => void) | null = null;
 
@@ -14,11 +21,18 @@ export function useWindowControls() {
     }
   }
 
+  function reportFailure(err: unknown) {
+    // 浏览器预览下本就没有窗口可控，不算失败
+    if (isTauri()) {
+      error(formatAppError(err, (key) => t(key)));
+    }
+  }
+
   async function minimize() {
     try {
       await getCurrentWindow().minimize();
-    } catch {
-      /* web / 非 Tauri / 权限不足 */
+    } catch (err) {
+      reportFailure(err);
     }
   }
 
@@ -26,16 +40,16 @@ export function useWindowControls() {
     try {
       await getCurrentWindow().toggleMaximize();
       await refreshMaximized();
-    } catch {
-      /* web / 非 Tauri / 权限不足 */
+    } catch (err) {
+      reportFailure(err);
     }
   }
 
   async function close() {
     try {
       await getCurrentWindow().close();
-    } catch {
-      /* web / 非 Tauri / 权限不足 */
+    } catch (err) {
+      reportFailure(err);
     }
   }
 

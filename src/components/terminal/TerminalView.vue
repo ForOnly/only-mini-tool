@@ -57,6 +57,7 @@ let fit: FitAddon | null = null;
 let attachId: string | null = null;
 let sessionId: string | null = null;
 let dataDisposable: { dispose(): void } | null = null;
+let selectionDisposable: { dispose(): void } | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let fitTimer: number | undefined;
 let lastCols = 0;
@@ -146,8 +147,11 @@ const menuOpen = ref(false);
 const menuX = ref(0);
 const menuY = ref(0);
 
+/** xterm 选区态（term 不是响应式对象，菜单禁用态经 onSelectionChange 同步） */
+const hasSelection = ref(false);
+
 const menuItems = computed<ContextMenuItem[]>(() => [
-  { id: "copy", label: t("terminal.copy"), disabled: !term?.hasSelection() },
+  { id: "copy", label: t("terminal.copy"), disabled: !hasSelection.value },
   { id: "paste", label: t("terminal.paste") },
   { id: "clear", label: t("terminal.clear") },
 ]);
@@ -197,6 +201,9 @@ function teardownTerm() {
   attachId = null;
   dataDisposable?.dispose();
   dataDisposable = null;
+  selectionDisposable?.dispose();
+  selectionDisposable = null;
+  hasSelection.value = false;
   term?.dispose();
   term = null;
   fit = null;
@@ -226,6 +233,9 @@ async function boot() {
     terminal.open(host.value);
     term = terminal;
     fit = fitAddon;
+    selectionDisposable = terminal.onSelectionChange(() => {
+      hasSelection.value = terminal.hasSelection();
+    });
     applyTheme(terminal, scheme());
 
     const id =

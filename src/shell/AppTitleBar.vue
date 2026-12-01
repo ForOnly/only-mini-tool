@@ -35,14 +35,6 @@ const titleText = computed(() => {
   return t("app.name");
 });
 
-function onTitlebarDblClick(event: MouseEvent) {
-  const target = event.target as HTMLElement | null;
-  if (target?.closest("button, a, [role='button']")) {
-    return;
-  }
-  void toggleMaximize();
-}
-
 function onOpenSettings() {
   const from = mainView.value === "tool" ? "tool" : "home";
   openSettings(from);
@@ -50,7 +42,8 @@ function onOpenSettings() {
 </script>
 
 <template>
-  <header class="titlebar" @dblclick="onTitlebarDblClick">
+  <!-- 双击最大化由 data-tauri-drag-region 的内置行为负责；这里再绑 dblclick 会切换两次 -->
+  <header class="titlebar">
     <div class="leading">
       <AppButton
         v-if="showBack"

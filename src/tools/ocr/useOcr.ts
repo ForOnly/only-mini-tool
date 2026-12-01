@@ -33,6 +33,8 @@ const zoom = ref(1);
 const panX = ref(0);
 const panY = ref(0);
 const lastError = ref<string | null>(null);
+/** 上次识别被取消：结果为空但不是「识别完成无文字」，展示要区分 */
+const cancelled = ref(false);
 const imageNaturalWidth = ref(0);
 const imageNaturalHeight = ref(0);
 /** 画布双击等主动定位列表项（与 hover 高亮分离）。 */
@@ -177,6 +179,7 @@ export function useOcr() {
     result.value = null;
     highlightIndex.value = null;
     lastError.value = null;
+    cancelled.value = false;
     clearCopyLog();
     resetView();
     if (autoRecognize) {
@@ -191,6 +194,7 @@ export function useOcr() {
     const gen = sessionGen;
     busy.value = true;
     lastError.value = null;
+    cancelled.value = false;
     try {
       const ocr = await recognizeImage(imagePath.value);
       if (stale(gen)) {
@@ -202,6 +206,7 @@ export function useOcr() {
         return;
       }
       if (getErrorCode(error) === "ocr.cancelled") {
+        cancelled.value = true;
         return;
       }
       lastError.value = errMsg(error);
@@ -221,6 +226,7 @@ export function useOcr() {
     sessionGen += 1;
     busy.value = false;
     lastError.value = null;
+    cancelled.value = true;
     try {
       await cancelRecognize();
     } catch {
@@ -364,6 +370,7 @@ export function useOcr() {
     result.value = null;
     highlightIndex.value = null;
     lastError.value = null;
+    cancelled.value = false;
     clearCopyLog();
     resetView();
     imageNaturalWidth.value = 0;
@@ -396,6 +403,7 @@ export function useOcr() {
     panX,
     panY,
     lastError,
+    cancelled,
     imageNaturalWidth,
     imageNaturalHeight,
     revealIndex,

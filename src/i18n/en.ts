@@ -84,6 +84,7 @@ export default {
     statusBusy: "Recognizing…",
     statusReady: "Loaded",
     statusError: "Failed",
+    statusCancelled: "Cancelled",
     success: "Recognition complete",
     copied: "Copied",
     copyFailed: "Copy failed",
@@ -97,6 +98,7 @@ export default {
     inspectorEmpty: "Words and full text will appear here after recognition.",
     inspectorBusy: "Recognizing…",
     inspectorFailed: "Recognition failed — you can retry.",
+    inspectorCancelled: "Recognition cancelled — you can retry.",
     inspectorNoWords: "No text recognized.",
     inspectorCollapse: "Collapse",
     inspectorExpand: "Expand results",
@@ -258,5 +260,6 @@ export default {
     validation_error: "Invalid input",
     db_error: "Database error",
     internal_error: "Internal error",
+    childWindowCreate: "Could not open the window",
   },
 };

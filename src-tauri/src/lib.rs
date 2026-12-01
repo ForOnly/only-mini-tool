@@ -8,6 +8,7 @@ mod services;
 mod state;
 
 use appearance::AppearanceHost;
+use services::ocr::OcrService;
 use services::settings_service::SettingsService;
 use state::AppState;
 use tauri::Manager;
@@ -51,6 +52,15 @@ pub fn run() {
             app.manage(AppState { db });
             app.manage(AppearanceHost::new(preference, os));
             appearance::sync(&handle, preference);
+
+            // 上次运行遗留的 OCR 临时图（每次打开/粘贴/旋转产生一份）
+            let cleanup_handle = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Err(error) = OcrService::clear_ocr_temp(&cleanup_handle) {
+                    tracing::warn!("[ocr] startup temp cleanup failed: {error}");
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

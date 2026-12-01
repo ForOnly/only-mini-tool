@@ -154,7 +154,7 @@ pub fn build_command(
 
 /// venv 激活 env（注入式激活核心）：
 /// `VIRTUAL_ENV` + PATH 前插 Scripts/bin + `PYTHONUTF8=1`；
-/// cmd 侧另用 `PROMPT` 提示符徽标（PowerShell 用内联 prompt 函数，见 default_init_commands）。
+/// cmd 侧另用 `PROMPT` 提示符徽标（PowerShell 的徽标由启动参数里的 prompt 函数实现，见 encode_ps_bootstrap）。
 pub fn venv_env(venv_root: &Path, venv_name: &str) -> HashMap<String, String> {
     let base_path = std::env::var_os("PATH").unwrap_or_default();
     venv_env_with_path(venv_root, venv_name, &base_path)

@@ -2,8 +2,6 @@
 /** 子窗口简化标题栏：拖拽区 + 复用 WindowControls（getCurrentWindow 天然按窗生效）。
  *  关闭走 close()——各窗口 App 经 onCloseRequested 拦截做清理后再 destroy。 */
 
-import { getCurrentWindow } from "@tauri-apps/api/window";
-
 import WindowControls from "@/shell/WindowControls.vue";
 import { useWindowControls } from "@/composables/useWindowControls";
 
@@ -11,15 +9,7 @@ defineProps<{
   title: string;
 }>();
 
-const { isMaximized, minimize, toggleMaximize } = useWindowControls();
-
-async function requestClose() {
-  try {
-    await getCurrentWindow().close();
-  } catch {
-    /* 非 Tauri / 权限不足 */
-  }
-}
+const { isMaximized, minimize, toggleMaximize, close: requestClose } = useWindowControls();
 </script>
 
 <template>
