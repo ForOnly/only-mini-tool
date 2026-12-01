@@ -11,7 +11,7 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import { onBeforeRouteLeave, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import ScriptBottomPanel from "@/tools/scripts/ScriptBottomPanel.vue";
@@ -23,6 +23,7 @@ import { listScriptVenvs } from "@/api/scripts";
 import type { ScriptVenvSummary } from "@/api/types";
 import { useMessageStore } from "@/composables/messageStore";
 import { openChildWindow } from "@/platform/childWindow";
+import { useUnsavedLeaveGuard } from "@/composables/useUnsavedLeaveGuard";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
@@ -97,9 +98,6 @@ const { setParamValue, persistParamValues, refreshList } = useScriptsStore();
 const { running, startedAt, lastResult } = storeToRefs(useScriptRunStore());
 const { run, cancel } = useScriptRunStore();
 
-const leaveOpen = ref(false);
-const leaveTarget = ref<string | null>(null);
-
 const leftDraft = computed({
   get: () => draft.value!,
   set: (value) => {
@@ -129,30 +127,12 @@ function requestBack() {
 }
 
 // 回桌面、去设置时草稿随工具保活，不拦；只有离开编辑页才确认未保存
-onBeforeRouteLeave((to) => {
-  if (!dirty.value || to.meta.tool !== "scripts") {
-    return true;
-  }
-  leaveTarget.value = to.fullPath;
-  leaveOpen.value = true;
-  return false;
+const leave = useUnsavedLeaveGuard({
+  isDirty: () => dirty.value,
+  save: onSave,
+  discard,
+  shouldConfirm: (to) => to.meta.tool === "scripts",
 });
-
-async function confirmLeaveSave() {
-  const target = leaveTarget.value;
-  leaveOpen.value = false;
-  leaveTarget.value = null;
-  const ok = await onSave();
-  if (ok && target) await router.push(target);
-}
-
-function confirmLeaveDiscard() {
-  const target = leaveTarget.value;
-  leaveOpen.value = false;
-  leaveTarget.value = null;
-  discard();
-  if (target) void router.push(target);
-}
 
 /** 舞台停用期间（回桌面、去设置）到达的远端改动先挂起，回到编辑页再弹确认，
  *  避免弹窗盖在别的视图上。 */
@@ -161,8 +141,7 @@ const pageActive = ref(true);
 // 弹窗 Teleport 到 body：舞台停用时关闭未保存确认，避免残留在别的视图上方
 onDeactivated(() => {
   pageActive.value = false;
-  leaveOpen.value = false;
-  leaveTarget.value = null;
+  leave.close();
 });
 onActivated(() => {
   pageActive.value = true;
@@ -306,18 +285,15 @@ const statusText = computed(() => {
     />
 
     <AppConfirm
-      :open="leaveOpen"
+      :open="leave.open.value"
       :title="t('scripts.unsavedTitle')"
       :message="t('scripts.unsavedMessage')"
       :confirm-label="t('scripts.save')"
       :cancel-label="t('common.cancel')"
       :neutral-label="t('scripts.discard')"
-      @confirm="confirmLeaveSave"
-      @neutral="confirmLeaveDiscard"
-      @cancel="
-        leaveOpen = false;
-        leaveTarget = null;
-      "
+      @confirm="leave.saveAndLeave"
+      @neutral="leave.discardAndLeave"
+      @cancel="leave.close"
     />
 
     <AppConfirm

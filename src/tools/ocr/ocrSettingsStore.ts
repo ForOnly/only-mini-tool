@@ -25,6 +25,20 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     () => engines.value.find((e) => e.id === activeEngine.value) ?? engines.value[0] ?? null,
   );
 
+  /** 最近一次加载或保存时的表单快照；与当前表单不一致即有未保存改动 */
+  let baseline = "";
+
+  function snapshot(): string {
+    return JSON.stringify({
+      activeEngine: activeEngine.value,
+      timeoutMs: timeoutMs.value,
+      inspectorPlacement: inspectorPlacement.value,
+      values: values.value,
+    });
+  }
+
+  const dirty = computed(() => snapshot() !== baseline);
+
   async function load(): Promise<void> {
     const bundle: OcrSettingsBundle = await getOcrSettings();
     engines.value = bundle.engines;
@@ -37,6 +51,7 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     timeoutMs.value = bundle.timeoutMs || DEFAULT_OCR_TIMEOUT_MS;
     inspectorPlacement.value = normalizeInspectorPlacement(bundle.inspectorPlacement);
     errorMessage.value = null;
+    baseline = snapshot();
   }
 
   async function save(): Promise<void> {
@@ -60,6 +75,7 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
       // 合并回本地 values，便于切引擎后仍看到已保存值
       values.value = { ...values.value, ...fieldValues };
       errorMessage.value = null;
+      baseline = snapshot();
     } catch (error) {
       errorMessage.value = formatAppError(error);
       throw error;
@@ -85,6 +101,7 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     inspectorPlacement,
     busy,
     errorMessage,
+    dirty,
     load,
     save,
     fieldLabelKey,

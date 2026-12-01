@@ -7,6 +7,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppTabs from "@/components/common/AppTabs.vue";
+import { usePersistedRef } from "@/composables/usePersistedRef";
 import ScriptLogPanel from "@/tools/scripts/ScriptLogPanel.vue";
 import ScriptTerminalPane from "@/tools/scripts/ScriptTerminalPane.vue";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
@@ -33,7 +34,11 @@ const MIN_EDITOR_AREA = 200;
 const TITLEBAR_FALLBACK = 32;
 
 const rootEl = ref<HTMLElement | null>(null);
-const activeTab = ref("log");
+/** 上次停留的标签记在本机：停在终端时下次打开编辑页会直接为该脚本起一个 shell */
+const activeTab = usePersistedRef<string>("scripts.bottomPanel.tab", "log");
+if (activeTab.value !== "log" && activeTab.value !== "terminal") {
+  activeTab.value = "log";
+}
 const panelTabs = computed(() => [
   { value: "log", label: t("scripts.logTitle") },
   { value: "terminal", label: t("terminal.tabTitle") },

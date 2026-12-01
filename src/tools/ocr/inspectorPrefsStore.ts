@@ -1,6 +1,8 @@
 import { ref } from "vue";
 import { defineStore } from "pinia";
 
+import { usePersistedRef } from "@/composables/usePersistedRef";
+
 /** localStorage：结果面板尺寸（像素）。 */
 export const LS_INSPECTOR_WIDTH = "ocr.inspector.size.width";
 export const LS_INSPECTOR_HEIGHT = "ocr.inspector.size.height";
@@ -13,6 +15,8 @@ export const INSPECTOR_HEIGHT_MIN = 160;
 /** 相对工作区高度的上限比例。 */
 export const INSPECTOR_HEIGHT_MAX_RATIO = 0.7;
 export const INSPECTOR_HEIGHT_DEFAULT_RATIO = 0.4;
+
+export type InspectorTab = "words" | "full" | "log";
 
 function readStoredPx(key: string): number | null {
   try {
@@ -39,7 +43,8 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-export const useInspectorSizeStore = defineStore("inspectorSize", () => {
+/** 结果面板的界面偏好：尺寸、折叠态、当前标签，都记在 localStorage。 */
+export const useInspectorPrefsStore = defineStore("inspectorPrefs", () => {
   const storedW = readStoredPx(LS_INSPECTOR_WIDTH);
   const widthPx = ref(
     clamp(storedW ?? INSPECTOR_WIDTH_DEFAULT, INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX),
@@ -47,6 +52,12 @@ export const useInspectorSizeStore = defineStore("inspectorSize", () => {
 
   const storedH = readStoredPx(LS_INSPECTOR_HEIGHT);
   const heightPx = ref(storedH != null && storedH >= INSPECTOR_HEIGHT_MIN ? storedH : null);
+
+  const collapsed = usePersistedRef<boolean>("ocr.inspector.collapsed", false);
+  const tab = usePersistedRef<InspectorTab>("ocr.inspector.tab", "words");
+  if (!["words", "full", "log"].includes(tab.value)) {
+    tab.value = "words";
+  }
 
   function setWidth(px: number) {
     const next = clamp(Math.round(px), INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX);
@@ -80,6 +91,8 @@ export const useInspectorSizeStore = defineStore("inspectorSize", () => {
   return {
     widthPx,
     heightPx,
+    collapsed,
+    tab,
     setWidth,
     setHeight,
     ensureHeight,

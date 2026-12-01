@@ -318,7 +318,12 @@ function retry() {
   void boot();
 }
 
-defineExpose({ focus, restart });
+/** 会话已不在运行：自然退出，或被别处销毁。 */
+function isEnded(): boolean {
+  return exited.value || sessionClosed.value;
+}
+
+defineExpose({ focus, restart, isEnded });
 </script>
 
 <template>

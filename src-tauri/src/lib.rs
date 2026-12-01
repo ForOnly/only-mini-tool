@@ -26,6 +26,17 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // 只记主窗口的位置 / 尺寸 / 最大化：子窗口 label 是动态的，记了也对不上
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .with_filter(|label| label == "main")
+                .build(),
+        )
         .on_page_load(move |webview, payload| {
             match payload.event() {
                 // 页面开始加载时窗口已就绪：新建的子窗口在此补设原生主题

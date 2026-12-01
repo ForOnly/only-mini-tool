@@ -20,6 +20,7 @@ import { setSetting } from "@/api/settings";
 import type { ScriptVenvSummary } from "@/api/types";
 import { openChildWindow } from "@/platform/childWindow";
 import { useMessageStore } from "@/composables/messageStore";
+import { useUnsavedLeaveGuard } from "@/composables/useUnsavedLeaveGuard";
 import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
@@ -47,6 +48,19 @@ const envMap = computed(() => {
   }
   return out;
 });
+
+/** 表单的保存投影；与最近一次加载 / 保存时的快照不一致即有未保存改动 */
+function formValues() {
+  return {
+    pythonPath: pythonPath.value.trim() || "python",
+    defaultWorkspace: defaultWorkspace.value.trim(),
+    envPrefix: envPrefix.value.trim() || "PARAM_",
+    venv: activeVenv.value,
+    env: envMap.value,
+  };
+}
+const baseline = ref(formValues());
+const dirty = computed(() => JSON.stringify(formValues()) !== JSON.stringify(baseline.value));
 
 /** 细节版错误展示：泛化文案 + 原始 message（后端细节如 exit code/stderr/校验规则）。
  * formatAppError 命中 i18n code 键时只返回泛化文案，会吞掉细节——此处组合展示。 */
@@ -76,29 +90,33 @@ async function load() {
       key,
       value: value ?? "",
     }));
+    baseline.value = formValues();
     await loadVenvs();
   } finally {
     busy.value = false;
   }
 }
 
-async function onSave() {
+async function onSave(): Promise<boolean> {
   busy.value = true;
   try {
-    await saveScriptsSettings({
-      pythonPath: pythonPath.value.trim() || "python",
-      defaultWorkspace: defaultWorkspace.value.trim(),
-      envPrefix: envPrefix.value.trim() || "PARAM_",
-      venv: activeVenv.value,
-      env: envMap.value,
-    });
+    await saveScriptsSettings(formValues());
+    baseline.value = formValues();
     success(t("scripts.settingsSaved"));
+    return true;
   } catch (err) {
     report(err);
+    return false;
   } finally {
     busy.value = false;
   }
 }
+
+const leave = useUnsavedLeaveGuard({
+  isDirty: () => dirty.value,
+  save: onSave,
+  discard: () => load(),
+});
 
 /** 设为默认：单键写入，不连带表单中未保存的其他字段 */
 async function onSetDefaultVenv(name: string) {
@@ -106,6 +124,8 @@ async function onSetDefaultVenv(name: string) {
   try {
     await setSetting("scripts.venv", next);
     activeVenv.value = next;
+    // 这一项已经单独保存，只把快照里的 venv 对齐，其余字段的未保存状态不受影响
+    baseline.value = { ...baseline.value, venv: next };
   } catch (err) {
     report(err);
   }
@@ -346,6 +366,18 @@ onBeforeUnmount(() => {
       danger
       @confirm="confirmDeleteVenv"
       @cancel="deleteVenvName = null"
+    />
+
+    <AppConfirm
+      :open="leave.open.value"
+      :title="t('settings.unsavedTitle')"
+      :message="t('settings.unsavedMessage')"
+      :confirm-label="t('common.save')"
+      :cancel-label="t('common.cancel')"
+      :neutral-label="t('common.discard')"
+      @confirm="leave.saveAndLeave"
+      @neutral="leave.discardAndLeave"
+      @cancel="leave.close"
     />
   </section>
 </template>

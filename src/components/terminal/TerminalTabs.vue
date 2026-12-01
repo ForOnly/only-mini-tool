@@ -133,6 +133,22 @@ function sessionsPayload(): { ids: string[]; titles: string[] } {
   return { ids, titles };
 }
 
+/** 各标签对应的视图实例（函数 ref 维护），供关窗前判断是否还有没退出的 shell。 */
+const views = new Map<string, InstanceType<typeof TerminalView>>();
+
+function setView(key: string, view: unknown) {
+  if (view) {
+    views.set(key, view as InstanceType<typeof TerminalView>);
+  } else {
+    views.delete(key);
+  }
+}
+
+/** 视图尚未挂载完成的标签按「在运行」算，宁多问一次。 */
+function hasLiveSessions(): boolean {
+  return tabs.value.some((tab) => views.get(tab.key)?.isEnded?.() !== true);
+}
+
 onMounted(() => {
   const ids = props.attachOnlyIds ?? [];
   ids.forEach((id, index) => {
@@ -149,6 +165,7 @@ defineExpose({
   disposeAllTabs,
   releaseAllTabs,
   sessionsPayload,
+  hasLiveSessions,
   isEmpty,
   activeKey,
 });
@@ -173,6 +190,7 @@ defineExpose({
       <TerminalView
         v-for="tab in tabs"
         :key="tab.key"
+        :ref="(view) => setView(tab.key, view)"
         v-show="tab.key === activeKey"
         :session-key="tab.key"
         :config="tab.config"

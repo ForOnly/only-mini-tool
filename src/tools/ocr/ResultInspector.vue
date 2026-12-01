@@ -7,15 +7,11 @@ import AppButton from "@/components/common/AppButton.vue";
 import AppPanel from "@/components/common/AppPanel.vue";
 import AppTabs from "@/components/common/AppTabs.vue";
 import { useMessageStore } from "@/composables/messageStore";
-import { useInspectorSizeStore } from "@/tools/ocr/inspectorSizeStore";
+import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 
 defineOptions({ name: "ResultInspector" });
-
-const emit = defineEmits<{
-  collapsedChange: [collapsed: boolean];
-}>();
 
 const { t } = useI18n();
 const { success, error } = useMessageStore();
@@ -33,12 +29,17 @@ const {
 } = storeToRefs(useOcrStore());
 const { setHighlight, runRecognize, cancelInFlight, copyText: copyAndLog } = useOcrStore();
 const { inspectorPlacement } = storeToRefs(useOcrSettingsStore());
-const { widthPx, heightPx } = storeToRefs(useInspectorSizeStore());
-const { setWidth, setHeight } = useInspectorSizeStore();
+const { widthPx, heightPx, collapsed, tab: resultTab } = storeToRefs(useInspectorPrefsStore());
+const { setWidth, setHeight } = useInspectorPrefsStore();
 
-const open = ref(true);
-/** 词条 / 全文 / 复制日志 */
-const resultTab = ref("words");
+/** 展开态只是折叠偏好的反面，工作区布局直接读同一个 store */
+const open = computed({
+  get: () => !collapsed.value,
+  set: (value) => {
+    collapsed.value = !value;
+  },
+});
+
 const resultTabs = computed(() => [
   { value: "words", label: t("ocr.wordList") },
   { value: "full", label: t("ocr.fullText") },
@@ -114,14 +115,6 @@ function formatLogTime(at: number): string {
 function toggle() {
   open.value = !open.value;
 }
-
-watch(
-  open,
-  (isOpen) => {
-    emit("collapsedChange", !isOpen);
-  },
-  { immediate: true },
-);
 
 async function copyText(text: string) {
   if (!text) {

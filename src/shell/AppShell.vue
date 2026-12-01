@@ -2,11 +2,20 @@
 import { computed, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import AppConfirm from "@/components/common/AppConfirm.vue";
 import AppMessageHost from "@/components/common/AppMessageHost.vue";
+import { useMainCloseGuard } from "@/composables/useMainCloseGuard";
 import AppTitleBar from "@/shell/AppTitleBar.vue";
 
 const route = useRoute();
 const router = useRouter();
+
+const {
+  open: closeConfirmOpen,
+  message: closeConfirmMessage,
+  confirm: confirmClose,
+  cancel: cancelClose,
+} = useMainCloseGuard();
 
 // 进出工具舞台都即时切换：终端、编辑器不做淡入淡出。
 // Transition 的离场沿用新一次渲染的 name，所以要同时看来源和目标
@@ -38,6 +47,17 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
     </div>
 
     <AppMessageHost />
+
+    <AppConfirm
+      :open="closeConfirmOpen"
+      :title="$t('shell.closeConfirmTitle')"
+      :message="closeConfirmMessage"
+      :confirm-label="$t('shell.closeConfirmAction')"
+      :cancel-label="$t('common.cancel')"
+      danger
+      @confirm="confirmClose"
+      @cancel="cancelClose"
+    />
   </div>
 </template>
 

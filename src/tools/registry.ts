@@ -1,7 +1,7 @@
 import { markRaw } from "vue";
 
 import type { ToolDefinition } from "@/platform/toolTypes";
-import { useInspectorSizeStore } from "@/tools/ocr/inspectorSizeStore";
+import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 import { ocrSession } from "@/tools/ocr/session";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
@@ -26,7 +26,7 @@ export const tools: ToolDefinition[] = [
     routes: [{ path: "", name: "page:ocr", component: () => import("@/tools/ocr/OcrStage.vue") }],
     persistOnDeactivate: true,
     settingsSection: () => import("@/tools/ocr/OcrSettingsSection.vue"),
-    stores: [useOcrStore, useOcrSettingsStore, useInspectorSizeStore],
+    stores: [useOcrStore, useOcrSettingsStore, useInspectorPrefsStore],
     session: ocrSession,
   },
   {

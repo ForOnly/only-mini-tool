@@ -4,16 +4,15 @@ import { computed, onActivated, onMounted, ref } from "vue";
 
 import ImageCanvas from "@/tools/ocr/ImageCanvas.vue";
 import ResultInspector from "@/tools/ocr/ResultInspector.vue";
-import { useInspectorSizeStore } from "@/tools/ocr/inspectorSizeStore";
+import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 
 defineOptions({ name: "OcrWorkspace" });
 
 const { inspectorPlacement } = storeToRefs(useOcrSettingsStore());
 const { load } = useOcrSettingsStore();
-const { widthPx, heightPx } = storeToRefs(useInspectorSizeStore());
-const { ensureHeight } = useInspectorSizeStore();
-const inspectorCollapsed = ref(false);
+const { widthPx, heightPx, collapsed: inspectorCollapsed } = storeToRefs(useInspectorPrefsStore());
+const { ensureHeight } = useInspectorPrefsStore();
 const workspaceEl = ref<HTMLElement | null>(null);
 
 function refreshPlacement() {
@@ -27,10 +26,6 @@ function syncHeightDefault() {
   if (h > 0) {
     ensureHeight(h);
   }
-}
-
-function onCollapsedChange(collapsed: boolean) {
-  inspectorCollapsed.value = collapsed;
 }
 
 const slotStyle = computed(() => {
@@ -60,11 +55,7 @@ onActivated(() => {
     :class="[`placement-${inspectorPlacement}`, { 'is-collapsed': inspectorCollapsed }]"
   >
     <ImageCanvas class="canvas-slot" />
-    <ResultInspector
-      class="inspector-slot"
-      :style="slotStyle"
-      @collapsed-change="onCollapsedChange"
-    />
+    <ResultInspector class="inspector-slot" :style="slotStyle" />
   </div>
 </template>
 

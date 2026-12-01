@@ -5,6 +5,9 @@ export default {
   common: {
     confirm: "Confirm",
     cancel: "Cancel",
+    save: "Save",
+    discard: "Discard",
+    close: "Close",
   },
   shell: {
     backHome: "Back to launcher",
@@ -14,6 +17,10 @@ export default {
     windowMaximize: "Maximize",
     windowRestore: "Restore",
     windowClose: "Close",
+    closeConfirmTitle: "Close window?",
+    closeConfirmUnsaved: "Unsaved script changes will be lost.",
+    closeConfirmRunning: "The running script will be terminated.",
+    closeConfirmAction: "Close",
   },
   launcher: {
     open: "Open",
@@ -35,6 +42,8 @@ export default {
   },
   settings: {
     title: "Settings",
+    unsavedTitle: "Unsaved settings",
+    unsavedMessage: "Save before leaving, or discard the changes?",
     theme: "Theme",
     themeSystem: "System",
     themeLight: "Light",
@@ -224,6 +233,9 @@ export default {
     tabTitle: "Terminal",
     tabsLabel: "Sessions",
     newTab: "New session",
+    closeConfirmTitle: "Close the terminal window?",
+    closeConfirmMessage: "Shells still running in this window will be terminated.",
+    closeConfirmAction: "Close",
     close: "Close",
     exited: "Exited (code {code})",
     exitedNoCode: "Exited",

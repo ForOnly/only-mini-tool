@@ -7,15 +7,25 @@ import AppButton from "@/components/common/AppButton.vue";
 import AppField from "@/components/common/AppField.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
+import AppConfirm from "@/components/common/AppConfirm.vue";
 import { useMessageStore } from "@/composables/messageStore";
+import { useUnsavedLeaveGuard } from "@/composables/useUnsavedLeaveGuard";
 import type { OcrInspectorPlacement } from "@/tools/ocr/settings";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 import { formatAppError } from "@/utils/error";
 
 const { t, te } = useI18n();
 const { success, error } = useMessageStore();
-const { engines, values, activeEngine, activeEngineInfo, timeoutMs, inspectorPlacement, busy } =
-  storeToRefs(useOcrSettingsStore());
+const {
+  engines,
+  values,
+  activeEngine,
+  activeEngineInfo,
+  timeoutMs,
+  inspectorPlacement,
+  busy,
+  dirty,
+} = storeToRefs(useOcrSettingsStore());
 const { load, save, fieldLabelKey, engineLabelKey } = useOcrSettingsStore();
 
 const activeFields = computed(() => activeEngineInfo.value?.fields ?? []);
@@ -59,14 +69,23 @@ onMounted(() => {
   void load().catch(report);
 });
 
-async function onSave() {
+async function onSave(): Promise<boolean> {
   try {
     await save();
     success(t("settings.ocrSaved"));
+    return true;
   } catch (err) {
     report(err);
+    return false;
   }
 }
+
+const leave = useUnsavedLeaveGuard({
+  isDirty: () => dirty.value,
+  save: onSave,
+  // 丢弃即重新拉取已保存的配置，表单回到后端状态
+  discard: () => load(),
+});
 </script>
 
 <template>
@@ -98,6 +117,18 @@ async function onSave() {
     <AppButton variant="primary" :disabled="busy" @click="onSave">
       {{ t("settings.ocrSave") }}
     </AppButton>
+
+    <AppConfirm
+      :open="leave.open.value"
+      :title="t('settings.unsavedTitle')"
+      :message="t('settings.unsavedMessage')"
+      :confirm-label="t('common.save')"
+      :cancel-label="t('common.cancel')"
+      :neutral-label="t('common.discard')"
+      @confirm="leave.saveAndLeave"
+      @neutral="leave.discardAndLeave"
+      @cancel="leave.close"
+    />
   </section>
 </template>
 

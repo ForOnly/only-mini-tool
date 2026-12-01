@@ -5,6 +5,9 @@ export default {
   common: {
     confirm: "确认",
     cancel: "取消",
+    save: "保存",
+    discard: "丢弃",
+    close: "关闭",
   },
   shell: {
     backHome: "返回桌面",
@@ -14,6 +17,10 @@ export default {
     windowMaximize: "最大化",
     windowRestore: "还原",
     windowClose: "关闭",
+    closeConfirmTitle: "关闭窗口？",
+    closeConfirmUnsaved: "脚本的未保存更改会丢失。",
+    closeConfirmRunning: "正在运行的脚本会被终止。",
+    closeConfirmAction: "关闭",
   },
   launcher: {
     open: "打开",
@@ -35,6 +42,8 @@ export default {
   },
   settings: {
     title: "设置",
+    unsavedTitle: "有未保存的设置",
+    unsavedMessage: "保存后再离开，或丢弃更改？",
     theme: "主题",
     themeSystem: "跟随系统",
     themeLight: "浅色",
@@ -218,6 +227,9 @@ export default {
     tabTitle: "终端",
     tabsLabel: "会话标签",
     newTab: "新建会话",
+    closeConfirmTitle: "关闭终端窗口？",
+    closeConfirmMessage: "窗口里还在运行的 shell 会被终止。",
+    closeConfirmAction: "关闭",
     close: "关闭",
     exited: "已退出（退出码 {code}）",
     exitedNoCode: "已退出",
