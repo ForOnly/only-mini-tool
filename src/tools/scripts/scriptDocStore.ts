@@ -1,0 +1,198 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { computed, ref, toRaw } from "vue";
+import { defineStore } from "pinia";
+
+import type { ScriptDto, ScriptUpdate } from "@/api/types";
+import { getScript, updateScript } from "@/api/scripts";
+import { onAppEvent } from "@/platform/events";
+
+/** 基准与草稿必须各持一份数据：ref 读出的是响应式代理，克隆前先取原始对象。 */
+function cloneDto(dto: ScriptDto): ScriptDto {
+  return structuredClone(toRaw(dto));
+}
+
+function normalizeEnv(env: ScriptDto["env"] | undefined): { [key in string]?: string } {
+  const out: { [key in string]?: string } = {};
+  for (const [k, v] of Object.entries(env ?? {})) {
+    if (k) out[k] = v ?? "";
+  }
+  return out;
+}
+
+/** 脚本内容快照键（跨窗口变更比对用——全字段，比 updatedAt 秒级精度可靠）。 */
+export function snapshotKey(dto: ScriptDto): string {
+  return JSON.stringify({
+    name: dto.name,
+    description: dto.description,
+    body: dto.body,
+    workspacePath: dto.workspacePath ?? "",
+    venvName: dto.venvName ?? "",
+    env: dto.env,
+    paramsSchema: dto.paramsSchema,
+    argsTemplate: dto.argsTemplate,
+  });
+}
+
+/** 保存时的全字段投影：空串路径视为未设置，env 归一化，缺失的参数模板补默认。 */
+export function toUpdate(d: ScriptDto): ScriptUpdate {
+  return {
+    name: d.name,
+    description: d.description,
+    body: d.body,
+    workspacePath: d.workspacePath || undefined,
+    venvName: d.venvName || undefined,
+    env: normalizeEnv(d.env),
+    paramsSchema: d.paramsSchema,
+    argsTemplate: d.argsTemplate ?? { before: [], after: [] },
+  };
+}
+
+/** 当前打开的脚本文档（已保存基准 + 草稿）。主窗编辑页与编辑器子窗口共用；
+ *  跨窗同步靠 script-changed 事件，比对用快照键。 */
+export const useScriptDocStore = defineStore("scriptDoc", () => {
+  const current = ref<ScriptDto | null>(null);
+  const draft = ref<ScriptDto | null>(null);
+  const saving = ref(false);
+  /** 别处改了当前脚本而本地有未保存改动时，等待裁决的远端版本 */
+  const pendingRemote = ref<ScriptDto | null>(null);
+
+  const dirty = computed(() => {
+    if (!current.value || !draft.value) return false;
+    return snapshotKey(current.value) !== snapshotKey(draft.value);
+  });
+
+  async function load(id: number): Promise<ScriptDto> {
+    const dto = await getScript(id);
+    current.value = dto;
+    draft.value = cloneDto(dto);
+    pendingRemote.value = null;
+    return dto;
+  }
+
+  async function save(): Promise<ScriptDto> {
+    if (!draft.value) {
+      throw new Error("no draft");
+    }
+    const d = draft.value;
+    const sentKey = snapshotKey(d);
+    saving.value = true;
+    try {
+      const updated = await updateScript(d.id, toUpdate(d));
+      // 保存期间切换了脚本：迟到的响应属于旧文档，不写回
+      if (draft.value?.id !== d.id) {
+        return updated;
+      }
+      current.value = updated;
+      pendingRemote.value = null;
+      // 保存窗口期有并发编辑则保留本地草稿（保持 dirty），无编辑才回写
+      if (snapshotKey(draft.value) === sentKey) {
+        draft.value = cloneDto(updated);
+      }
+      return updated;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  function discard() {
+    if (current.value) {
+      draft.value = cloneDto(current.value);
+    }
+  }
+
+  /** 同窗口改名（列表页）：基准与草稿一起改，不产生 dirty。 */
+  function rename(name: string) {
+    if (current.value) current.value.name = name;
+    if (draft.value) draft.value.name = name;
+  }
+
+  function clear() {
+    current.value = null;
+    draft.value = null;
+    pendingRemote.value = null;
+  }
+
+  /** 别的窗口改了当前脚本：拉取比对。无本地改动静默刷新，有则挂起等页面裁决；
+   *  拉取失败（脚本已删除）保持现状。 */
+  async function syncFromRemote(): Promise<void> {
+    if (saving.value || !current.value) return;
+    const id = current.value.id;
+    try {
+      const remote = await getScript(id);
+      // 拉取期间开始保存或切换了脚本：结果作废
+      if (saving.value || current.value?.id !== id) return;
+      if (snapshotKey(remote) === snapshotKey(current.value)) return;
+      if (!dirty.value) {
+        current.value = remote;
+        draft.value = cloneDto(remote);
+        return;
+      }
+      pendingRemote.value = remote;
+    } catch {
+      /* 脚本可能已在别处删除——保持现状 */
+    }
+  }
+
+  function useRemote() {
+    const remote = pendingRemote.value;
+    pendingRemote.value = null;
+    if (remote) {
+      current.value = remote;
+      draft.value = cloneDto(remote);
+    }
+  }
+
+  /** 保留本地编辑，基准换成远端：dirty 继续，下次保存整体覆盖。 */
+  function keepLocal() {
+    const remote = pendingRemote.value;
+    pendingRemote.value = null;
+    if (remote) current.value = remote;
+  }
+
+  function dismissRemote() {
+    pendingRemote.value = null;
+  }
+
+  /** 订阅别的窗口对当前脚本的改动；页面挂载时调用，卸载时调用返回的函数。
+   *  本窗口自己的改动已直接写入状态，按 origin 跳过。 */
+  function watchRemote(canSync: () => boolean): () => void {
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    const ownLabel = getCurrentWindow().label;
+    void onAppEvent("script-changed", ({ scriptId, origin }) => {
+      if (origin !== ownLabel && scriptId === current.value?.id && canSync()) {
+        void syncFromRemote();
+      }
+    }).then((un) => {
+      // 订阅完成前页面已卸载：立即取消，不留悬挂监听
+      if (disposed) {
+        un();
+      } else {
+        unlisten = un;
+      }
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }
+
+  return {
+    current,
+    draft,
+    saving,
+    pendingRemote,
+    dirty,
+    load,
+    save,
+    discard,
+    rename,
+    clear,
+    syncFromRemote,
+    useRemote,
+    keepLocal,
+    dismissRemote,
+    watchRemote,
+  };
+});

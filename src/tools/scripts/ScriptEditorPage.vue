@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 
@@ -10,13 +19,14 @@ import ScriptEditor from "@/tools/scripts/ScriptEditor.vue";
 import ScriptMetaPanel from "@/tools/scripts/ScriptMetaPanel.vue";
 import ScriptParamForm from "@/tools/scripts/ScriptParamForm.vue";
 import ScriptRunBar from "@/tools/scripts/ScriptRunBar.vue";
-import { getScript, listScriptVenvs } from "@/api/scripts";
-import type { ScriptDto, ScriptVenvSummary } from "@/api/types";
+import { listScriptVenvs } from "@/api/scripts";
+import type { ScriptVenvSummary } from "@/api/types";
 import { useMessageStore } from "@/composables/messageStore";
 import { openChildWindow } from "@/platform/childWindow";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
+import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
-import { snapshotKey, useScriptsStore } from "@/tools/scripts/scriptsStore";
+import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
@@ -80,12 +90,13 @@ async function loadVenvs() {
 onMounted(() => {
   void loadVenvs();
 });
-const { current, draft, dirty, paramValues } = storeToRefs(useScriptsStore());
-const { setParamValue, save, discardDraft, persistParamValues } = useScriptsStore();
+const { current, draft, dirty, saving, pendingRemote } = storeToRefs(useScriptDocStore());
+const { save, discard, useRemote, keepLocal, dismissRemote, watchRemote } = useScriptDocStore();
+const { paramValues } = storeToRefs(useScriptsStore());
+const { setParamValue, persistParamValues, refreshList } = useScriptsStore();
 const { running, startedAt, lastResult } = storeToRefs(useScriptRunStore());
 const { run, cancel } = useScriptRunStore();
 
-const saving = ref(false);
 const leaveOpen = ref(false);
 const leaveTarget = ref<string | null>(null);
 
@@ -101,16 +112,15 @@ function report(err: unknown) {
 }
 
 async function onSave(): Promise<boolean> {
-  saving.value = true;
   try {
-    await save();
+    const updated = await save();
+    persistParamValues(updated.id);
+    await refreshList();
     success(t("scripts.saved"));
     return true;
   } catch (err) {
     report(err);
     return false;
-  } finally {
-    saving.value = false;
   }
 }
 
@@ -140,26 +150,29 @@ function confirmLeaveDiscard() {
   const target = leaveTarget.value;
   leaveOpen.value = false;
   leaveTarget.value = null;
-  discardDraft();
+  discard();
   if (target) void router.push(target);
 }
 
-// 弹窗 Teleport 到 body：舞台停用（返回桌面、去设置）时关闭，避免残留在别的视图上方
+/** 舞台停用期间（回桌面、去设置）到达的远端改动先挂起，回到编辑页再弹确认，
+ *  避免弹窗盖在别的视图上。 */
+const pageActive = ref(true);
+
+// 弹窗 Teleport 到 body：舞台停用时关闭未保存确认，避免残留在别的视图上方
 onDeactivated(() => {
+  pageActive.value = false;
   leaveOpen.value = false;
   leaveTarget.value = null;
+});
+onActivated(() => {
+  pageActive.value = true;
 });
 
 async function onRun() {
   if (!draft.value) return;
   try {
     if (dirty.value) {
-      saving.value = true;
-      try {
-        await save();
-      } finally {
-        saving.value = false;
-      }
+      await save();
     }
     const id = draft.value.id;
     persistParamValues(id);
@@ -178,7 +191,7 @@ async function onCancel() {
 }
 
 /** 拖出编辑器子窗口：不强制保存（强制保存制造「主窗干净」假象，回补几字
- *  保存即覆盖子窗成果）；子窗加载已存版本，跨窗冲突由 focus 快照同步守卫。 */
+ *  保存即覆盖子窗成果）；子窗加载已存版本，跨窗冲突由 script-changed 同步守卫。 */
 async function onPopOutEditor() {
   if (!draft.value) return;
   try {
@@ -194,64 +207,15 @@ async function onPopOutEditor() {
   }
 }
 
-/** 跨窗同步（focus 拉取式）：子窗保存后本窗重新聚焦时快照比对——
- *  非脏静默刷新 draft；脏则三分支确认（不用 updatedAt——SQLite 秒级精度漏检）。 */
-const remoteConfirmOpen = ref(false);
-
-async function syncFromRemote() {
-  if (saving.value || running.value || !current.value || !draft.value) return;
-  try {
-    const remote = await getScript(current.value.id);
-    if (snapshotKey(remote) === snapshotKey(current.value)) return; // 无变化
-    if (!dirty.value) {
-      current.value = remote;
-      draft.value = remote;
-      return;
-    }
-    pendingRemote.value = remote;
-    remoteConfirmOpen.value = true;
-  } catch {
-    /* 脚本可能已在别处删除——保持现状 */
-  }
-}
-
-const pendingRemote = ref<ScriptDto | null>(null);
-
-function confirmUseRemote() {
-  remoteConfirmOpen.value = false;
-  const remote = pendingRemote.value;
-  pendingRemote.value = null;
-  if (remote) {
-    current.value = remote;
-    draft.value = remote;
-  }
-}
-
-function confirmKeepLocal() {
-  remoteConfirmOpen.value = false;
-  const remote = pendingRemote.value;
-  pendingRemote.value = null;
-  // 保留本地编辑；基准换远端（dirty 继续，下次保存整体覆盖——行为可预期）
-  if (remote) current.value = remote;
-}
-
-function onWindowFocus() {
-  void syncFromRemote();
-}
-
-function onVisibilityChange() {
-  if (document.visibilityState === "visible") void syncFromRemote();
-}
+const remoteConfirmOpen = computed(() => pageActive.value && pendingRemote.value !== null);
+let stopWatchRemote: (() => void) | undefined;
 
 onMounted(() => {
-  window.addEventListener("focus", onWindowFocus);
-  document.addEventListener("visibilitychange", onVisibilityChange);
+  // 脚本运行中不同步：编辑区内容应与正在运行的版本一致
+  stopWatchRemote = watchRemote(() => !running.value);
 });
 
-onBeforeUnmount(() => {
-  window.removeEventListener("focus", onWindowFocus);
-  document.removeEventListener("visibilitychange", onVisibilityChange);
-});
+onBeforeUnmount(() => stopWatchRemote?.());
 
 /** 状态文字（未保存 · 计时器）——LogPanel 头部唯一持久状态位 */
 const now = ref(Date.now());
@@ -363,9 +327,9 @@ const statusText = computed(() => {
       :confirm-label="t('scripts.useRemote')"
       :cancel-label="t('common.cancel')"
       :neutral-label="t('scripts.keepLocal')"
-      @confirm="confirmUseRemote"
-      @neutral="confirmKeepLocal"
-      @cancel="remoteConfirmOpen = false"
+      @confirm="useRemote"
+      @neutral="keepLocal"
+      @cancel="dismissRemote"
     />
   </div>
 </template>

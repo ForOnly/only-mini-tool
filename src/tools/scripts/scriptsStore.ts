@@ -1,15 +1,9 @@
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { defineStore } from "pinia";
 
 import type { ScriptDto, ScriptParamDef, ScriptSummary } from "@/api/types";
-import {
-  createScript,
-  deleteScript,
-  getScript,
-  listScripts,
-  renameScript,
-  updateScript,
-} from "@/api/scripts";
+import { createScript, deleteScript, listScripts, renameScript } from "@/api/scripts";
+import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 
 /** 新建脚本模板：body 内注释即脚本作者契约（传参方式速查）。 */
 export type ScriptTemplate = "argparse" | "env" | "stdin" | "paramsModule" | "blank";
@@ -55,45 +49,12 @@ print("types:", type(params.limit), type(params.debug))
 
 const PARAMS_STORAGE_PREFIX = "scripts.params.";
 
-/** 脚本内容快照键（跨窗口变更比对用——全字段，比 updatedAt 秒级精度可靠）。 */
-export function snapshotKey(dto: ScriptDto): string {
-  return JSON.stringify({
-    name: dto.name,
-    description: dto.description,
-    body: dto.body,
-    workspacePath: dto.workspacePath ?? "",
-    venvName: dto.venvName ?? "",
-    env: dto.env,
-    paramsSchema: dto.paramsSchema,
-    argsTemplate: dto.argsTemplate,
-  });
-}
-
-function cloneDto(dto: ScriptDto): ScriptDto {
-  return structuredClone(dto);
-}
-
-function normalizeEnv(env: ScriptDto["env"] | undefined): { [key in string]?: string } {
-  const out: { [key in string]?: string } = {};
-  for (const [k, v] of Object.entries(env ?? {})) {
-    if (k) out[k] = v ?? "";
-  }
-  return out;
-}
-
-/** 脚本库数据。页面切换由路由负责；关闭工具时整店销毁，不逐项重置。 */
+/** 脚本库数据：列表与参数值。文档（基准 / 草稿 / 保存）在 scriptDocStore；
+ *  页面切换由路由负责；关闭工具时整店销毁，不逐项重置。 */
 export const useScriptsStore = defineStore("scripts", () => {
   const list = ref<ScriptSummary[]>([]);
-  const current = ref<ScriptDto | null>(null);
-  const draft = ref<ScriptDto | null>(null);
   const paramValues = ref<Record<string, string>>({});
-  const busy = ref(false);
   const listLoaded = ref(false);
-
-  const dirty = computed(() => {
-    if (!current.value || !draft.value) return false;
-    return snapshotKey(current.value) !== snapshotKey(draft.value);
-  });
 
   function loadParamValues(id: number) {
     try {
@@ -134,16 +95,9 @@ export const useScriptsStore = defineStore("scripts", () => {
   }
 
   async function openEditor(id: number) {
-    busy.value = true;
-    try {
-      const dto = await getScript(id);
-      current.value = dto;
-      draft.value = cloneDto(dto);
-      loadParamValues(dto.id);
-      applyDefaultsFromSchema(dto.paramsSchema);
-    } finally {
-      busy.value = false;
-    }
+    const dto = await useScriptDocStore().load(id);
+    loadParamValues(dto.id);
+    applyDefaultsFromSchema(dto.paramsSchema);
   }
 
   async function createNew(name: string, template: ScriptTemplate = "blank"): Promise<ScriptDto> {
@@ -160,72 +114,39 @@ export const useScriptsStore = defineStore("scripts", () => {
   async function rename(id: number, name: string) {
     await renameScript(id, name);
     await refreshList();
-    if (draft.value && draft.value.id === id) {
-      draft.value = { ...draft.value, name };
-      if (current.value) current.value = { ...current.value, name };
+    const doc = useScriptDocStore();
+    if (doc.draft?.id === id) {
+      doc.rename(name);
     }
   }
 
   async function remove(id: number) {
     await deleteScript(id);
     localStorage.removeItem(PARAMS_STORAGE_PREFIX + id);
-    if (draft.value?.id === id) {
-      current.value = null;
-      draft.value = null;
+    const doc = useScriptDocStore();
+    if (doc.draft?.id === id) {
+      doc.clear();
     }
     await refreshList();
-  }
-
-  async function save(): Promise<ScriptDto> {
-    if (!draft.value) {
-      throw new Error("no draft");
-    }
-    const d = draft.value;
-    const updated = await updateScript(d.id, {
-      name: d.name,
-      description: d.description,
-      body: d.body,
-      workspacePath: d.workspacePath || undefined,
-      venvName: d.venvName || undefined,
-      env: normalizeEnv(d.env),
-      paramsSchema: d.paramsSchema,
-      argsTemplate: d.argsTemplate ?? { before: [], after: [] },
-    });
-    current.value = updated;
-    draft.value = cloneDto(updated);
-    persistParamValues(updated.id);
-    await refreshList();
-    return updated;
-  }
-
-  function discardDraft() {
-    if (current.value) {
-      draft.value = cloneDto(current.value);
-    }
   }
 
   function setParamValue(key: string, value: string) {
     paramValues.value = { ...paramValues.value, [key]: value };
-    if (draft.value) {
-      persistParamValues(draft.value.id);
+    const doc = useScriptDocStore();
+    if (doc.draft) {
+      persistParamValues(doc.draft.id);
     }
   }
 
   return {
     list,
-    current,
-    draft,
     paramValues,
-    busy,
     listLoaded,
-    dirty,
     refreshList,
     openEditor,
     createNew,
     rename,
     remove,
-    save,
-    discardDraft,
     setParamValue,
     persistParamValues,
   };
