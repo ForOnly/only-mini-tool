@@ -96,12 +96,12 @@ const { t } = useI18n();
 }
 
 .msg.success {
-  border-color: color-mix(in srgb, var(--ocr-box) 28%, var(--border));
-  background: color-mix(in srgb, var(--ocr-box) 7%, var(--surface));
+  border-color: color-mix(in srgb, var(--success) 28%, var(--border));
+  background: color-mix(in srgb, var(--success) 7%, var(--surface));
 }
 
 .msg.success .bar {
-  background: var(--ocr-box);
+  background: var(--success);
 }
 
 .msg.error {

@@ -4,6 +4,7 @@ import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { UiTheme } from "@/api/types";
+import AppField from "@/components/common/AppField.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useAppearanceStore } from "@/composables/appearanceStore";
 import { useMessageStore } from "@/composables/messageStore";
@@ -36,8 +37,7 @@ async function onThemeChange(value: UiTheme) {
 </script>
 
 <template>
-  <label class="field">
-    <span>{{ t("settings.theme") }}</span>
+  <AppField :label="t('settings.theme')">
     <!-- 主题经 setTheme 写入后由 store 刷新，状态不在这里双向绑定 -->
     <AppSelect
       class="theme-select"
@@ -45,17 +45,10 @@ async function onThemeChange(value: UiTheme) {
       :options="themeOptions"
       @update:model-value="onThemeChange"
     />
-  </label>
+  </AppField>
 </template>
 
 <style scoped>
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
-}
-
 .theme-select {
   max-width: 420px;
 }

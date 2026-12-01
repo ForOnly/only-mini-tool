@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 
 import AppButton from "@/components/common/AppButton.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import { useWindowControls } from "@/composables/useWindowControls";
 import { tools } from "@/tools/registry";
 import WindowControls from "@/shell/WindowControls.vue";
@@ -54,28 +55,11 @@ function goBack() {
         v-if="showBack"
         class="icon-btn"
         variant="ghost"
-        :title="backLabel"
-        :aria-label="backLabel"
+        icon
+        :label="backLabel"
         @click="goBack"
       >
-        <!-- 弯曲回退箭头（undo 形） -->
-        <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M9 14L4 9l5-5"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M4 9h10.5a5.5 5.5 0 0 1 0 11H14"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-        <span class="sr">{{ backLabel }}</span>
+        <AppIcon name="back" />
       </AppButton>
     </div>
 
@@ -88,22 +72,11 @@ function goBack() {
         v-if="showSettings"
         class="icon-btn"
         variant="ghost"
-        :title="t('settings.title')"
+        icon
+        :label="t('settings.title')"
         @click="router.push({ name: 'settings' })"
       >
-        <svg class="gear" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"
-            stroke="currentColor"
-            stroke-width="1.5"
-          />
-          <path
-            d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1A1.7 1.7 0 0 0 11 3.2V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1Z"
-            stroke="currentColor"
-            stroke-width="1.5"
-          />
-        </svg>
-        <span class="sr">{{ t("settings.title") }}</span>
+        <AppIcon name="gear" />
       </AppButton>
 
       <WindowControls
@@ -167,7 +140,8 @@ function goBack() {
   flex-shrink: 0;
 }
 
-.icon-btn {
+/* 提高一级特异性：标题栏的 28px 密度要盖过 AppButton 自带的图标尺寸 */
+.titlebar .icon-btn {
   position: relative;
   align-self: center;
   min-height: 28px;
@@ -179,25 +153,5 @@ function goBack() {
 
 .leading .icon-btn {
   margin-right: 0;
-}
-
-.icon {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
-
-.gear {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
-
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
 }
 </style>

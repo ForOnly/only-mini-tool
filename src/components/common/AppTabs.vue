@@ -68,7 +68,7 @@ const { t } = useI18n();
 }
 
 .tab-wrap:has(.tab[data-state="active"]) {
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--accent-text);
 }
 
 .tab {
@@ -102,7 +102,7 @@ const { t } = useI18n();
 .badge {
   font-size: var(--text-xs, 12px);
   font-weight: 500;
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-radius: var(--radius);
   padding: 0 5px;

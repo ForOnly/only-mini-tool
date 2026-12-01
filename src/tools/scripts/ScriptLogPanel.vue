@@ -27,11 +27,11 @@ const text = computed(() => {
       ? t("scripts.runCancelled")
       : t("scripts.exitCode", { code: props.result.exitCode ?? "—" }),
     "",
-    "—— stdout ——",
-    props.result.stdout || "(empty)",
+    t("scripts.logStdout"),
+    props.result.stdout || t("scripts.logEmptySection"),
     "",
-    "—— stderr ——",
-    props.result.stderr || "(empty)",
+    t("scripts.logStderr"),
+    props.result.stderr || t("scripts.logEmptySection"),
   ];
   return parts.join("\n");
 });
@@ -87,7 +87,7 @@ async function copyCommand() {
 .command-text {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-muted);
   overflow: hidden;
@@ -101,7 +101,7 @@ async function copyCommand() {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.5;
   white-space: pre-wrap;

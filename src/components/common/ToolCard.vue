@@ -48,13 +48,13 @@ defineProps<{
 }
 
 .card:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   box-shadow: var(--shadow-panel);
   transform: translateY(-2px);
 }
 
 .card[aria-expanded="true"] {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   box-shadow: var(--shadow-panel);
   transform: none;
 }
@@ -77,7 +77,7 @@ defineProps<{
   height: var(--launcher-icon-size);
   border-radius: calc(var(--radius) + 2px);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  color: var(--accent);
+  color: var(--accent-text);
   flex-shrink: 0;
 }
 

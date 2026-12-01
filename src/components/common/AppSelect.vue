@@ -2,7 +2,7 @@
 /** 下拉选择（Reka Select 封装）：键盘漫游、输入定位、越界翻转由 Reka 负责。
  *  Reka 的选项值不能为空串，空串在内部映射为哨兵值——对外 modelValue 仍以空串表示未设置。 */
 
-import { computed } from "vue";
+import { computed, inject } from "vue";
 import type { AcceptableValue } from "reka-ui";
 import {
   SelectContent,
@@ -16,6 +16,9 @@ import {
   SelectValue,
   SelectViewport,
 } from "reka-ui";
+
+import AppIcon from "@/components/common/AppIcon.vue";
+import { FIELD_KEY } from "@/components/common/fieldContext";
 
 export interface AppSelectOption<T extends string = string> {
   value: T;
@@ -32,7 +35,7 @@ const props = withDefaults(
     unsetLabel?: string;
     placeholder?: string;
     disabled?: boolean;
-    /** 不在 <label> 里时给触发按钮的可访问名称 */
+    /** 不在 AppField 里时给触发按钮的可访问名称 */
     ariaLabel?: string;
   }>(),
   {
@@ -46,6 +49,11 @@ const props = withDefaults(
 const emit = defineEmits<{
   "update:modelValue": [value: T];
 }>();
+
+// 放在 AppField 里时自动关联其标签与提示
+const field = inject(FIELD_KEY, null);
+const id = computed(() => field?.controlId);
+const describedBy = computed(() => field?.describedBy.value);
 
 const innerValue = computed(() => (props.modelValue === "" ? UNSET : props.modelValue));
 
@@ -63,18 +71,16 @@ function onUpdate(value: AcceptableValue) {
   <!-- SelectRoot 无 DOM：包一层真实根元素，调用方的 class 与 scoped 作用域才落得下来 -->
   <div class="app-select">
     <SelectRoot :model-value="innerValue" :disabled="disabled" @update:model-value="onUpdate">
-      <SelectTrigger class="trigger" :disabled="disabled" :aria-label="ariaLabel">
+      <SelectTrigger
+        :id="id"
+        class="trigger"
+        :disabled="disabled"
+        :aria-label="ariaLabel"
+        :aria-describedby="describedBy"
+      >
         <SelectValue :placeholder="placeholder" />
         <SelectIcon class="icon" aria-hidden="true">
-          <svg viewBox="0 0 16 16" fill="none">
-            <path
-              d="M4 6l4 4 4-4"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <AppIcon name="chevronDown" />
         </SelectIcon>
       </SelectTrigger>
       <SelectPortal>
@@ -174,6 +180,6 @@ function onUpdate(value: AcceptableValue) {
 }
 
 .indicator {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 </style>

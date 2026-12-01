@@ -3,16 +3,22 @@ withDefaults(
   defineProps<{
     variant?: "primary" | "ghost";
     type?: "button" | "submit";
+    /** 方形内边距，只放图标 */
+    icon?: boolean;
+    /** 图标按钮的可访问名称，同时作为悬停提示 */
+    label?: string;
   }>(),
   {
     variant: "primary",
     type: "button",
+    icon: false,
+    label: undefined,
   },
 );
 </script>
 
 <template>
-  <button class="btn" :class="variant" :type="type">
+  <button class="btn" :class="[variant, { icon }]" :type="type" :title="label" :aria-label="label">
     <slot />
   </button>
 </template>
@@ -32,6 +38,14 @@ withDefaults(
     background var(--motion-normal),
     color var(--motion-normal),
     border-color var(--motion-normal);
+}
+
+.icon {
+  min-width: 32px;
+  padding: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .primary {

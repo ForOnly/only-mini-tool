@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
+import AppField from "@/components/common/AppField.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import type { ScriptParamDef } from "@/api/types";
@@ -37,13 +38,17 @@ async function pickPath(def: ScriptParamDef) {
   <div class="params">
     <h3>{{ t("scripts.paramValues") }}</h3>
     <p v-if="!schema.length" class="hint">{{ t("scripts.noParams") }}</p>
-    <label v-for="def in schema" :key="def.key" class="field">
-      <span>
-        {{ def.label || def.key }}
-        <template v-if="def.required"> *</template>
-      </span>
+    <AppField
+      v-for="def in schema"
+      :key="def.key"
+      v-slot="{ controlId }"
+      compact
+      :label="def.label || def.key"
+      :required="def.required"
+    >
       <div v-if="def.type === 'boolean'" class="row">
         <input
+          :id="controlId"
           type="checkbox"
           :checked="values[def.key] === 'true' || values[def.key] === '1'"
           @change="
@@ -63,7 +68,7 @@ async function pickPath(def: ScriptParamDef) {
           :model-value="values[def.key] ?? ''"
           @update:model-value="emit('change', def.key, $event)"
         />
-        <AppButton variant="ghost" type="button" @click="pickPath(def)">
+        <AppButton variant="ghost" @click="pickPath(def)">
           {{ t("scripts.browse") }}
         </AppButton>
       </div>
@@ -73,7 +78,7 @@ async function pickPath(def: ScriptParamDef) {
         :model-value="values[def.key] ?? ''"
         @update:model-value="emit('change', def.key, $event)"
       />
-    </label>
+    </AppField>
   </div>
 </template>
 
@@ -95,14 +100,6 @@ async function pickPath(def: ScriptParamDef) {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
 }
 
 .row {

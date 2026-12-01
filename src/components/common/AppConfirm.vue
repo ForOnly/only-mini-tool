@@ -146,14 +146,14 @@ function onOpenChange(open: boolean) {
 }
 
 .actions :deep(.btn.danger) {
-  background: var(--danger);
-  border-color: var(--danger);
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
   color: #fff;
 }
 
 .actions :deep(.btn.danger:hover) {
-  background: color-mix(in srgb, var(--danger) 88%, #000);
-  border-color: color-mix(in srgb, var(--danger) 88%, #000);
+  background: color-mix(in srgb, var(--danger-solid) 88%, #000);
+  border-color: color-mix(in srgb, var(--danger-solid) 88%, #000);
 }
 
 @keyframes overlay-in {

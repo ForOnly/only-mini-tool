@@ -4,6 +4,8 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
+import AppField from "@/components/common/AppField.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import type {
@@ -164,45 +166,40 @@ function onTypeChange(index: number, type: ScriptParamType) {
 
 <template>
   <div class="meta">
-    <label class="field">
-      <span>{{ t("scripts.name") }}</span>
+    <AppField compact :label="t('scripts.name')">
       <AppInput :model-value="draft.name" @update:model-value="patch({ name: $event })" />
-    </label>
-    <label class="field">
-      <span>{{ t("scripts.description") }}</span>
+    </AppField>
+    <AppField compact :label="t('scripts.description')">
       <AppInput
         :model-value="draft.description"
         @update:model-value="patch({ description: $event })"
       />
-    </label>
-    <label class="field">
-      <span>{{ t("scripts.workspace") }}</span>
+    </AppField>
+    <AppField compact :label="t('scripts.workspace')">
       <div class="row">
         <AppInput
           :model-value="draft.workspacePath ?? ''"
           :placeholder="t('scripts.workspacePlaceholder')"
           @update:model-value="patch({ workspacePath: $event || undefined })"
         />
-        <AppButton variant="ghost" type="button" @click="pickWorkspace">
+        <AppButton variant="ghost" @click="pickWorkspace">
           {{ t("scripts.browse") }}
         </AppButton>
       </div>
-    </label>
-    <label class="field">
-      <span>{{ t("scripts.venvBind") }}</span>
+    </AppField>
+    <AppField compact :label="t('scripts.venvBind')" :hint="t('scripts.venvBindHint')">
       <AppSelect
         :model-value="draft.venvName ?? ''"
         :options="venvOptions"
         :unset-label="t('scripts.venvFollowGlobal')"
         @update:model-value="(venvName) => patch({ venvName: venvName || undefined })"
       />
-      <span class="hint">{{ t("scripts.venvBindHint") }}</span>
-    </label>
+    </AppField>
 
     <div class="block">
       <div class="block-head">
         <h3>{{ t("scripts.scriptEnv") }}</h3>
-        <AppButton variant="ghost" type="button" @click="addEnvRow">
+        <AppButton variant="ghost" @click="addEnvRow">
           {{ t("scripts.addEnv") }}
         </AppButton>
       </div>
@@ -210,19 +207,20 @@ function onTypeChange(index: number, type: ScriptParamType) {
         <AppInput
           :model-value="row.key"
           :placeholder="t('scripts.envKey')"
+          :aria-label="t('scripts.envKey')"
           @update:model-value="updateEnvKey(index, $event)"
         />
         <AppInput
           :model-value="row.value"
           :placeholder="t('scripts.envValue')"
+          :aria-label="t('scripts.envValue')"
           @update:model-value="updateEnvValue(index, $event)"
         />
         <AppButton
           variant="ghost"
-          type="button"
-          class="x-btn"
-          :title="t('scripts.remove')"
-          :aria-label="t('scripts.remove')"
+          icon
+          class="shrink"
+          :label="t('scripts.remove')"
           @click="removeEnvRow(index)"
         >
           ✕
@@ -233,7 +231,7 @@ function onTypeChange(index: number, type: ScriptParamType) {
     <div class="block">
       <div class="block-head">
         <h3>{{ t("scripts.paramSchema") }}</h3>
-        <AppButton variant="ghost" type="button" @click="addParam">
+        <AppButton variant="ghost" @click="addParam">
           {{ t("scripts.addParam") }}
         </AppButton>
       </div>
@@ -251,21 +249,12 @@ function onTypeChange(index: number, type: ScriptParamType) {
             :aria-expanded="expandedParams.has(index)"
             @click="toggleParam(index)"
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
+            <AppIcon
+              name="chevronRight"
+              :size="14"
               class="chevron"
               :class="{ open: expandedParams.has(index) }"
-            >
-              <path
-                d="M9 6l6 6-6 6"
-                stroke="currentColor"
-                stroke-width="1.5"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
+            />
             <span class="param-summary">
               {{ param.key || "?" }} · {{ param.label || "?" }}
               <em class="param-type">{{ param.type }}</em>
@@ -274,10 +263,9 @@ function onTypeChange(index: number, type: ScriptParamType) {
           </button>
           <AppButton
             variant="ghost"
-            type="button"
-            class="x-btn"
-            :title="t('scripts.remove')"
-            :aria-label="t('scripts.remove')"
+            icon
+            class="shrink"
+            :label="t('scripts.remove')"
             @click="removeParam(index)"
           >
             ✕
@@ -288,11 +276,13 @@ function onTypeChange(index: number, type: ScriptParamType) {
             <AppInput
               :model-value="param.key"
               :placeholder="t('scripts.paramKey')"
+              :aria-label="t('scripts.paramKey')"
               @update:model-value="updateParam(index, { key: $event })"
             />
             <AppInput
               :model-value="param.label"
               :placeholder="t('scripts.paramLabel')"
+              :aria-label="t('scripts.paramLabel')"
               @update:model-value="updateParam(index, { label: $event })"
             />
           </div>
@@ -300,11 +290,13 @@ function onTypeChange(index: number, type: ScriptParamType) {
             <AppSelect
               :model-value="param.type"
               :options="PARAM_TYPE_OPTIONS"
+              :aria-label="t('scripts.paramType')"
               @update:model-value="(type) => onTypeChange(index, type)"
             />
             <AppSelect
               :model-value="param.passAs"
               :options="PASS_AS_OPTIONS"
+              :aria-label="t('scripts.paramPassAs')"
               @update:model-value="(passAs) => updateParam(index, { passAs })"
             />
           </div>
@@ -340,18 +332,21 @@ function onTypeChange(index: number, type: ScriptParamType) {
             :model-value="param.default ?? ''"
             :options="optionsOf(param)"
             unset-label="—"
+            :aria-label="t('scripts.paramDefault')"
             @update:model-value="(value) => updateParam(index, { default: value || undefined })"
           />
           <AppInput
             v-else
             :model-value="param.default ?? ''"
             :placeholder="t('scripts.paramDefault')"
+            :aria-label="t('scripts.paramDefault')"
             @update:model-value="updateParam(index, { default: $event || undefined })"
           />
           <AppInput
             v-if="param.type === 'select'"
             :model-value="(param.options ?? []).join(',')"
             :placeholder="t('scripts.selectOptions')"
+            :aria-label="t('scripts.selectOptions')"
             @update:model-value="
               updateParam(index, {
                 options: $event
@@ -365,6 +360,7 @@ function onTypeChange(index: number, type: ScriptParamType) {
             v-if="param.type === 'path'"
             :model-value="param.pathMode ?? 'file'"
             :options="pathModeOptions"
+            :aria-label="t('scripts.pathMode')"
             @update:model-value="(pathMode) => updateParam(index, { pathMode })"
           />
         </template>
@@ -380,18 +376,8 @@ function onTypeChange(index: number, type: ScriptParamType) {
   gap: var(--space-3);
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-.hint {
-  margin: 0;
-  font-size: var(--text-xs, 12px);
-  color: var(--text-muted);
+.shrink {
+  flex-shrink: 0;
 }
 
 .row {
@@ -470,9 +456,6 @@ function onTypeChange(index: number, type: ScriptParamType) {
 }
 
 .chevron {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
   transition: transform var(--motion-fast);
   color: var(--text-muted);
 }
@@ -492,12 +475,6 @@ function onTypeChange(index: number, type: ScriptParamType) {
   font-style: normal;
   color: var(--text-muted);
   font-size: var(--text-xs, 12px);
-}
-
-.x-btn {
-  min-width: 32px;
-  padding: var(--space-1);
-  flex-shrink: 0;
 }
 
 .check {

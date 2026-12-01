@@ -136,7 +136,7 @@ const emit = defineEmits<{
 }
 
 .ctrl.close:hover {
-  background: var(--danger);
+  background: var(--danger-solid);
   color: #fff;
 }
 </style>

@@ -159,7 +159,7 @@ async function popOut() {
 
 .venv-badge {
   font-size: var(--text-xs, 12px);
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-radius: var(--radius);
   padding: 1px 6px;

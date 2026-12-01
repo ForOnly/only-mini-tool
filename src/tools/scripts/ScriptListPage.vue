@@ -6,6 +6,7 @@ import { useRouter } from "vue-router";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
+import AppField from "@/components/common/AppField.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useMessageStore } from "@/composables/messageStore";
@@ -153,10 +154,17 @@ async function openItem(id: number) {
       @confirm="confirmCreate"
       @cancel="createOpen = false"
     >
-      <AppInput v-model="createName" :placeholder="t('scripts.namePlaceholder')" />
+      <AppField :label="t('scripts.name')">
+        <AppInput v-model="createName" :placeholder="t('scripts.namePlaceholder')" />
+      </AppField>
       <div class="template-row">
         <span class="template-label">{{ t("scripts.template") }}</span>
-        <AppSelect v-model="createTemplate" class="template-select" :options="templateOptions" />
+        <AppSelect
+          v-model="createTemplate"
+          class="template-select"
+          :options="templateOptions"
+          :aria-label="t('scripts.template')"
+        />
       </div>
     </AppConfirm>
 
@@ -168,7 +176,9 @@ async function openItem(id: number) {
       @confirm="confirmRename"
       @cancel="renameId = null"
     >
-      <AppInput v-model="renameName" :placeholder="t('scripts.namePlaceholder')" />
+      <AppField :label="t('scripts.name')">
+        <AppInput v-model="renameName" :placeholder="t('scripts.namePlaceholder')" />
+      </AppField>
     </AppConfirm>
 
     <AppConfirm

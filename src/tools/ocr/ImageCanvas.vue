@@ -315,7 +315,7 @@ async function copyWord(index: number) {
 }
 
 .zoom-btn:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
 }
 
 .zoom-btn:focus-visible {
@@ -366,7 +366,7 @@ async function copyWord(index: number) {
   width: 28px;
   height: 28px;
   border: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  border-top-color: var(--accent);
+  border-top-color: var(--accent-text);
   border-radius: 50%;
   animation: ocr-spin 0.7s linear infinite;
 }
@@ -391,7 +391,7 @@ async function copyWord(index: number) {
   .busy-spinner {
     animation: none;
     border-top-color: color-mix(in srgb, var(--accent) 28%, transparent);
-    border-color: var(--accent);
+    border-color: var(--accent-text);
   }
 }
 </style>

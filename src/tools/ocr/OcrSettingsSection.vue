@@ -4,6 +4,7 @@ import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
+import AppField from "@/components/common/AppField.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useMessageStore } from "@/composables/messageStore";
@@ -31,6 +32,11 @@ function labelForEngine(id: string): string {
 function labelForField(name: string): string {
   const key = fieldLabelKey(name);
   return te(key) ? t(key) : name;
+}
+
+function fieldLabel(name: string, required: boolean): string {
+  const base = labelForField(name);
+  return required ? base : `${base}（${t("settings.ocrFieldOptional")}）`;
 }
 
 const engineOptions = computed<AppSelectOption[]>(() =>
@@ -67,31 +73,28 @@ async function onSave() {
   <section class="section">
     <h2>{{ t("settings.ocrSection") }}</h2>
     <p class="hint">{{ t("settings.ocrKeyringHint") }}</p>
-    <label class="field">
-      <span>{{ t("settings.ocrEngine") }}</span>
+    <AppField :label="t('settings.ocrEngine')">
       <AppSelect v-model="activeEngine" :options="engineOptions" />
-    </label>
+    </AppField>
 
-    <label v-for="field in activeFields" :key="field.settingKey" class="field">
-      <span>
-        {{ labelForField(field.name) }}
-        <template v-if="!field.required">（{{ t("settings.ocrFieldOptional") }}）</template>
-      </span>
+    <AppField
+      v-for="field in activeFields"
+      :key="field.settingKey"
+      :label="fieldLabel(field.name, field.required)"
+    >
       <AppInput
         v-model="values[field.settingKey]"
         :type="inputType(field.kind)"
         :placeholder="field.name === 'model' ? 'PP-OCRv5' : undefined"
       />
-    </label>
+    </AppField>
 
-    <label class="field">
-      <span>{{ t("settings.ocrTimeout") }}</span>
+    <AppField :label="t('settings.ocrTimeout')">
       <AppInput v-model="timeoutMs" type="number" :min="1" :step="1000" />
-    </label>
-    <label class="field">
-      <span>{{ t("settings.ocrInspectorPlacement") }}</span>
+    </AppField>
+    <AppField :label="t('settings.ocrInspectorPlacement')">
       <AppSelect v-model="inspectorPlacement" :options="placementOptions" />
-    </label>
+    </AppField>
     <AppButton variant="primary" :disabled="busy" @click="onSave">
       {{ t("settings.ocrSave") }}
     </AppButton>
@@ -119,15 +122,9 @@ h2 {
   line-height: 1.4;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
-}
-
 /* 与 AppInput 的 420px 上限对齐 */
-.field > :last-child {
+.section .app-input,
+.section .app-select {
   max-width: 420px;
 }
 </style>

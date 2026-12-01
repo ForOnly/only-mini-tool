@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
+import AppField from "@/components/common/AppField.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import TerminalTabs from "@/components/terminal/TerminalTabs.vue";
 import {
@@ -209,36 +210,39 @@ onBeforeUnmount(() => {
 <template>
   <section class="section">
     <h2>{{ t("scripts.settingsSection") }}</h2>
-    <label class="field">
-      <span>{{ t("scripts.pythonPath") }}</span>
+    <AppField :label="t('scripts.pythonPath')" :hint="t('scripts.pythonPathHint')">
       <AppInput v-model="pythonPath" :disabled="busy" />
-      <span class="hint">{{ t("scripts.pythonPathHint") }}</span>
-    </label>
-    <label class="field">
-      <span>{{ t("scripts.defaultWorkspace") }}</span>
+    </AppField>
+    <AppField :label="t('scripts.defaultWorkspace')">
       <div class="row">
         <AppInput v-model="defaultWorkspace" :disabled="busy" />
-        <AppButton variant="ghost" type="button" :disabled="busy" @click="pickWorkspace">
+        <AppButton variant="ghost" :disabled="busy" @click="pickWorkspace">
           {{ t("scripts.browse") }}
         </AppButton>
       </div>
-    </label>
-    <label class="field">
-      <span>{{ t("scripts.envPrefix") }}</span>
+    </AppField>
+    <AppField :label="t('scripts.envPrefix')" :hint="t('scripts.envPrefixHint')">
       <AppInput v-model="envPrefix" :disabled="busy" :placeholder="'PARAM_'" />
-      <span class="hint">{{ t("scripts.envPrefixHint") }}</span>
-    </label>
+    </AppField>
     <div class="block">
       <div class="block-head">
         <h3>{{ t("scripts.globalEnv") }}</h3>
-        <AppButton variant="ghost" type="button" @click="env.push({ key: '', value: '' })">
+        <AppButton variant="ghost" @click="env.push({ key: '', value: '' })">
           {{ t("scripts.addEnv") }}
         </AppButton>
       </div>
       <div v-for="(row, index) in env" :key="index" class="row">
-        <AppInput v-model="row.key" :placeholder="t('scripts.envKey')" />
-        <AppInput v-model="row.value" :placeholder="t('scripts.envValue')" />
-        <AppButton variant="ghost" type="button" @click="env.splice(index, 1)">
+        <AppInput
+          v-model="row.key"
+          :placeholder="t('scripts.envKey')"
+          :aria-label="t('scripts.envKey')"
+        />
+        <AppInput
+          v-model="row.value"
+          :placeholder="t('scripts.envValue')"
+          :aria-label="t('scripts.envValue')"
+        />
+        <AppButton variant="ghost" @click="env.splice(index, 1)">
           {{ t("scripts.remove") }}
         </AppButton>
       </div>
@@ -250,13 +254,13 @@ onBeforeUnmount(() => {
           <AppInput
             v-model="newVenvName"
             :placeholder="t('scripts.venvNamePlaceholder')"
+            :aria-label="t('scripts.name')"
             :disabled="venvCreating"
             class="venv-name-input"
             @keydown.enter.prevent="onCreateVenv"
           />
           <AppButton
             variant="ghost"
-            type="button"
             :disabled="venvCreating || !newVenvName.trim()"
             @click="onCreateVenv"
           >
@@ -356,14 +360,6 @@ onBeforeUnmount(() => {
 .section h2 {
   margin: 0;
   font-size: var(--text-lg);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
 }
 
 .row {

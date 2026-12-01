@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { computed, inject } from "vue";
+
+import { FIELD_KEY } from "@/components/common/fieldContext";
+
 withDefaults(
   defineProps<{
     modelValue?: string;
@@ -8,6 +12,8 @@ withDefaults(
     autocomplete?: string;
     min?: number | string;
     step?: number | string;
+    /** 不在 AppField 里时给控件的可访问名称 */
+    ariaLabel?: string;
   }>(),
   {
     modelValue: "",
@@ -17,12 +23,18 @@ withDefaults(
     autocomplete: "off",
     min: undefined,
     step: undefined,
+    ariaLabel: undefined,
   },
 );
 
 const emit = defineEmits<{
   "update:modelValue": [value: string];
 }>();
+
+// 放在 AppField 里时自动关联其标签与提示
+const field = inject(FIELD_KEY, null);
+const id = computed(() => field?.controlId);
+const describedBy = computed(() => field?.describedBy.value);
 
 function onInput(event: Event) {
   emit("update:modelValue", (event.target as HTMLInputElement).value);
@@ -31,6 +43,7 @@ function onInput(event: Event) {
 
 <template>
   <input
+    :id="id"
     class="app-input"
     :type="type"
     :value="modelValue"
@@ -39,6 +52,8 @@ function onInput(event: Event) {
     :autocomplete="autocomplete"
     :min="min"
     :step="step"
+    :aria-label="ariaLabel"
+    :aria-describedby="describedBy"
     @input="onInput"
   />
 </template>

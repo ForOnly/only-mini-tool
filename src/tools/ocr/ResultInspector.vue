@@ -467,7 +467,7 @@ function onResizePointerDown(event: PointerEvent) {
 }
 
 .status.busy {
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
@@ -488,7 +488,7 @@ function onResizePointerDown(event: PointerEvent) {
   height: 10px;
   flex-shrink: 0;
   border: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  border-top-color: var(--accent);
+  border-top-color: var(--accent-text);
   border-radius: 50%;
   animation: ocr-status-spin 0.7s linear infinite;
 }
@@ -577,7 +577,7 @@ li:hover {
 
 li.active {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
-  border-left-color: var(--accent);
+  border-left-color: var(--accent-text);
 }
 
 .log-main {
@@ -629,7 +629,7 @@ li.active {
 }
 
 .handle:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
 }
 
 .handle:focus-visible {
@@ -641,7 +641,7 @@ li.active {
   .status-spinner {
     animation: none;
     border-top-color: color-mix(in srgb, var(--accent) 28%, transparent);
-    border-color: var(--accent);
+    border-color: var(--accent-text);
   }
 }
 </style>
