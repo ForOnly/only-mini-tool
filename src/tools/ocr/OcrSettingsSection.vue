@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { storeToRefs } from "pinia";
 import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppField from "@/components/common/AppField.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
@@ -65,6 +67,15 @@ function inputType(kind: string): "text" | "password" | "url" {
   return "text";
 }
 
+/** 在系统浏览器打开密钥的获取页面；可打开的域名在 capabilities 里限定 */
+async function openHelp(url: string) {
+  try {
+    await openUrl(url);
+  } catch (err) {
+    report(err);
+  }
+}
+
 onMounted(() => {
   void load().catch(report);
 });
@@ -101,6 +112,12 @@ const leave = useUnsavedLeaveGuard({
       :key="field.settingKey"
       :label="fieldLabel(field.name, field.required)"
     >
+      <template v-if="field.helpUrl" #label-extra>
+        <button type="button" class="help-link" @click="openHelp(field.helpUrl)">
+          {{ t("settings.ocrFieldHelp") }}
+          <AppIcon name="external" :size="12" />
+        </button>
+      </template>
       <AppInput
         v-model="values[field.settingKey]"
         :type="inputType(field.kind)"
@@ -157,5 +174,27 @@ h2 {
 .section .app-input,
 .section .app-select {
   max-width: 420px;
+}
+
+.help-link {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.help-link:hover {
+  text-decoration: underline;
+}
+
+.help-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 </style>

@@ -159,6 +159,7 @@ impl OcrService {
                     setting_key,
                     required: field.required,
                     kind: field.kind,
+                    help_url: field.help_url.map(str::to_string),
                 });
             }
             engines.push(OcrEngineInfo {

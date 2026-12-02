@@ -68,6 +68,7 @@ export default {
     ocrField_access_token: "Access Token",
     ocrField_model: "模型（可选，默认 PP-OCRv5）",
     ocrFieldOptional: "可选",
+    ocrFieldHelp: "获取方式",
     ocrTimeout: "超时（毫秒）",
     ocrInspectorPlacement: "结果面板位置",
     ocrInspectorPlacementLeft: "左侧",

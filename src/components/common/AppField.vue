@@ -32,9 +32,13 @@ provide(FIELD_KEY, {
 
 <template>
   <div class="app-field" :class="{ compact }">
-    <label :for="controlId" class="label">
-      {{ label }}<span v-if="required" class="required" aria-hidden="true"> *</span>
-    </label>
+    <div class="label-row">
+      <label :for="controlId" class="label">
+        {{ label }}<span v-if="required" class="required" aria-hidden="true"> *</span>
+      </label>
+      <!-- 标签右侧的补充入口（如密钥的获取链接） -->
+      <slot name="label-extra" />
+    </div>
     <!-- 原生控件（如 checkbox）不参与注入，从插槽参数拿 id 自行绑定 -->
     <slot :control-id="controlId" />
     <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
@@ -49,6 +53,13 @@ provide(FIELD_KEY, {
   margin-bottom: var(--space-4);
   font-size: var(--text-md);
   color: var(--text);
+}
+
+/* 标签与补充入口紧挨着排，不随行宽拉开 */
+.label-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
 }
 
 .label {

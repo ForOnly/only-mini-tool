@@ -15,6 +15,10 @@
     "core:window:allow-is-maximized",
     "core:window:allow-close",
     "core:window:allow-destroy",
-    "core:window:allow-set-focus"
+    "core:window:allow-set-focus",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://console.bce.baidu.com/**" }, { "url": "https://aistudio.baidu.com/**" }]
+    }
   ]
 }

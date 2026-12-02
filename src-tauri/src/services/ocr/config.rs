@@ -33,6 +33,8 @@ pub struct EngineFieldSpec {
     pub name: &'static str,
     pub required: bool,
     pub kind: OcrFieldKind,
+    /// 密钥的获取页面；设置 UI 据此在字段旁给出引导链接
+    pub help_url: Option<&'static str>,
 }
 
 impl EngineFieldSpec {
@@ -41,6 +43,7 @@ impl EngineFieldSpec {
             name,
             required,
             kind: OcrFieldKind::Text,
+            help_url: None,
         }
     }
 
@@ -49,6 +52,7 @@ impl EngineFieldSpec {
             name,
             required,
             kind: OcrFieldKind::Password,
+            help_url: None,
         }
     }
 
@@ -58,7 +62,13 @@ impl EngineFieldSpec {
             name,
             required,
             kind: OcrFieldKind::Url,
+            help_url: None,
         }
+    }
+
+    pub const fn with_help(mut self, url: &'static str) -> Self {
+        self.help_url = Some(url);
+        self
     }
 }
 

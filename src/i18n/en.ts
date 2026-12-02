@@ -70,6 +70,7 @@ export default {
     ocrField_access_token: "Access Token",
     ocrField_model: "Model (optional, default PP-OCRv5)",
     ocrFieldOptional: "optional",
+    ocrFieldHelp: "How to get it",
     ocrTimeout: "Timeout (ms)",
     ocrInspectorPlacement: "Results panel position",
     ocrInspectorPlacementLeft: "Left",

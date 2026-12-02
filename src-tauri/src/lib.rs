@@ -26,6 +26,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // 可打开的外链在 capabilities 里按域名限定
+        .plugin(tauri_plugin_opener::init())
         // 只记主窗口的位置 / 尺寸 / 最大化：子窗口 label 是动态的，记了也对不上
         .plugin(
             tauri_plugin_window_state::Builder::new()

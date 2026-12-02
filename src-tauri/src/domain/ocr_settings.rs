@@ -22,6 +22,9 @@ pub struct OcrEngineFieldInfo {
     pub setting_key: String,
     pub required: bool,
     pub kind: OcrFieldKind,
+    /// 该字段的密钥获取页面；无则设置 UI 不显示引导链接
+    #[ts(optional)]
+    pub help_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
