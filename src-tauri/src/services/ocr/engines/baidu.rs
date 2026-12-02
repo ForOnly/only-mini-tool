@@ -14,8 +14,8 @@ use super::super::config::{EngineConfig, EngineFieldSpec, EngineSpec, OcrEngine}
 
 pub struct BaiduEngine;
 
-/// 文字识别控制台：应用管理里创建应用后得到 API Key 与 Secret Key
-const OCR_CONSOLE: &str = "https://console.bce.baidu.com/ai/#/ai/ocr/overview/index";
+/// 文字识别的应用列表页：创建应用后得到 API Key 与 Secret Key
+const OCR_CONSOLE: &str = "https://console.bce.baidu.com/ai-engine/ocr/app/list";
 
 const SPEC: EngineSpec = EngineSpec {
     id: "baidu",

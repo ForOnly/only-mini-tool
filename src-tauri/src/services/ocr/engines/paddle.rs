@@ -12,8 +12,8 @@ use super::super::config::{EngineConfig, EngineFieldSpec, EngineSpec, OcrEngine}
 
 pub struct PaddleEngine;
 
-/// AI Studio 个人中心的访问令牌页
-const TOKEN_PAGE: &str = "https://aistudio.baidu.com/usercenter/token";
+/// AI Studio 的访问令牌页
+const TOKEN_PAGE: &str = "https://aistudio.baidu.com/account/accessToken";
 
 const SPEC: EngineSpec = EngineSpec {
     id: "paddle",
