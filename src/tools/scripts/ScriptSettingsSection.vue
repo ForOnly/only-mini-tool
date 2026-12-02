@@ -115,7 +115,7 @@ async function onSave(): Promise<boolean> {
 const leave = useUnsavedLeaveGuard({
   isDirty: () => dirty.value,
   save: onSave,
-  discard: () => load(),
+  discard: () => load().catch(report),
 });
 
 /** 设为默认：单键写入，不连带表单中未保存的其他字段 */

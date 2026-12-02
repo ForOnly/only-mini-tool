@@ -83,8 +83,8 @@ async function onSave(): Promise<boolean> {
 const leave = useUnsavedLeaveGuard({
   isDirty: () => dirty.value,
   save: onSave,
-  // 丢弃即重新拉取已保存的配置，表单回到后端状态
-  discard: () => load(),
+  // 丢弃即重新拉取已保存的配置，表单回到后端状态；拉取失败只提示，不拦离开
+  discard: () => load().catch(report),
 });
 </script>
 

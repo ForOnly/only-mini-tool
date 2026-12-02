@@ -11,6 +11,8 @@ declare module "vue-router" {
   interface RouteMeta {
     /** 该路由所属的工具 id；仅工具内页面有 */
     tool?: string;
+    /** 工具配置页对应的工具 id。不复用 tool：那会被全局守卫当成「进入工具」去开会话 */
+    configTool?: string;
   }
 }
 
@@ -24,22 +26,28 @@ function toolRoutes(tool: (typeof tools)[number]): RouteRecordRaw {
   };
 }
 
-function toolConfigRoutes(): RouteRecordRaw {
-  return {
-    path: "/tool-config/:toolId",
-    name: "tool-config",
-    component: ToolConfigView,
-    children: tools.flatMap((tool) =>
-      tool.settingsSection ? [{ path: tool.id, component: tool.settingsSection }] : [],
-    ),
-  };
+// 每个工具一条独立的配置路由，配置段挂成空路径子路由——
+// /tool-config/<id> 必须同时匹配到本记录和子记录，嵌套视图才有内容可画
+function toolConfigRoutes(): RouteRecordRaw[] {
+  return tools.flatMap((tool) =>
+    tool.settingsSection
+      ? [
+          {
+            path: `/tool-config/${tool.id}`,
+            component: ToolConfigView,
+            meta: { configTool: tool.id },
+            children: [{ path: "", component: tool.settingsSection }],
+          },
+        ]
+      : [],
+  );
 }
 
 export function buildRoutes(): RouteRecordRaw[] {
   return [
     { path: "/", name: "home", component: ToolLauncher },
     { path: "/settings", name: "settings", component: SettingsView },
-    toolConfigRoutes(),
+    ...toolConfigRoutes(),
     ...tools.map(toolRoutes),
     // 未登记的地址一律回桌面
     { path: "/:pathMatch(.*)*", redirect: "/" },

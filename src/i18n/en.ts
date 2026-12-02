@@ -20,6 +20,7 @@ export default {
     closeConfirmTitle: "Close window?",
     closeConfirmUnsaved: "Unsaved script changes will be lost.",
     closeConfirmRunning: "The running script will be terminated.",
+    closeConfirmUnknown: "Could not determine whether there are unsaved changes.",
     closeConfirmAction: "Close",
   },
   launcher: {

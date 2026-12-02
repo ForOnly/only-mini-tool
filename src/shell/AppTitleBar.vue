@@ -23,8 +23,8 @@ const titleText = computed(() => {
   if (route.name === "settings") {
     return t("settings.title");
   }
-  if (route.name === "tool-config") {
-    const tool = tools.find((item) => item.id === route.params.toolId);
+  if (route.meta.configTool) {
+    const tool = tools.find((item) => item.id === route.meta.configTool);
     const name = tool ? t(tool.labelKey) : "";
     return name ? `${t("settings.toolConfig")} · ${name}` : t("settings.toolConfig");
   }

@@ -20,6 +20,7 @@ export default {
     closeConfirmTitle: "关闭窗口？",
     closeConfirmUnsaved: "脚本的未保存更改会丢失。",
     closeConfirmRunning: "正在运行的脚本会被终止。",
+    closeConfirmUnknown: "无法判断是否有未保存的更改。",
     closeConfirmAction: "关闭",
   },
   launcher: {

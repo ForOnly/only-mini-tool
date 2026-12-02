@@ -58,8 +58,10 @@ function onSelect(item: ContextMenuItem) {
          用 span 而非默认的 button：不留下看不见的 Tab 停靠点 -->
     <DropdownMenuTrigger as="span" class="anchor" :style="{ left: `${x}px`, top: `${y}px` }" />
     <DropdownMenuPortal>
+      <!-- 弹层根元素由 Reka 经 Teleport 渲染，且 MenuContent 的根是片段：scoped 的作用域属性传不到它上，
+           这一处改用 CSS Modules（类名直接写在元素上）。插槽里的菜单项仍走 scoped -->
       <DropdownMenuContent
-        class="ctx-menu"
+        :class="$style.menu"
         :side-offset="0"
         :collision-padding="8"
         :loop="true"
@@ -88,23 +90,6 @@ function onSelect(item: ContextMenuItem) {
   height: 0;
 }
 
-.ctx-menu {
-  z-index: calc(var(--z-message) + 1);
-  min-width: 8.5rem;
-  padding: var(--space-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-menu);
-  display: flex;
-  flex-direction: column;
-  animation: ctx-enter var(--motion-fast) both;
-}
-
-.ctx-menu[data-state="closed"] {
-  animation: ctx-out var(--motion-fast) both;
-}
-
 .ctx-item {
   appearance: none;
   border: 0;
@@ -129,6 +114,25 @@ function onSelect(item: ContextMenuItem) {
 .ctx-item[data-disabled] {
   color: var(--text-muted);
   cursor: not-allowed;
+}
+</style>
+
+<style module>
+.menu {
+  z-index: calc(var(--z-message) + 1);
+  min-width: 8.5rem;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  animation: ctx-enter var(--motion-fast) both;
+}
+
+.menu[data-state="closed"] {
+  animation: ctx-out var(--motion-fast) both;
 }
 
 @keyframes ctx-enter {
@@ -158,7 +162,7 @@ function onSelect(item: ContextMenuItem) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ctx-menu {
+  .menu {
     animation-name: ctx-enter-fade;
   }
 }

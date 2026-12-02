@@ -2,7 +2,8 @@ import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from "vue
 import { ref } from "vue";
 
 /** 离开确认：有未保存改动时拦下路由，三分支——保存并离开 / 丢弃并离开 / 取消。
- *  弹窗由调用方用返回的 open 渲染；舞台停用时调用 close() 收起。 */
+ *  弹窗由调用方用返回的 open 渲染；舞台停用时调用 close() 收起。
+ *  discard 自行处理自己的失败（不抛错）：丢了之后总是离开，否则重新加载失败会把人困在页面上。 */
 export function useUnsavedLeaveGuard(options: {
   isDirty: () => boolean;
   /** 返回是否保存成功，失败则留在原页 */
@@ -15,6 +16,7 @@ export function useUnsavedLeaveGuard(options: {
   const router = useRouter();
   const open = ref(false);
   let target: string | null = null;
+  let discardChosen = false;
 
   function takeTarget(): string | null {
     const next = target;
@@ -24,6 +26,10 @@ export function useUnsavedLeaveGuard(options: {
   }
 
   onBeforeRouteLeave((to) => {
+    if (discardChosen) {
+      discardChosen = false;
+      return true;
+    }
     if (!options.isDirty() || (options.shouldConfirm && !options.shouldConfirm(to))) {
       return true;
     }
@@ -42,6 +48,7 @@ export function useUnsavedLeaveGuard(options: {
 
   async function discardAndLeave() {
     const next = takeTarget();
+    discardChosen = true;
     await options.discard();
     if (next) await router.push(next);
   }

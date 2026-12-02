@@ -25,8 +25,9 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     () => engines.value.find((e) => e.id === activeEngine.value) ?? engines.value[0] ?? null,
   );
 
-  /** 最近一次加载或保存时的表单快照；与当前表单不一致即有未保存改动 */
-  let baseline = "";
+  /** 最近一次加载或保存时的表单快照；与当前表单不一致即有未保存改动。
+   *  加载成功前为 null：加载失败时表单里只是默认值，不算用户的改动 */
+  let baseline: string | null = null;
 
   function snapshot(): string {
     return JSON.stringify({
@@ -37,7 +38,7 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     });
   }
 
-  const dirty = computed(() => snapshot() !== baseline);
+  const dirty = computed(() => baseline !== null && snapshot() !== baseline);
 
   async function load(): Promise<void> {
     const bundle: OcrSettingsBundle = await getOcrSettings();

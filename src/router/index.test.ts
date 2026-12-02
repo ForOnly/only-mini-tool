@@ -65,23 +65,41 @@ describe("buildRoutes", () => {
   const names = routes.map((r) => r.name);
 
   it("每个工具一条 /tool/<id>，子路由来自工具声明，meta 标明所属工具", () => {
-    expect(names.slice(0, 3)).toEqual(["home", "settings", "tool-config"]);
+    expect(names.slice(0, 2)).toEqual(["home", "settings"]);
     const beta = routes.find((r) => r.path === "/tool/beta");
     expect(beta?.name).toBeUndefined();
     expect(beta?.meta).toEqual({ tool: "beta" });
     expect(beta?.children).toHaveLength(1);
   });
 
-  it("只有声明了配置段的工具才有 /tool-config 子路由", () => {
-    const config = routes.find((r) => r.name === "tool-config");
-    expect(config?.path).toBe("/tool-config/:toolId");
-    expect((config?.children ?? []).map((c) => c.path)).toEqual(["alpha"]);
+  it("只有声明了配置段的工具才有配置路由，meta.configTool 指向该工具", () => {
+    const config = routes.filter((r) => r.path.startsWith("/tool-config/"));
+    expect(config.map((r) => r.path)).toEqual(["/tool-config/alpha"]);
+    expect(config[0]?.meta).toEqual({ configTool: "alpha" });
+    expect((config[0]?.children ?? []).map((c) => c.path)).toEqual([""]);
   });
 
   it("未登记地址的兜底路由排在最后", () => {
     const last = routes.at(-1);
     expect(last?.path).toBe("/:pathMatch(.*)*");
     expect(last?.redirect).toBe("/");
+  });
+});
+
+describe("配置页地址解析", () => {
+  it("/tool-config/<id> 同时匹配到父记录和配置段子记录——只匹配到父记录时嵌套视图是空白", () => {
+    // 子路由曾写成 path: "<id>"，被拼成 /tool-config/:toolId/<id>，页面上一个字段都不显示
+    const resolved = router.resolve("/tool-config/alpha");
+    expect(resolved.matched.map((record) => record.path)).toEqual([
+      "/tool-config/alpha",
+      "/tool-config/alpha",
+    ]);
+    expect(resolved.meta.configTool).toBe("alpha");
+  });
+
+  it("工具页面同样要匹配到页面本身", () => {
+    expect(router.resolve("/tool/alpha").matched).toHaveLength(2);
+    expect(router.resolve("/tool/beta/7").matched).toHaveLength(3);
   });
 });
 

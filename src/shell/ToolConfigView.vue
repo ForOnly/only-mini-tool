@@ -9,7 +9,7 @@ const { t } = useI18n();
 const route = useRoute();
 
 const title = computed(() => {
-  const tool = tools.find((item) => item.id === route.params.toolId);
+  const tool = tools.find((item) => item.id === route.meta.configTool);
   return tool ? t(tool.labelKey) : t("settings.toolConfig");
 });
 </script>

@@ -110,8 +110,10 @@ function cancelClose() {
               />
             </DropdownMenuTrigger>
             <DropdownMenuPortal>
+              <!-- 弹层根元素由 Reka 经 Teleport 渲染，且 MenuContent 的根是片段：scoped 的作用域属性传不到它上，
+                   这一处改用 CSS Modules（类名直接写在元素上）。插槽里的菜单项仍走 scoped -->
               <DropdownMenuContent
-                class="card-menu"
+                :class="$style.menu"
                 align="center"
                 :side-offset="4"
                 :collision-padding="8"
@@ -177,23 +179,6 @@ function cancelClose() {
   position: relative;
 }
 
-.card-menu {
-  z-index: calc(var(--z-message) + 1);
-  min-width: 8.5rem;
-  padding: var(--space-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-menu);
-  display: flex;
-  flex-direction: column;
-  animation: menu-in var(--motion-fast) both;
-}
-
-.card-menu[data-state="closed"] {
-  animation: menu-out var(--motion-fast) both;
-}
-
 .menu-item {
   appearance: none;
   border: 0;
@@ -219,6 +204,25 @@ function cancelClose() {
   color: var(--text-muted);
   cursor: not-allowed;
 }
+</style>
+
+<style module>
+.menu {
+  z-index: calc(var(--z-message) + 1);
+  min-width: 8.5rem;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  animation: menu-in var(--motion-fast) both;
+}
+
+.menu[data-state="closed"] {
+  animation: menu-out var(--motion-fast) both;
+}
 
 @keyframes menu-in {
   from {
@@ -234,7 +238,7 @@ function cancelClose() {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-menu {
+  .menu {
     animation: none;
   }
 }

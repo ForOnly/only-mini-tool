@@ -84,7 +84,9 @@ function onUpdate(value: AcceptableValue) {
         </SelectIcon>
       </SelectTrigger>
       <SelectPortal>
-        <SelectContent class="content" position="popper" :side-offset="4">
+        <!-- 弹层根元素由 Reka 经 Teleport 渲染，且 SelectContent 的根是片段：scoped 的作用域属性传不到它上，
+             这一处改用 CSS Modules（类名直接写在元素上）。插槽里的选项仍走 scoped -->
+        <SelectContent :class="$style.content" position="popper" :side-offset="4">
           <SelectViewport class="viewport">
             <SelectItem v-for="opt in allOptions" :key="opt.value" :value="opt.value" class="item">
               <SelectItemText>{{ opt.label }}</SelectItemText>
@@ -147,17 +149,6 @@ function onUpdate(value: AcceptableValue) {
   color: var(--text-muted);
 }
 
-.content {
-  z-index: calc(var(--z-message) + 1);
-  min-width: var(--reka-select-trigger-width);
-  max-height: var(--reka-select-content-available-height);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-menu);
-  overflow: hidden;
-}
-
 .viewport {
   padding: var(--space-1);
 }
@@ -181,5 +172,18 @@ function onUpdate(value: AcceptableValue) {
 
 .indicator {
   color: var(--accent-text);
+}
+</style>
+
+<style module>
+.content {
+  z-index: calc(var(--z-message) + 1);
+  min-width: var(--reka-select-trigger-width);
+  max-height: var(--reka-select-content-available-height);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  overflow: hidden;
 }
 </style>
