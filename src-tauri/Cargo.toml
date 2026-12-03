@@ -1,14 +1,14 @@
 [package]
 name = "only-mini-tool"
 version = "0.3.1"
-description = "Desktop toolbox — OCR first"
-authors = ["you"]
+description = "Desktop toolbox for Windows (OCR, Python scripts, terminal)"
+authors = ["canglong"]
 edition = "2021"
 default-run = "only-mini-tool"
 
 [lib]
 name = "only_mini_tool_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

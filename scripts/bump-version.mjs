@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * 同步 package.json / package-lock.json / tauri.conf.json / Cargo.toml 的版本号。
+ * 同步 package.json / package-lock.json / tauri.conf.json / Cargo.toml / Cargo.lock 的版本号，
+ * 并在发版时做前置校验（工作区、分支、tag、本地 CI）与原子推送、断点续推。
  *
  * 用法:
  *   node scripts/bump-version.mjs patch|minor|major
- *   node scripts/bump-version.mjs 1.2.3
- *   node scripts/bump-version.mjs patch --git-tag
- *   node scripts/bump-version.mjs patch --git-tag --push
+ *   node scripts/bump-version.mjs 1.2.3[-rc.1]
+ *   node scripts/bump-version.mjs patch --git-tag [--push] [--skip-ci] [--allow-branch] [--dry-run]
  *   node scripts/bump-version.mjs --check
  *
  * 注意: npm 会吞掉 --tag，请用 --git-tag，或 npm run release:patch|minor|major。
@@ -22,14 +22,39 @@ const paths = {
   lock: join(root, "package-lock.json"),
   tauri: join(root, "src-tauri", "tauri.conf.json"),
   cargo: join(root, "src-tauri", "Cargo.toml"),
+  cargoLock: join(root, "src-tauri", "Cargo.lock"),
 };
 
-const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+const VERSION_FILES = [
+  "package.json",
+  "package-lock.json",
+  "src-tauri/tauri.conf.json",
+  "src-tauri/Cargo.toml",
+  "src-tauri/Cargo.lock",
+];
+const VERSION_FILE_SET = new Set(VERSION_FILES);
+
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
+const CARGO_LOCK_VERSION_RE =
+  /^\[\[package\]\]\r?\nname = "only-mini-tool"\r?\nversion = "([^"]+)"/m;
+
 const FLAG_CHECK = "--check";
 const FLAG_GIT_TAG = "--git-tag";
 /** @deprecated npm 会吞掉此 flag；保留给 node/mise 直调 */
 const FLAG_TAG_ALIAS = "--tag";
 const FLAG_PUSH = "--push";
+const FLAG_SKIP_CI = "--skip-ci";
+const FLAG_ALLOW_BRANCH = "--allow-branch";
+const FLAG_DRY_RUN = "--dry-run";
+const KNOWN_FLAGS = new Set([
+  FLAG_CHECK,
+  FLAG_GIT_TAG,
+  FLAG_TAG_ALIAS,
+  FLAG_PUSH,
+  FLAG_SKIP_CI,
+  FLAG_ALLOW_BRANCH,
+  FLAG_DRY_RUN,
+]);
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -48,13 +73,18 @@ function readVersions() {
   if (!cargoMatch) {
     throw new Error("无法在 src-tauri/Cargo.toml 的 [package] 段解析 version");
   }
+  const cargoLockText = readFileSync(paths.cargoLock, "utf8");
+  const cargoLockMatch = cargoLockText.match(CARGO_LOCK_VERSION_RE);
+  if (!cargoLockMatch) {
+    throw new Error("无法在 src-tauri/Cargo.lock 中解析 only-mini-tool 的 version");
+  }
   return {
     pkg: pkg.version,
     lockRoot: lock.version,
     lockPkg: lock.packages?.[""]?.version,
     tauri: tauri.version,
     cargo: cargoMatch[1],
-    cargoText,
+    cargoLock: cargoLockMatch[1],
   };
 }
 
@@ -65,6 +95,7 @@ function assertConsistent(versions = readVersions()) {
     versions.lockPkg,
     versions.tauri,
     versions.cargo,
+    versions.cargoLock,
   ]);
   if (set.size !== 1 || [...set][0] == null) {
     console.error("版本不一致：");
@@ -73,6 +104,7 @@ function assertConsistent(versions = readVersions()) {
     console.error(`  package-lock.json (""):    ${versions.lockPkg}`);
     console.error(`  tauri.conf.json:           ${versions.tauri}`);
     console.error(`  Cargo.toml:                ${versions.cargo}`);
+    console.error(`  Cargo.lock:                ${versions.cargoLock}`);
     process.exit(1);
   }
   return versions.pkg;
@@ -81,7 +113,7 @@ function assertConsistent(versions = readVersions()) {
 function bumpSemver(current, level) {
   const m = current.match(SEMVER_RE);
   if (!m) {
-    throw new Error(`当前版本不是 x.y.z：${current}`);
+    throw new Error(`当前版本不是合法 SemVer：${current}`);
   }
   let major = Number(m[1]);
   let minor = Number(m[2]);
@@ -104,7 +136,7 @@ function bumpSemver(current, level) {
 function normalizeVersion(input) {
   const raw = input.startsWith("v") ? input.slice(1) : input;
   if (!SEMVER_RE.test(raw)) {
-    throw new Error(`版本须为 x.y.z（可选 v 前缀）：${input}`);
+    throw new Error(`版本须为 x.y.z（可选 -prerelease 与 v 前缀）：${input}`);
   }
   return raw;
 }
@@ -129,78 +161,104 @@ function writeVersions(next) {
   // 仅替换 [package] 段内第一个 version =
   cargoText = cargoText.replace(/^(\[package\][^[]*?^version\s*=\s*")([^"]+)(")/ms, `$1${next}$3`);
   writeFileSync(paths.cargo, cargoText, "utf8");
+
+  // 离线同步 Cargo.lock 中 workspace 自身版本号，不触碰第三方依赖
+  execFileSync("cargo", ["update", "--workspace", "--offline", "--manifest-path", paths.cargo], {
+    cwd: root,
+    stdio: "inherit",
+  });
 }
 
-function gitPorcelain() {
-  return execSync("git status --porcelain", { cwd: root, encoding: "utf8" }).trim();
+function gitStatusPaths() {
+  // 关闭 quotepath 避免中文路径被八进制转义；不用 .trim()，保留首行第 1 列状态空格
+  const raw = execFileSync("git", ["-c", "core.quotepath=false", "status", "--porcelain"], {
+    cwd: root,
+    encoding: "utf8",
+  }).replace(/(?:\r?\n)+$/, "");
+  if (!raw) return [];
+  return raw
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) =>
+      line
+        .slice(3)
+        .replace(/\\/g, "/")
+        .replace(/^.* -> /, ""),
+    );
+}
+
+function gitRefCommit(ref) {
+  try {
+    return execFileSync("git", ["rev-parse", "-q", "--verify", `${ref}^{commit}`], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+function currentBranch() {
+  return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+    cwd: root,
+    encoding: "utf8",
+  }).trim();
+}
+
+/**
+ * 改任何文件之前完成所有只读检查，失败零副作用。
+ * 返回 { resumePush }：当目标 tag 已指向当前 HEAD 且带 --push 时进入断点续推。
+ */
+function preflightGit({ current, next, wantPush, allowBranch }) {
+  const dirtyPaths = gitStatusPaths();
+  const disallowed =
+    next === current ? dirtyPaths.filter((p) => !VERSION_FILE_SET.has(p)) : dirtyPaths;
+  if (disallowed.length > 0) {
+    console.error("工作区有未提交改动，已中止（未修改任何文件）：");
+    console.error(disallowed.map((p) => `  ${p}`).join("\n"));
+    process.exit(1);
+  }
+
+  const branch = currentBranch();
+  if (!allowBranch && branch !== "master") {
+    console.error(`当前分支为 ${branch}（非 master）。如确需从此分支发版，请加 --allow-branch`);
+    process.exit(1);
+  }
+
+  const tagName = `v${next}`;
+  const tagCommit = gitRefCommit(`refs/tags/${tagName}`);
+  const headCommit = gitRefCommit("HEAD");
+  if (tagCommit) {
+    if (wantPush && next === current && tagCommit === headCommit && dirtyPaths.length === 0) {
+      console.log(`检测到 tag ${tagName} 已指向当前 HEAD，进入断点续推模式`);
+      return { resumePush: true };
+    }
+    console.error(`tag ${tagName} 已存在（指向 ${tagCommit.slice(0, 7)}），已中止`);
+    process.exit(1);
+  }
+
+  return { resumePush: false };
+}
+
+function runLocalCi() {
+  console.log("推送前执行本地门禁（npm run ci）…");
+  execSync("npm run ci", { cwd: root, stdio: "inherit" });
 }
 
 function createReleaseCommitAndTag(version) {
-  const dirty = gitPorcelain();
-  if (dirty) {
-    // 允许仅包含我们即将提交的版本相关文件；若还有其它脏文件则拒绝
-    const lines = dirty.split(/\r?\n/).filter(Boolean);
-    const allowed = new Set([
-      "package.json",
-      "package-lock.json",
-      "src-tauri/tauri.conf.json",
-      "src-tauri/Cargo.toml",
-      "src-tauri/Cargo.lock",
-    ]);
-    const extra = lines.filter((line) => {
-      // porcelain: 固定两列状态 + 空格 + path（rename 为 old -> new）
-      let path;
-      if (line.length >= 3 && line[2] === " ") {
-        path = line.slice(3);
-      } else {
-        const m = line.match(/^..\s+(.*)$/) || line.match(/^\S\s+(.*)$/);
-        path = m ? m[1] : line;
-      }
-      const normalized = path
-        .replace(/\\/g, "/")
-        .trim()
-        .replace(/^.* -> /, "");
-      return !allowed.has(normalized);
-    });
-    if (extra.length > 0) {
-      console.error("工作区有未提交改动，无法使用 --git-tag：");
-      console.error(extra.join("\n"));
-      process.exit(1);
-    }
-  }
-
-  const files = [
-    "package.json",
-    "package-lock.json",
-    "src-tauri/tauri.conf.json",
-    "src-tauri/Cargo.toml",
-    "src-tauri/Cargo.lock",
-  ];
-  execFileSync("git", ["add", ...files], { cwd: root, stdio: "inherit" });
-  const staged = execSync("git diff --cached --name-only", {
+  execFileSync("git", ["add", ...VERSION_FILES], { cwd: root, stdio: "inherit" });
+  const staged = execFileSync("git", ["diff", "--cached", "--name-only"], {
     cwd: root,
     encoding: "utf8",
   }).trim();
   if (staged) {
-    const msg = `chore: release v${version}`;
-    execFileSync("git", ["commit", "-m", msg], { cwd: root, stdio: "inherit" });
+    execFileSync("git", ["commit", "-m", `chore: release v${version}`], {
+      cwd: root,
+      stdio: "inherit",
+    });
   } else {
     console.log("无版本文件变更，跳过 commit");
-  }
-
-  let tagExists = false;
-  try {
-    execSync(`git rev-parse -q --verify refs/tags/v${version}`, {
-      cwd: root,
-      stdio: "ignore",
-    });
-    tagExists = true;
-  } catch {
-    tagExists = false;
-  }
-  if (tagExists) {
-    console.error(`tag v${version} 已存在`);
-    process.exit(1);
   }
   execFileSync("git", ["tag", "-a", `v${version}`, "-m", `v${version}`], {
     cwd: root,
@@ -210,38 +268,47 @@ function createReleaseCommitAndTag(version) {
 }
 
 function pushRelease(version) {
-  console.log(`\n推送分支与 tag v${version} …`);
-  execFileSync("git", ["push", "-u", "origin", "HEAD"], {
-    cwd: root,
-    stdio: "inherit",
-  });
-  execFileSync("git", ["push", "origin", `v${version}`], {
-    cwd: root,
-    stdio: "inherit",
-  });
-  console.log(`已推送 origin HEAD 与 v${version}（将触发 Release workflow）`);
+  const tag = `v${version}`;
+  console.log(`\n原子推送分支与 tag ${tag} …`);
+  try {
+    execFileSync("git", ["push", "--atomic", "-u", "origin", "HEAD", tag], {
+      cwd: root,
+      stdio: "inherit",
+    });
+  } catch (err) {
+    console.error(`\n推送失败（本地提交与 tag ${tag} 已保留）。网络恢复后可直接续推：`);
+    console.error(`  node scripts/bump-version.mjs ${version} --git-tag --push`);
+    throw err;
+  }
+  console.log(`已原子推送 origin HEAD 与 ${tag}（将触发 Release workflow）`);
 }
 
 function printUsage() {
   console.log(`用法:
-  npm run release:patch|minor|major          # 一键：bump + git-tag + push
-  npm run bump -- patch|minor|major
-  npm run bump -- 1.2.3
-  node scripts/bump-version.mjs patch --git-tag [--push]
-  mise run release -- patch --git-tag --push
-  npm run bump -- --check
+  npm run release:patch|minor|major                # 一键：门禁 + bump + git-tag + 原子推送
+  npm run bump -- patch|minor|major|1.2.3-rc.1     # 仅改五处版本号
+  node scripts/bump-version.mjs <ver> --git-tag [--push] [--skip-ci] [--allow-branch] [--dry-run]
+  npm run bump -- --check                          # 校验五处版本号一致
 
 注意: 勿用 npm run bump -- … --tag（npm 会吞掉 --tag）；请用 --git-tag 或 release:*`);
 }
 
 function main() {
   const args = process.argv.slice(2).filter((a) => a !== "--");
+  const unknownFlags = args.filter((a) => a.startsWith("-") && !KNOWN_FLAGS.has(a));
+  if (unknownFlags.length > 0) {
+    console.error(`未知参数：${unknownFlags.join(", ")}`);
+    printUsage();
+    process.exit(1);
+  }
+
   const check = args.includes(FLAG_CHECK);
   const wantTag = args.includes(FLAG_GIT_TAG) || args.includes(FLAG_TAG_ALIAS);
   const wantPush = args.includes(FLAG_PUSH);
-  const positional = args.filter(
-    (a) => a !== FLAG_CHECK && a !== FLAG_GIT_TAG && a !== FLAG_TAG_ALIAS && a !== FLAG_PUSH,
-  );
+  const skipCi = args.includes(FLAG_SKIP_CI);
+  const allowBranch = args.includes(FLAG_ALLOW_BRANCH);
+  const dryRun = args.includes(FLAG_DRY_RUN);
+  const positional = args.filter((a) => !KNOWN_FLAGS.has(a));
 
   if (wantPush && !wantTag) {
     console.error("--push 必须与 --git-tag（或 --tag）一起使用");
@@ -250,7 +317,7 @@ function main() {
   }
 
   if (check) {
-    if (positional.length > 0 || wantTag || wantPush) {
+    if (positional.length > 0 || wantTag || wantPush || dryRun) {
       printUsage();
       process.exit(1);
     }
@@ -276,6 +343,35 @@ function main() {
     process.exit(1);
   }
 
+  let resumePush = false;
+  if (wantTag) {
+    ({ resumePush } = preflightGit({ current, next, wantPush, allowBranch }));
+  }
+
+  if (dryRun) {
+    console.log(`[dry-run] 当前 ${current} → 目标 ${next}`);
+    if (resumePush) {
+      console.log(`[dry-run] 将直接续推：git push --atomic -u origin HEAD v${next}`);
+      return;
+    }
+    if (wantTag && !skipCi) console.log("[dry-run] 将执行本地门禁：npm run ci");
+    if (next !== current) {
+      console.log(`[dry-run] 将写入五处版本号并同步 Cargo.lock：${current} → ${next}`);
+    }
+    if (wantTag) console.log(`[dry-run] 将提交并创建 tag v${next}`);
+    if (wantPush) console.log(`[dry-run] 将原子推送 origin HEAD 与 v${next}`);
+    return;
+  }
+
+  if (resumePush) {
+    pushRelease(next);
+    return;
+  }
+
+  if (wantTag && !skipCi) {
+    runLocalCi();
+  }
+
   if (next !== current) {
     writeVersions(next);
     assertConsistent();
@@ -290,14 +386,12 @@ function main() {
       pushRelease(next);
     } else {
       console.log("未加 --push。需要推送时：");
-      console.log(`  git push -u origin HEAD && git push origin v${next}`);
+      console.log(`  git push --atomic -u origin HEAD v${next}`);
       console.log(`  或: node scripts/bump-version.mjs ${next} --git-tag --push`);
-      console.log(`  或: npm run release:patch|minor|major`);
     }
   } else {
-    console.log("已写入四处 version。一键发版：");
-    console.log(`  npm run release:patch   # 或 minor / major`);
-    console.log(`  或: node scripts/bump-version.mjs ${next} --git-tag --push`);
+    console.log("已写入五处 version。继续发版：");
+    console.log(`  node scripts/bump-version.mjs ${next} --git-tag --push`);
   }
 }
 

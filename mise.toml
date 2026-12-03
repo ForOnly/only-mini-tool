@@ -23,17 +23,17 @@ depends = ["install"]
 
 [tasks.gen-types]
 description = "从 Rust domain 导出 TypeScript 类型"
-run = "cargo run --bin export-ts"
+run = "cargo run --locked --bin export-ts"
 dir = "src-tauri"
 
 [tasks.bump]
-description = "同步 bump 四处 version（透传参数，如 patch --git-tag）"
+description = "同步 bump 五处 version（透传参数，如 patch --git-tag）"
 run = "node scripts/bump-version.mjs"
 
 [tasks.release]
-description = "bump + git-tag + push（例：mise run release -- patch --git-tag --push）"
+description = "门禁 + bump + git-tag + 原子推送（例：mise run release -- patch --git-tag --push）"
 run = "node scripts/bump-version.mjs"
 
 [tasks.ci]
-description = "本地对齐 CI：version + lint/format/test/build + cargo fmt/clippy/test/check + gen-types drift"
-run = "npm run check:version && npm run lint && npm run format:check && npm test && npm run build && cargo fmt --manifest-path src-tauri/Cargo.toml -- --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml && cargo check --manifest-path src-tauri/Cargo.toml && npm run check:types"
+description = "本地对齐 CI：version + lint/format/test/build + cargo fmt/clippy/test + gen-types drift"
+run = "npm run ci"
