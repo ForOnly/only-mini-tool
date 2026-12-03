@@ -132,7 +132,7 @@ const emit = defineEmits<{
 }
 
 .ctrl:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .ctrl.close:hover {

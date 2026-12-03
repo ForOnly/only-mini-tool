@@ -113,7 +113,7 @@ function cancelClose() {
               <!-- 弹层根元素由 Reka 经 Teleport 渲染，且 MenuContent 的根是片段：scoped 的作用域属性传不到它上，
                    这一处改用 CSS Modules（类名直接写在元素上）。插槽里的菜单项仍走 scoped -->
               <DropdownMenuContent
-                :class="$style.menu"
+                :class="[$style.menu, 'glass', 'glass-strong']"
                 align="center"
                 :side-offset="4"
                 :collision-padding="8"
@@ -193,7 +193,7 @@ function cancelClose() {
 }
 
 .menu-item[data-highlighted] {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .menu-item.danger[data-highlighted] {
@@ -211,10 +211,8 @@ function cancelClose() {
   z-index: calc(var(--z-message) + 1);
   min-width: 8.5rem;
   padding: var(--space-1);
-  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-menu);
   display: flex;
   flex-direction: column;
   animation: menu-in var(--motion-fast) both;

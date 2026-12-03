@@ -228,7 +228,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="section">
+  <section class="section glass">
     <h2>{{ t("scripts.settingsSection") }}</h2>
     <AppField :label="t('scripts.pythonPath')" :hint="t('scripts.pythonPathHint')">
       <AppInput v-model="pythonPath" :disabled="busy" />
@@ -387,6 +387,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
 }
 
 .section h2 {
@@ -432,7 +435,8 @@ onBeforeUnmount(() => {
 .terminal-area {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--paper) 42%, transparent);
+  border: 1px solid var(--glass-control-border);
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -443,7 +447,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--glass-control-border);
 }
 
 .terminal-area-head h4 {
@@ -462,7 +466,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--paper) 42%, transparent);
+  border: 1px solid var(--glass-control-border);
   border-radius: var(--radius);
 }
 

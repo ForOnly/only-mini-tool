@@ -18,13 +18,13 @@ export function defineOnlyThemes(m: MonacoModule) {
     base: "vs",
     inherit: true,
     rules: [],
-    colors: { "editor.background": "#ffffff" },
+    colors: { "editor.background": "#ffffff" }, // 对齐 --paper
   });
   m.editor.defineTheme("only-dark", {
     base: "vs-dark",
     inherit: true,
     rules: [],
-    colors: { "editor.background": "#1e293b" }, // 对齐 --surface
+    colors: { "editor.background": "#151b28" }, // 对齐 --paper
   });
 }
 

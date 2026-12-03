@@ -32,7 +32,7 @@ const title = computed(() => {
   width: 100%;
   height: 100%;
   overflow: auto;
-  background: var(--bg);
+  background: transparent;
 }
 
 .inner {

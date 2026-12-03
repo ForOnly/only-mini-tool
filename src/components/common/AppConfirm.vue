@@ -54,8 +54,8 @@ function onOpenChange(open: boolean) {
 <template>
   <AlertDialogRoot :open="open" @update:open="onOpenChange">
     <AlertDialogPortal>
-      <AlertDialogOverlay class="overlay" />
-      <AlertDialogContent class="dialog">
+      <AlertDialogOverlay class="overlay glass-scrim" />
+      <AlertDialogContent class="dialog glass glass-strong">
         <AlertDialogTitle class="title">{{ title }}</AlertDialogTitle>
         <AlertDialogDescription v-if="message" class="message">
           {{ message }}
@@ -101,9 +101,7 @@ function onOpenChange(open: boolean) {
   width: min(420px, calc(100% - 2 * var(--space-5)));
   padding: var(--space-5);
   border-radius: calc(var(--radius) + 2px);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

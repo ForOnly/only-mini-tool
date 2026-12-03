@@ -67,6 +67,7 @@ async function copyCommand() {
   width: 100%;
   height: 100%;
   min-height: 0;
+  background: var(--paper);
 }
 
 .command-row {
@@ -74,7 +75,7 @@ async function copyCommand() {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--glass-control-border);
   min-width: 0;
 }
 

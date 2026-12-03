@@ -98,7 +98,7 @@ async function onOpenDevtools() {
 </script>
 
 <template>
-  <div class="debug-section">
+  <div class="debug-section glass">
     <label class="field check">
       <input type="checkbox" :checked="debugEnabled" @change="onDebugToggle" />
       <span>{{ t("settings.debugEnable") }}</span>
@@ -130,23 +130,30 @@ async function onOpenDevtools() {
 </template>
 
 <style scoped>
+.debug-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
+}
+
 .field.check {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: var(--space-3);
-  margin-bottom: var(--space-4);
 }
 
 .hint {
-  margin: calc(var(--space-2) * -1) 0 var(--space-4);
+  margin: 0;
   color: var(--text-muted);
   font-size: var(--text-md);
   line-height: 1.45;
 }
 
 .debug-panel {
-  margin-top: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -188,8 +195,8 @@ h2 {
   overflow: auto;
   padding: var(--space-3);
   border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--glass-control-border);
+  background: var(--paper);
   font-size: var(--text-xs);
   line-height: 1.45;
   white-space: pre-wrap;

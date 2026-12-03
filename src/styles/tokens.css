@@ -45,14 +45,15 @@
   /* 成功态（提示条底色等）；--ocr-box 只属于 OCR 选框 */
   --success: #16a34a;
   --status-running: #16a34a;
-  --status-stopped: color-mix(in srgb, #dc2626 55%, #64748b);
+  --status-stopped: #f43f5e;
   --ocr-box: #22c55e;
   --ocr-box-hover: #ef4444;
   --focus-ring: #14b8a6;
 
-  --radius: 8px;
+  --radius: 14px;
   --motion-fast: 120ms ease;
   --motion-normal: 160ms ease;
+  --motion-spring: 200ms cubic-bezier(0.22, 1, 0.36, 1);
   --transition: var(--motion-normal);
 
   /* 滚动条（::-webkit-scrollbar；派生自 --text-muted，随 data-scheme 自动切换）。
@@ -62,20 +63,68 @@
   --scrollbar-thumb: color-mix(in srgb, var(--text-muted) 45%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--text-muted) 75%, transparent);
 
-  --shadow-panel: 0 8px 24px color-mix(in srgb, #000 12%, transparent);
-  --shadow-menu: 0 4px 16px color-mix(in srgb, #000 18%, transparent);
-  --shadow-message: 0 8px 24px color-mix(in srgb, #000 12%, transparent);
+  --shadow-panel:
+    0 8px 24px -6px color-mix(in srgb, #0f172a 7%, transparent),
+    0 2px 6px -2px color-mix(in srgb, #0f172a 3%, transparent);
+  --shadow-panel-hover:
+    0 14px 32px -6px color-mix(in srgb, #0f172a 11%, transparent),
+    0 4px 10px -2px color-mix(in srgb, #0f172a 5%, transparent);
+  --shadow-menu:
+    0 12px 32px -8px color-mix(in srgb, #0f172a 12%, transparent),
+    0 2px 8px -2px color-mix(in srgb, #0f172a 5%, transparent);
+  --shadow-message: 0 12px 32px -8px color-mix(in srgb, #0f172a 12%, transparent);
 
   --z-toast: 9000;
   --z-message: 9000;
   --z-banner: 50;
 
+  /* 液态磨砂玻璃：框架面的半透明层（八位十六进制，末两位是不透明度），只经 base.css 的 .glass* 使用。
+     表面叠加斜向受光面与微磨砂颗粒（不放在底层以免被 backdrop-filter 糊掉），
+     1px 定向高光描边由 .glass::after 经遮罩抠出。
+     文字透过玻璃落在最坏底层上的合成对比度由 tokens.test.ts 守住，改不透明度要同步重算 */
+  --glass-bg-start: #f8fbff;
+  --glass-bg-end: #edf5fd;
+  --glass-bar: #ffffff66;
+  --glass-bar-divider: #0f172a0d;
+  --glass-strong: #ffffffd6;
+  --glass: #ffffffad;
+  --glass-soft: #ffffff85;
+  --glass-soft-hover: #ffffffbd;
+  --glass-blur: 28px;
+  --glass-saturate: 155%;
+  --glass-ring: #ffffffd9;
+  --glass-control-border: #0f172a1a;
+  --glass-rim: linear-gradient(135deg, #ffffff 0%, #ffffffc7 45%, #cbd5e159 100%);
+  --glass-rim-hover: linear-gradient(135deg, #ffffff 0%, #ffffffe6 50%, #94a3b866 100%);
+  --glass-highlight: #ffffff;
+  --glass-edge: #0f172a0a;
+  --glass-edge-shadow: inset 0 1px 1px var(--glass-highlight), inset 0 -1px 2px var(--glass-edge);
+  --glass-sheen: linear-gradient(145deg, #ffffffb8 0%, #ffffff1c 48%, #ffffff40 100%);
+  /* 玻璃表面细磨砂颗粒（feColorMatrix 严格 20 项，避免被忽略） */
+  --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.45 0 0 0 0 0.58 0 0 0 0 0.72 0.028 0 0 0 -0.008'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --glass-icon-bg: linear-gradient(135deg, #0284c71a 0%, #0d948814 100%);
+  --glass-icon-edge: inset 0 1px 0 #ffffffe6, 0 2px 6px #0f172a0a;
+  --glass-icon-glow: #0d948833;
+  --glass-badge-ring: #ffffffe6;
+  /* 浅色底层柔光：极淡冰蓝与霜青冷光晕，保持纯洁通透 */
+  --glass-blob-1: #bae6fd59;
+  --glass-blob-2: #cffafe47;
+  --glass-ribbon: linear-gradient(
+    125deg,
+    transparent 15%,
+    #bae6fd2e 42%,
+    #ffffffa6 58%,
+    transparent 82%
+  );
+  /* 内容面的实底纸色（Monaco、日志、画布），不透明 */
+  --paper: #ffffff;
+
   /* 默认浅色；无 data-scheme 时由 media 回退覆盖 */
-  --bg: #f1f5f9;
+  --bg: #eef5fc;
   --surface: #ffffff;
   --surface-2: #e2e8f0;
   --text: #0f172a;
-  --text-muted: #5b6b7f;
+  --text-muted: #526277;
   --border: #cbd5e1;
   /* 终端专属底色（浅色与 surface 一致；深色比 surface 深一档拉开层次） */
   --terminal-bg: #ffffff;
@@ -84,11 +133,11 @@
 html[data-scheme="light"] {
   /* 原生控件（select 弹层/checkbox/滚动条默认）跟随明色 */
   color-scheme: light;
-  --bg: #f1f5f9;
+  --bg: #eef5fc;
   --surface: #ffffff;
   --surface-2: #e2e8f0;
   --text: #0f172a;
-  --text-muted: #5b6b7f;
+  --text-muted: #526277;
   --border: #cbd5e1;
   --terminal-bg: #ffffff;
 }
@@ -96,37 +145,120 @@ html[data-scheme="light"] {
 html[data-scheme="dark"] {
   /* 原生控件弹层（select options/checkbox）呈深色，避免暗色页面弹白色下拉 */
   color-scheme: dark;
-  --bg: #0f172a;
-  --surface: #1e293b;
-  --surface-2: #334155;
+  --bg: #111622;
+  --surface: #1a2130;
+  --surface-2: #273145;
   --text: #f1f5f9;
-  --text-muted: #94a3b8;
-  --border: #475569;
+  --text-muted: #9aa6b8;
+  --border: #364156;
   --accent-text: #2dd4bf;
   --danger: #f87171;
   --warning: #fbbf24;
-  --terminal-bg: #0b1220;
-  --shadow-panel: 0 8px 24px color-mix(in srgb, #000 40%, transparent);
-  --shadow-menu: 0 4px 16px color-mix(in srgb, #000 45%, transparent);
-  --shadow-message: 0 10px 28px color-mix(in srgb, #000 45%, transparent);
+  --status-stopped: #fb7185;
+  --terminal-bg: #0c1018;
+  --shadow-panel:
+    0 14px 34px -8px color-mix(in srgb, #020617 62%, transparent),
+    0 3px 10px -2px color-mix(in srgb, #000000 38%, transparent);
+  --shadow-panel-hover:
+    0 18px 42px -8px color-mix(in srgb, #020617 72%, transparent),
+    0 6px 14px -2px color-mix(in srgb, #000000 46%, transparent);
+  --shadow-menu:
+    0 16px 40px -8px color-mix(in srgb, #020617 70%, transparent),
+    0 4px 12px -4px color-mix(in srgb, #000000 44%, transparent);
+  --shadow-message: 0 16px 40px -8px color-mix(in srgb, #020617 68%, transparent);
+  /* 深色：深邃暗色基调 + 极柔和低饱和冷青与深蓝微光晕 + 通透液态玻璃与左上亮右下渐隐描边 */
+  --glass-bg-start: #0c0f16;
+  --glass-bg-end: #111622;
+  --glass-bar: #0e131e38;
+  --glass-bar-divider: #ffffff0f;
+  --glass-strong: #182030d9;
+  --glass: #182030b3;
+  --glass-soft: #1d263878;
+  --glass-soft-hover: #25314799;
+  --glass-blur: 32px;
+  --glass-saturate: 155%;
+  --glass-ring: #ffffff24;
+  --glass-control-border: #ffffff24;
+  --glass-rim: linear-gradient(135deg, #ffffff59 0%, #ffffff1f 42%, #ffffff05 100%);
+  --glass-rim-hover: linear-gradient(135deg, #ffffff80 0%, #ffffff33 46%, #ffffff0d 100%);
+  --glass-highlight: #ffffff38;
+  --glass-edge: #02061766;
+  --glass-edge-shadow: inset 0 1px 0.5px var(--glass-highlight), inset 0 -1px 2px var(--glass-edge);
+  --glass-sheen: linear-gradient(145deg, #ffffff12 0%, #ffffff03 44%, #ffffff06 100%);
+  --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.055 0 0 0 -0.015'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --glass-icon-bg: linear-gradient(145deg, #2dd4bf1c 0%, #38bdf812 100%);
+  --glass-icon-edge: inset 0 1px 0 #ffffff33, 0 2px 8px #02061740;
+  --glass-icon-glow: #2dd4bf59;
+  --glass-badge-ring: #0f172ab3;
+  --glass-blob-1: #14b8a621;
+  --glass-blob-2: #2563eb24;
+  --glass-ribbon: linear-gradient(
+    125deg,
+    transparent 15%,
+    #38bdf80e 44%,
+    #94a3b810 58%,
+    transparent 82%
+  );
+  --paper: #151b28;
 }
 
 /* 无 data-scheme 时回退到系统偏好 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-scheme]) {
     color-scheme: dark;
-    --bg: #0f172a;
-    --surface: #1e293b;
-    --surface-2: #334155;
+    --bg: #111622;
+    --surface: #1a2130;
+    --surface-2: #273145;
     --text: #f1f5f9;
-    --text-muted: #94a3b8;
-    --border: #475569;
+    --text-muted: #9aa6b8;
+    --border: #364156;
     --accent-text: #2dd4bf;
     --danger: #f87171;
     --warning: #fbbf24;
-    --terminal-bg: #0b1220;
-    --shadow-panel: 0 8px 24px color-mix(in srgb, #000 40%, transparent);
-    --shadow-menu: 0 4px 16px color-mix(in srgb, #000 45%, transparent);
-    --shadow-message: 0 10px 28px color-mix(in srgb, #000 45%, transparent);
+    --status-stopped: #fb7185;
+    --terminal-bg: #0c1018;
+    --shadow-panel:
+      0 14px 34px -8px color-mix(in srgb, #020617 62%, transparent),
+      0 3px 10px -2px color-mix(in srgb, #000000 38%, transparent);
+    --shadow-panel-hover:
+      0 18px 42px -8px color-mix(in srgb, #020617 72%, transparent),
+      0 6px 14px -2px color-mix(in srgb, #000000 46%, transparent);
+    --shadow-menu:
+      0 16px 40px -8px color-mix(in srgb, #020617 70%, transparent),
+      0 4px 12px -4px color-mix(in srgb, #000000 44%, transparent);
+    --shadow-message: 0 16px 40px -8px color-mix(in srgb, #020617 68%, transparent);
+    --glass-bg-start: #0c0f16;
+    --glass-bg-end: #111622;
+    --glass-bar: #0e131e38;
+    --glass-bar-divider: #ffffff0f;
+    --glass-strong: #182030d9;
+    --glass: #182030b3;
+    --glass-soft: #1d263878;
+    --glass-soft-hover: #25314799;
+    --glass-blur: 32px;
+    --glass-saturate: 155%;
+    --glass-ring: #ffffff24;
+    --glass-rim: linear-gradient(135deg, #ffffff59 0%, #ffffff1f 42%, #ffffff05 100%);
+    --glass-rim-hover: linear-gradient(135deg, #ffffff80 0%, #ffffff33 46%, #ffffff0d 100%);
+    --glass-highlight: #ffffff38;
+    --glass-edge: #02061766;
+    --glass-edge-shadow:
+      inset 0 1px 0.5px var(--glass-highlight), inset 0 -1px 2px var(--glass-edge);
+    --glass-sheen: linear-gradient(145deg, #ffffff12 0%, #ffffff03 44%, #ffffff06 100%);
+    --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.055 0 0 0 -0.015'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+    --glass-icon-bg: linear-gradient(145deg, #2dd4bf1c 0%, #38bdf812 100%);
+    --glass-icon-edge: inset 0 1px 0 #ffffff33, 0 2px 8px #02061740;
+    --glass-icon-glow: #2dd4bf59;
+    --glass-badge-ring: #0f172ab3;
+    --glass-blob-1: #14b8a621;
+    --glass-blob-2: #2563eb24;
+    --glass-ribbon: linear-gradient(
+      125deg,
+      transparent 15%,
+      #38bdf80e 44%,
+      #94a3b810 58%,
+      transparent 82%
+    );
+    --paper: #151b28;
   }
 }

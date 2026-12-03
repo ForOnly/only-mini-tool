@@ -13,7 +13,7 @@ const { isMaximized, minimize, toggleMaximize, close: requestClose } = useWindow
 </script>
 
 <template>
-  <header class="titlebar" data-tauri-drag-region>
+  <header class="titlebar glass-bar" data-tauri-drag-region>
     <h1 class="title" data-tauri-drag-region>{{ title }}</h1>
     <WindowControls
       :is-maximized="isMaximized"
@@ -33,8 +33,6 @@ const { isMaximized, minimize, toggleMaximize, close: requestClose } = useWindow
   height: var(--titlebar-height);
   flex-shrink: 0;
   padding-left: var(--space-3);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
   user-select: none;
 }
 

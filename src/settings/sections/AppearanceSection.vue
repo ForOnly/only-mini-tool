@@ -37,18 +37,31 @@ async function onThemeChange(value: UiTheme) {
 </script>
 
 <template>
-  <AppField :label="t('settings.theme')">
-    <!-- 主题经 setTheme 写入后由 store 刷新，状态不在这里双向绑定 -->
-    <AppSelect
-      class="theme-select"
-      :model-value="appearance?.preference ?? 'system'"
-      :options="themeOptions"
-      @update:model-value="onThemeChange"
-    />
-  </AppField>
+  <section class="section glass">
+    <AppField :label="t('settings.theme')">
+      <!-- 主题经 setTheme 写入后由 store 刷新，状态不在这里双向绑定 -->
+      <AppSelect
+        class="theme-select"
+        :model-value="appearance?.preference ?? 'system'"
+        :options="themeOptions"
+        @update:model-value="onThemeChange"
+      />
+    </AppField>
+  </section>
 </template>
 
 <style scoped>
+.section {
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
+}
+
+.section :deep(.field) {
+  margin-bottom: 0;
+}
+
 .theme-select {
   max-width: 420px;
 }

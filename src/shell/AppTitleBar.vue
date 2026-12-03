@@ -49,7 +49,7 @@ function goBack() {
 
 <template>
   <!-- 双击最大化由 data-tauri-drag-region 的内置行为负责；这里再绑 dblclick 会切换两次 -->
-  <header class="titlebar">
+  <header class="titlebar glass-bar">
     <div class="leading">
       <AppButton
         v-if="showBack"
@@ -95,8 +95,6 @@ function goBack() {
   align-items: stretch;
   height: var(--titlebar-height);
   flex-shrink: 0;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
   user-select: none;
   position: relative;
 }
@@ -140,15 +138,20 @@ function goBack() {
   flex-shrink: 0;
 }
 
-/* 提高一级特异性：标题栏的 28px 密度要盖过 AppButton 自带的图标尺寸 */
+/* 提高一级特异性：标题栏的 28px 密度与常态透明要盖过 AppButton 自带的样式 */
 .titlebar .icon-btn {
   position: relative;
   align-self: center;
   min-height: 28px;
   min-width: 28px;
   padding: var(--space-1);
+  background: transparent;
   border-color: transparent;
   margin-right: var(--space-1);
+}
+
+.titlebar .icon-btn:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .leading .icon-btn {

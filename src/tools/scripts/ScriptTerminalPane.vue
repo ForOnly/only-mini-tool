@@ -154,7 +154,7 @@ async function popOut() {
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--glass-control-border);
 }
 
 .venv-badge {

@@ -173,7 +173,7 @@ defineExpose({
 
 <template>
   <div class="terminal-tabs">
-    <div class="tabbar">
+    <div class="tabbar glass-bar">
       <AppTabs
         :model-value="activeKey ?? ''"
         class="tabs"
@@ -216,7 +216,6 @@ defineExpose({
   flex-shrink: 0;
   padding: 0 var(--space-2);
   min-height: 30px;
-  border-bottom: 1px solid var(--border);
   overflow-x: auto;
 }
 

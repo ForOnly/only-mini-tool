@@ -36,7 +36,7 @@ const showStage = computed(() => !!tool && session.isRunning(tool.id));
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg);
+  background: transparent;
   display: flex;
   flex-direction: column;
 }

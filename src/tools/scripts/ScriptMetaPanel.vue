@@ -397,7 +397,7 @@ function onTypeChange(index: number, type: ScriptParamType) {
   flex-direction: column;
   gap: var(--space-2);
   padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--glass-control-border);
 }
 
 .block-head {
@@ -417,7 +417,8 @@ function onTypeChange(index: number, type: ScriptParamType) {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--paper) 42%, transparent);
+  border: 1px solid var(--glass-control-border);
   border-radius: var(--radius);
 }
 
@@ -452,7 +453,7 @@ function onTypeChange(index: number, type: ScriptParamType) {
 }
 
 .param-toggle:hover {
-  background: color-mix(in srgb, var(--surface) 88%, var(--accent));
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .chevron {

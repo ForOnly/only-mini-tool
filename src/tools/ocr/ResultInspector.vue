@@ -202,7 +202,7 @@ function onResizePointerDown(event: PointerEvent) {
     <button
       v-if="!open"
       type="button"
-      class="handle"
+      class="handle glass glass-soft"
       :title="t('ocr.inspectorExpand')"
       :aria-label="t('ocr.inspectorExpand')"
       @click="toggle"
@@ -321,7 +321,7 @@ function onResizePointerDown(event: PointerEvent) {
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  background: var(--surface);
+  background: transparent;
 }
 
 .inspector.dock-right,
@@ -331,17 +331,17 @@ function onResizePointerDown(event: PointerEvent) {
 }
 
 .inspector.dock-right {
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--glass-control-border);
 }
 
 .inspector.dock-left {
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--glass-control-border);
 }
 
 .inspector.dock-bottom {
   width: 100%;
   height: 100%;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--glass-control-border);
 }
 
 .inspector.collapsed {
@@ -397,6 +397,10 @@ function onResizePointerDown(event: PointerEvent) {
   height: 100%;
   border: none;
   border-radius: 0;
+}
+
+.panel-fill::after {
+  display: none;
 }
 
 .head-row {
@@ -504,7 +508,7 @@ function onResizePointerDown(event: PointerEvent) {
   display: flex;
   gap: var(--space-1);
   flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--glass-control-border);
 }
 
 .empty {
@@ -531,9 +535,9 @@ function onResizePointerDown(event: PointerEvent) {
   flex: 1;
   min-height: 0;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border: 1px solid var(--glass-control-border);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--paper);
   font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -611,9 +615,9 @@ li.active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
   color: var(--text);
   cursor: pointer;
   font-size: var(--text-md);
@@ -622,7 +626,8 @@ li.active {
 }
 
 .handle:hover {
-  border-color: var(--accent-text);
+  --glass-rim: var(--glass-rim-hover);
+  background-color: var(--glass-soft-hover);
 }
 
 .handle:focus-visible {

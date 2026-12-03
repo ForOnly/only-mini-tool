@@ -174,7 +174,7 @@ async function copyWord(index: number) {
     <div v-if="hasImage" class="zoom-bar" @pointerdown.stop>
       <button
         type="button"
-        class="zoom-btn"
+        class="zoom-btn glass glass-strong"
         :title="t('ocr.zoomOut')"
         :aria-label="t('ocr.zoomOut')"
         @click="zoomOut"
@@ -183,7 +183,7 @@ async function copyWord(index: number) {
       </button>
       <button
         type="button"
-        class="zoom-btn"
+        class="zoom-btn glass glass-strong"
         :title="t('ocr.zoomIn')"
         :aria-label="t('ocr.zoomIn')"
         @click="zoomIn"
@@ -192,7 +192,7 @@ async function copyWord(index: number) {
       </button>
       <button
         type="button"
-        class="zoom-btn fit"
+        class="zoom-btn fit glass glass-strong"
         :title="t('ocr.zoomFit')"
         :aria-label="t('ocr.zoomFit')"
         @click="onFitClick"
@@ -249,7 +249,7 @@ async function copyWord(index: number) {
 
     <div v-if="hasImage && busy" class="busy-layer" aria-live="polite" aria-busy="true">
       <span class="busy-spinner" aria-hidden="true" />
-      <span class="busy-label">{{ t("ocr.statusBusy") }}</span>
+      <span class="busy-label glass glass-strong">{{ t("ocr.statusBusy") }}</span>
     </div>
 
     <AppContextMenu
@@ -273,12 +273,13 @@ async function copyWord(index: number) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg);
+  background: var(--paper);
   cursor: grab;
   user-select: none;
 }
 
 .canvas.empty {
+  background: transparent;
   cursor: default;
   padding: var(--space-5);
 }
@@ -301,9 +302,9 @@ async function copyWord(index: number) {
   min-width: 32px;
   height: 28px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1;
@@ -315,7 +316,7 @@ async function copyWord(index: number) {
 }
 
 .zoom-btn:hover {
-  border-color: var(--accent-text);
+  --glass-rim: var(--glass-rim-hover);
 }
 
 .zoom-btn:focus-visible {
@@ -377,8 +378,7 @@ async function copyWord(index: number) {
   color: var(--text);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid var(--border);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
 }
 
 @keyframes ocr-spin {

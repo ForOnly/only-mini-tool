@@ -16,7 +16,7 @@ const { t } = useI18n();
 
 <template>
   <div
-    class="msg"
+    class="msg glass glass-strong"
     :class="item.type"
     :role="item.type === 'error' || item.type === 'warning' ? 'alert' : 'status'"
   >
@@ -44,9 +44,7 @@ const { t } = useI18n();
   width: min(400px, 100%);
   padding: 10px 12px;
   border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  box-shadow: var(--shadow-message);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-message);
   font-size: var(--text-md);
   line-height: 1.45;
   color: var(--text);
@@ -86,7 +84,7 @@ const { t } = useI18n();
 }
 
 .close:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   color: var(--text);
 }
 
@@ -95,9 +93,9 @@ const { t } = useI18n();
   outline-offset: 1px;
 }
 
+/* 语义色只叠 background-color，保住 .glass 的受光面与磨砂颗粒 */
 .msg.success {
-  border-color: color-mix(in srgb, var(--success) 28%, var(--border));
-  background: color-mix(in srgb, var(--success) 7%, var(--surface));
+  background-color: color-mix(in srgb, var(--success) 10%, var(--glass-strong));
 }
 
 .msg.success .bar {
@@ -105,8 +103,7 @@ const { t } = useI18n();
 }
 
 .msg.error {
-  border-color: color-mix(in srgb, var(--danger) 28%, var(--border));
-  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+  background-color: color-mix(in srgb, var(--danger) 10%, var(--glass-strong));
 }
 
 .msg.error .bar {
@@ -114,8 +111,7 @@ const { t } = useI18n();
 }
 
 .msg.warning {
-  border-color: color-mix(in srgb, var(--warning) 28%, var(--border));
-  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
+  background-color: color-mix(in srgb, var(--warning) 10%, var(--glass-strong));
 }
 
 .msg.warning .bar {
@@ -123,8 +119,7 @@ const { t } = useI18n();
 }
 
 .msg.info {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
-  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--glass-strong));
 }
 
 .msg.info .bar {

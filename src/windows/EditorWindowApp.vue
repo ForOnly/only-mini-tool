@@ -93,7 +93,7 @@ function confirmCloseDiscard() {
 <template>
   <div class="editor-window">
     <ChildWindowTitleBar :title="current?.name ?? t('editor.windowTitle')" />
-    <header class="toolbar">
+    <header class="toolbar glass-bar">
       <span class="name">{{ current?.name ?? "" }}</span>
       <span
         v-if="dirty"
@@ -153,7 +153,7 @@ function confirmCloseDiscard() {
   flex-direction: column;
   width: 100vw;
   height: 100vh;
-  background: var(--bg);
+  background: transparent;
 }
 
 .toolbar {
@@ -161,8 +161,6 @@ function confirmCloseDiscard() {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
 }
 
 .name {

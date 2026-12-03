@@ -60,13 +60,13 @@ withDefaults(
 }
 
 .ghost {
-  background: transparent;
+  background: color-mix(in srgb, var(--paper) 55%, transparent);
   color: var(--text);
-  border-color: var(--border);
+  border-color: var(--glass-control-border);
 }
 
 .ghost:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 .btn:disabled {

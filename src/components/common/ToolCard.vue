@@ -11,7 +11,7 @@ defineProps<{
 
 <template>
   <!-- 菜单触发、展开态与键盘操作由外层 DropdownMenuTrigger 经属性透传接管 -->
-  <button type="button" class="card" :title="description || undefined">
+  <button type="button" class="card glass glass-soft" :title="description || undefined">
     <span class="icon-wrap">
       <component :is="icon" />
       <span
@@ -33,29 +33,39 @@ defineProps<{
   gap: var(--space-2);
   width: 100%;
   padding: var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) + 2px);
-  background: var(--surface);
+  border: 0;
+  border-radius: calc(var(--radius) + 4px);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
   color: var(--text);
   cursor: pointer;
   transition:
-    transform var(--motion-fast),
-    border-color var(--motion-fast),
-    box-shadow var(--motion-fast);
+    transform var(--motion-spring),
+    background-color var(--motion-spring),
+    box-shadow var(--motion-spring);
   min-height: var(--launcher-card-min);
   aspect-ratio: 1;
   box-sizing: border-box;
 }
 
 .card:hover {
-  border-color: var(--accent-text);
-  box-shadow: var(--shadow-panel);
-  transform: translateY(-2px);
+  --glass-rim: var(--glass-rim-hover);
+  background-color: var(--glass-soft-hover);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel-hover);
+  transform: translateY(-2px) scale(1.02);
+}
+
+.card:active {
+  transform: scale(0.98);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
 }
 
 .card[aria-expanded="true"] {
-  border-color: var(--accent-text);
-  box-shadow: var(--shadow-panel);
+  --glass-rim: var(--glass-rim-hover);
+  background-color: var(--glass-soft-hover);
+  box-shadow:
+    var(--glass-edge-shadow),
+    0 0 0 1px var(--accent-text),
+    var(--shadow-panel-hover);
   transform: none;
 }
 
@@ -75,10 +85,15 @@ defineProps<{
   justify-content: center;
   width: var(--launcher-icon-size);
   height: var(--launcher-icon-size);
-  border-radius: calc(var(--radius) + 2px);
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-radius: var(--radius);
+  background: var(--glass-icon-bg);
+  box-shadow: var(--glass-icon-edge);
   color: var(--accent-text);
   flex-shrink: 0;
+}
+
+.icon-wrap > :first-child {
+  filter: drop-shadow(0 0 6px var(--glass-icon-glow));
 }
 
 .icon {
@@ -89,21 +104,28 @@ defineProps<{
 
 .status {
   position: absolute;
-  top: 0;
-  right: 0;
-  width: 8px;
-  height: 8px;
+  top: -1px;
+  right: -1px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, var(--surface));
   transform: translate(15%, -15%);
 }
 
 .status.on {
   background: var(--status-running);
+  box-shadow:
+    inset 0 1px 1px var(--glass-highlight),
+    0 0 0 1.5px var(--glass-badge-ring),
+    0 0 8px 1px color-mix(in srgb, var(--status-running) 48%, transparent);
 }
 
 .status.off {
   background: var(--status-stopped);
+  box-shadow:
+    inset 0 1px 1px var(--glass-highlight),
+    0 0 0 1.5px var(--glass-badge-ring),
+    0 0 8px 1px color-mix(in srgb, var(--status-stopped) 52%, transparent);
 }
 
 .label {

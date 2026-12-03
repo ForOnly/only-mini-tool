@@ -129,7 +129,7 @@ async function openItem(id: number) {
     </p>
 
     <ul v-else class="items">
-      <li v-for="item in list" :key="String(item.id)" class="item">
+      <li v-for="item in list" :key="String(item.id)" class="item glass glass-soft">
         <button type="button" class="main" @click="openItem(item.id)">
           <span class="name">{{ item.name }}</span>
           <span v-if="item.description" class="desc">{{ item.description }}</span>
@@ -244,9 +244,8 @@ async function openItem(id: number) {
   display: flex;
   align-items: stretch;
   gap: var(--space-2);
-  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
   overflow: hidden;
 }
 
@@ -266,7 +265,7 @@ async function openItem(id: number) {
 }
 
 .main:hover {
-  background: color-mix(in srgb, var(--surface) 88%, var(--accent));
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .name {

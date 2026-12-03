@@ -5,7 +5,7 @@ defineProps<{
 </script>
 
 <template>
-  <section class="panel">
+  <section class="panel glass">
     <header v-if="title || $slots.header" class="head">
       <slot name="header">
         <h3>{{ title }}</h3>
@@ -24,15 +24,13 @@ defineProps<{
   min-height: 0;
   height: 100%;
   width: 100%;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
   overflow: hidden;
 }
 
 .head {
   padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--glass-control-border);
   flex-shrink: 0;
 }
 

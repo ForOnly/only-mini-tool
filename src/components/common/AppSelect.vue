@@ -86,7 +86,11 @@ function onUpdate(value: AcceptableValue) {
       <SelectPortal>
         <!-- 弹层根元素由 Reka 经 Teleport 渲染，且 SelectContent 的根是片段：scoped 的作用域属性传不到它上，
              这一处改用 CSS Modules（类名直接写在元素上）。插槽里的选项仍走 scoped -->
-        <SelectContent :class="$style.content" position="popper" :side-offset="4">
+        <SelectContent
+          :class="[$style.content, 'glass', 'glass-strong']"
+          position="popper"
+          :side-offset="4"
+        >
           <SelectViewport class="viewport">
             <SelectItem v-for="opt in allOptions" :key="opt.value" :value="opt.value" class="item">
               <SelectItemText>{{ opt.label }}</SelectItemText>
@@ -114,8 +118,8 @@ function onUpdate(value: AcceptableValue) {
   min-height: 36px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--glass-control-border);
+  background: color-mix(in srgb, var(--paper) 55%, transparent);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1.25;
@@ -124,7 +128,7 @@ function onUpdate(value: AcceptableValue) {
 }
 
 .trigger:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-color: color-mix(in srgb, var(--accent-text) 45%, var(--glass-control-border));
 }
 
 .trigger:focus-visible {
@@ -167,7 +171,7 @@ function onUpdate(value: AcceptableValue) {
 }
 
 .item[data-highlighted] {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .indicator {
@@ -180,10 +184,8 @@ function onUpdate(value: AcceptableValue) {
   z-index: calc(var(--z-message) + 1);
   min-width: var(--reka-select-trigger-width);
   max-height: var(--reka-select-content-available-height);
-  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-menu);
   overflow: hidden;
 }
 </style>

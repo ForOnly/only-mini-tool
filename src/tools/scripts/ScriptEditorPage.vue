@@ -233,7 +233,7 @@ const statusText = computed(() => {
 <template>
   <div v-if="draft" class="editor-page">
     <div ref="mainEl" class="main">
-      <aside class="left" :style="{ width: `${leftWidth}px` }">
+      <aside class="left glass" :style="{ width: `${leftWidth}px` }">
         <ScriptRunBar
           :dirty="dirty"
           :running="running"
@@ -332,7 +332,10 @@ const statusText = computed(() => {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  background: var(--surface);
+}
+
+.left::after {
+  display: none;
 }
 
 /* 竖向分隔条：承担原 .left border-right，避免双线 */
@@ -372,7 +375,7 @@ const statusText = computed(() => {
 .left :deep(.run-bar) {
   padding: var(--space-2) var(--space-3);
   border-top: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--glass-control-border);
 }
 
 .center {

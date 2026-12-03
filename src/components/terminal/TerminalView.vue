@@ -336,7 +336,7 @@ defineExpose({ focus, restart, isEnded });
     </div>
     <template v-else>
       <div ref="host" class="host" />
-      <div v-if="exited || sessionClosed" class="overlay">
+      <div v-if="exited || sessionClosed" class="overlay glass-scrim">
         <span class="overlay-text">{{
           sessionClosed
             ? t("terminal.sessionClosed")
@@ -395,8 +395,7 @@ defineExpose({ focus, restart, isEnded });
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  backdrop-filter: blur(2px);
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
 }
 
 .overlay-text {

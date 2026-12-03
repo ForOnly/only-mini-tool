@@ -100,7 +100,7 @@ const leave = useUnsavedLeaveGuard({
 </script>
 
 <template>
-  <section class="section">
+  <section class="section glass">
     <h2>{{ t("settings.ocrSection") }}</h2>
     <p class="hint">{{ t("settings.ocrKeyringHint") }}</p>
     <AppField :label="t('settings.ocrEngine')">
@@ -151,9 +151,9 @@ const leave = useUnsavedLeaveGuard({
 
 <style scoped>
 .section {
-  margin-bottom: var(--space-5);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
 }
 
 h2 {

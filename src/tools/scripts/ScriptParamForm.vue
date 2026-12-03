@@ -88,7 +88,7 @@ async function pickPath(def: ScriptParamDef) {
   flex-direction: column;
   gap: var(--space-2);
   padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--glass-control-border);
 }
 
 .params h3 {

@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import AppConfirm from "@/components/common/AppConfirm.vue";
+import GlassBackdrop from "@/components/common/GlassBackdrop.vue";
 import AppMessageHost from "@/components/common/AppMessageHost.vue";
 import { useMainCloseGuard } from "@/composables/useMainCloseGuard";
 import AppTitleBar from "@/shell/AppTitleBar.vue";
@@ -34,16 +35,20 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
 
 <template>
   <div class="shell">
-    <AppTitleBar />
+    <GlassBackdrop />
 
-    <div class="body">
-      <RouterView v-slot="{ Component }">
-        <Transition :name="transitionName" mode="out-in">
-          <KeepAlive :include="['ToolStageView']">
-            <component :is="Component" :key="viewKey" />
-          </KeepAlive>
-        </Transition>
-      </RouterView>
+    <div class="content">
+      <AppTitleBar />
+
+      <div class="body">
+        <RouterView v-slot="{ Component }">
+          <Transition :name="transitionName" mode="out-in">
+            <KeepAlive :include="['ToolStageView']">
+              <component :is="Component" :key="viewKey" />
+            </KeepAlive>
+          </Transition>
+        </RouterView>
+      </div>
     </div>
 
     <AppMessageHost />
@@ -66,6 +71,13 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
   height: 100%;
   overflow: hidden;
   position: relative;
+}
+
+/* 浮在流光底层之上 */
+.content {
+  position: relative;
+  z-index: 1;
+  height: 100%;
   display: flex;
   flex-direction: column;
 }

@@ -65,15 +65,15 @@ function onInput(event: Event) {
   max-width: 420px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--glass-control-border);
+  background: color-mix(in srgb, var(--paper) 55%, transparent);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1.25;
 }
 
 .app-input:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-color: color-mix(in srgb, var(--accent-text) 45%, var(--glass-control-border));
 }
 
 .app-input:focus-visible {

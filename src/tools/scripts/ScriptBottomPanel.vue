@@ -80,7 +80,7 @@ const {
 </script>
 
 <template>
-  <aside ref="rootEl" class="bottom-panel" :style="{ height: `${height}px` }">
+  <aside ref="rootEl" class="bottom-panel glass" :style="{ height: `${height}px` }">
     <div
       class="handle"
       :class="{ dragging, atMax }"
@@ -121,8 +121,11 @@ const {
   flex-direction: column;
   flex-shrink: 0;
   min-height: 112px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  border-top: 1px solid var(--glass-control-border);
+}
+
+.bottom-panel::after {
+  display: none;
 }
 
 .handle {
@@ -152,7 +155,7 @@ const {
   justify-content: space-between;
   gap: var(--space-2);
   padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--glass-control-border);
   min-height: 32px;
 }
 
