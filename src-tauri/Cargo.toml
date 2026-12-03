@@ -1,6 +1,6 @@
 [package]
 name = "only-mini-tool"
-version = "0.3.1"
+version = "0.3.2"
 description = "Desktop toolbox for Windows (OCR, Python scripts, terminal)"
 authors = ["canglong"]
 edition = "2021"
