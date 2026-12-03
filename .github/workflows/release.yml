@@ -19,16 +19,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 门禁与打包并行；两路都成功才由 publish 建 Release，门禁失败时产物不会对外发布
   verify:
     uses: ./.github/workflows/ci.yml
 
-  release:
-    needs: verify
+  build:
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -74,51 +79,56 @@ jobs:
             Write-Host "workflow_dispatch: package.json -> $tag (prerelease=$prerelease)"
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "version=$pkg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "prerelease=$($prerelease.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Generate release notes
-        id: notes
+        # 正文写入文件随产物上传：Job 输出对多行中文不稳，shell 内插又会被展开
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           $tag = "${{ steps.meta.outputs.tag }}"
-          $body = gh api "repos/${{ github.repository }}/releases/generate-notes" `
-            -f "tag_name=$tag" `
-            -f "target_commitish=${{ github.sha }}" `
-            --jq ".body"
-          if (-not $body) {
-            $body = "Release $tag"
-          }
-          $delim = "EOF_$([guid]::NewGuid().ToString('N'))"
-          "body<<$delim" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          $body | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          $delim | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $prev = git describe --tags --abbrev=0 --match "v*" "HEAD^" 2>$null
+          $range = if ($prev) { "$prev..HEAD" } else { "HEAD" }
+          $raw = @(git log --no-merges --pretty=format:"%s (%h)" $range) |
+            Where-Object { $_ -and $_ -notmatch '^chore:\s*release\b' }
 
-      - name: Build NSIS installer and draft release
+          $feats = @($raw | Where-Object { $_ -match '^feat(\([^)]+\))?!?: ' })
+          $fixes = @($raw | Where-Object { $_ -match '^fix(\([^)]+\))?!?: ' })
+          $others = @($raw | Where-Object { $_ -notmatch '^(feat|fix)(\([^)]+\))?!?: ' })
+
+          $sections = [System.Collections.Generic.List[string]]::new()
+          if ($feats.Count -gt 0) {
+            $sections.Add("### 新功能`n" + (($feats | ForEach-Object { "- $_" }) -join "`n"))
+          }
+          if ($fixes.Count -gt 0) {
+            $sections.Add("### 修复`n" + (($fixes | ForEach-Object { "- $_" }) -join "`n"))
+          }
+          if ($others.Count -gt 0) {
+            $sections.Add("### 其他变更`n" + (($others | ForEach-Object { "- $_" }) -join "`n"))
+          }
+          if ($prev) {
+            $sections.Add("**Full Changelog**: https://github.com/${{ github.repository }}/compare/$prev...$tag")
+          }
+          $body = if ($sections.Count -gt 0) { $sections -join "`n`n" } else { "Release $tag" }
+
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Resolve-Path release-out).Path "RELEASE_NOTES.md"),
+            $body + "`n",
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+
+      - name: Build NSIS installer
         uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ steps.meta.outputs.tag }}
-          releaseName: ${{ steps.meta.outputs.tag }}
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: true
-          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           args: --bundles nsis -- --locked
 
-      - name: Package portable zip and upload checksums
+      - name: Package portable zip and checksums
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Stop"
-          $ver = "${{ steps.meta.outputs.version }}"
-          $tag = "${{ steps.meta.outputs.tag }}"
-          $outDir = "release-extras"
-          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-
+          $ver = "${{ steps.meta.outputs.tag }}".TrimStart("v")
+          $outDir = "release-out"
           $exe = "src-tauri/target/release/only-mini-tool.exe"
           if (-not (Test-Path $exe)) {
             Write-Error "Missing release binary: $exe"
@@ -132,12 +142,64 @@ jobs:
             Write-Error "Missing NSIS installer under src-tauri/target/release/bundle/nsis/"
             exit 1
           }
+          Copy-Item $nsis.FullName -Destination $outDir
 
-          $sumPath = Join-Path $outDir "SHA256SUMS.txt"
+          $sumPath = Join-Path (Resolve-Path $outDir).Path "SHA256SUMS.txt"
           $lines = @($nsis.FullName, (Resolve-Path $zipPath).Path) | ForEach-Object {
             $h = (Get-FileHash -Algorithm SHA256 $_).Hash.ToLowerInvariant()
             "$h  $(Split-Path $_ -Leaf)"
           }
-          [System.IO.File]::WriteAllLines((Resolve-Path $outDir).Path + "\SHA256SUMS.txt", $lines)
+          [System.IO.File]::WriteAllText(
+            $sumPath,
+            ($lines -join "`n") + "`n",
+            (New-Object System.Text.UTF8Encoding($false))
+          )
 
-          gh release upload $tag $zipPath $sumPath --clobber
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: |
+            release-out/*.exe
+            release-out/*.zip
+            release-out/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-out/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets
+
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes
+
+      - name: Create draft release and upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          flags=(--repo "$GITHUB_REPOSITORY" --draft --title "$TAG" --notes-file release-notes/RELEASE_NOTES.md)
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$TAG" release-assets/* "${flags[@]}"
