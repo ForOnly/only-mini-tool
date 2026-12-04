@@ -48,6 +48,10 @@ pub enum AppError {
     #[error("{message}")]
     ScriptsBusy { message: String },
 
+    /// 自带错误码的错误：前端按 `errors.<code>` 取文案，`message` 作为 `{detail}` 插值。
+    #[error("{message}")]
+    Coded { code: &'static str, message: String },
+
     #[error("{message}")]
     TerminalSpawn { message: String },
 
@@ -59,6 +63,15 @@ pub enum AppError {
 
     #[error("{message}")]
     TerminalLimitReached { message: String },
+}
+
+impl AppError {
+    pub fn coded(code: &'static str, message: impl Into<String>) -> Self {
+        AppError::Coded {
+            code,
+            message: message.into(),
+        }
+    }
 }
 
 impl Serialize for AppError {
@@ -83,6 +96,7 @@ impl Serialize for AppError {
             AppError::OcrBusy { message } => ("ocr.busy", message.as_str()),
             AppError::OcrCancelled { message } => ("ocr.cancelled", message.as_str()),
             AppError::ScriptsBusy { message } => ("scripts.busy", message.as_str()),
+            AppError::Coded { code, message } => (*code, message.as_str()),
             AppError::TerminalSpawn { message } => ("terminal.spawn_failed", message.as_str()),
             AppError::TerminalNotFound { message } => ("terminal.not_found", message.as_str()),
             AppError::TerminalIo { message } => ("terminal.io_failed", message.as_str()),

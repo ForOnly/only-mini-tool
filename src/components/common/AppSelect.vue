@@ -92,7 +92,13 @@ function onUpdate(value: AcceptableValue) {
           :side-offset="4"
         >
           <SelectViewport class="viewport">
-            <SelectItem v-for="opt in allOptions" :key="opt.value" :value="opt.value" class="item">
+            <!-- key 带上文案：Reka 只在选项挂载时登记一次显示文案，同值项的文案变了要靠重挂刷新 -->
+            <SelectItem
+              v-for="opt in allOptions"
+              :key="`${opt.value}\u0000${opt.label}`"
+              :value="opt.value"
+              class="item"
+            >
               <SelectItemText>{{ opt.label }}</SelectItemText>
               <SelectItemIndicator class="indicator" aria-hidden="true">✓</SelectItemIndicator>
             </SelectItem>

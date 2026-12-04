@@ -97,9 +97,10 @@ pub use ocr_settings::{
     OcrEngineFieldInfo, OcrEngineInfo, OcrFieldKind, OcrSettingsBundle, OcrSettingsSave,
 };
 pub use script::{
-    ScriptArgsTemplate, ScriptCreate, ScriptDto, ScriptParamDef, ScriptParamPassAs,
-    ScriptParamType, ScriptPathMode, ScriptRunRequest, ScriptRunResult, ScriptSummary,
-    ScriptUpdate, ScriptVenvSummary, ScriptsSettingsBundle, ScriptsSettingsSave,
+    ScriptCreate, ScriptDto, ScriptLastRun, ScriptOutputStream, ScriptParamDef, ScriptParamPassAs,
+    ScriptParamType, ScriptPathMode, ScriptRunEnv, ScriptRunEvent, ScriptRunRecord,
+    ScriptRunRequest, ScriptRunResult, ScriptRunStatus, ScriptSummary, ScriptUpdate,
+    ScriptVenvSummary, ScriptsSettingsBundle, ScriptsSettingsSave,
 };
 pub use settings::{
     engine_setting_key, parse_inspector_placement, DEFAULT_OCR_ACTIVE_ENGINE,
@@ -110,9 +111,7 @@ pub use settings::{
     SETTING_SCRIPTS_DEFAULT_WORKSPACE, SETTING_SCRIPTS_ENV_JSON, SETTING_SCRIPTS_ENV_PREFIX,
     SETTING_SCRIPTS_PYTHON_PATH, SETTING_SCRIPTS_VENV, SETTING_UI_THEME,
 };
-pub use terminal::{
-    ScriptTerminalConfig, TerminalCreatePayload, TerminalEvent, TerminalEventKind, TerminalInfo,
-};
+pub use terminal::{TerminalCreatePayload, TerminalEvent, TerminalEventKind, TerminalInfo};
 
 /// 导出清单（唯一来源）：ts-rs 按类型名命名文件，index.ts 由同一份清单生成
 macro_rules! ts_exports {
@@ -147,7 +146,8 @@ ts_exports!(
     ScriptParamPassAs,
     ScriptPathMode,
     ScriptParamDef,
-    ScriptArgsTemplate,
+    ScriptRunStatus,
+    ScriptLastRun,
     ScriptSummary,
     ScriptDto,
     ScriptCreate,
@@ -157,9 +157,12 @@ ts_exports!(
     ScriptVenvSummary,
     ScriptRunRequest,
     ScriptRunResult,
+    ScriptRunRecord,
+    ScriptOutputStream,
+    ScriptRunEvent,
+    ScriptRunEnv,
     TerminalCreatePayload,
     TerminalInfo,
     TerminalEventKind,
     TerminalEvent,
-    ScriptTerminalConfig,
 );

@@ -3,9 +3,8 @@
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
-use crate::domain::{ScriptTerminalConfig, TerminalCreatePayload, TerminalEvent, TerminalInfo};
+use crate::domain::{TerminalCreatePayload, TerminalEvent, TerminalInfo};
 use crate::errors::AppError;
-use crate::services::scripts::ScriptsService;
 use crate::services::terminal::TerminalRegistry;
 use crate::state::AppState;
 
@@ -71,24 +70,6 @@ pub fn terminal_dispose(id: String) -> Result<(), AppError> {
 #[tauri::command]
 pub fn terminal_list() -> Result<Vec<TerminalInfo>, AppError> {
     Ok(TerminalRegistry::global().list())
-}
-
-/// 脚本编辑页终端预设：复用 run 的 cwd/venv 解析链（行为一致）。
-#[tauri::command]
-pub async fn resolve_script_terminal(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    script_id: i64,
-) -> Result<ScriptTerminalConfig, AppError> {
-    let script = ScriptsService::get(&state.db, script_id)?;
-    let target = ScriptsService::resolve_run_target(&app, &state.db, &script).await?;
-    // 终端侧确保目录存在（run 路径的 create_dir_all 留在 run 内，此处补齐）
-    let _ = tokio::fs::create_dir_all(&target.cwd).await;
-    Ok(ScriptTerminalConfig {
-        cwd: target.cwd.to_string_lossy().into_owned(),
-        venv_name: target.venv_effective.clone(),
-        venv_python: target.venv_python.clone(),
-    })
 }
 
 fn find_session(

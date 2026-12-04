@@ -1,27 +1,35 @@
 <script setup lang="ts">
-/** 编辑页底栏：拖高手柄 + 标签头（运行日志 | 终端）+ 内容区。
- *  拖高行为与旧 ScriptLogPanel 完全一致（key/范围/键盘/持久化原样上移）；
- *  终端首激活后保持挂载（v-show 切换不销毁 xterm 会话）。 */
+/** 编辑页底栏：拖高手柄 + 标签头（日志 | 历史）+ 内容区。
+ *  fill（运行视图）时占满编辑区：不设高度、不画手柄，「还原」回到编辑器。 */
 
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
+import AppButton from "@/components/common/AppButton.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import AppTabs from "@/components/common/AppTabs.vue";
 import { usePersistedRef } from "@/composables/usePersistedRef";
 import ScriptLogPanel from "@/tools/scripts/ScriptLogPanel.vue";
-import ScriptTerminalPane from "@/tools/scripts/ScriptTerminalPane.vue";
+import ScriptRunHistoryPane from "@/tools/scripts/ScriptRunHistoryPane.vue";
+import { runDetailText, runStatusLabel } from "@/tools/scripts/runFormat";
+import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
-import type { ScriptRunResult } from "@/api/types";
 
-defineProps<{
-  result: ScriptRunResult | null;
-  running: boolean;
-  /** 编辑页状态文字（未保存 · 计时器）——头部唯一持久状态位 */
-  statusText?: string;
-  statusDirty?: boolean;
-  scriptId: number;
-  /** 已保存的 venv 绑定（变化 → 终端换环境） */
-  venvBinding: string;
+const props = withDefaults(
+  defineProps<{
+    scriptId: number;
+    running: boolean;
+    fill?: boolean;
+  }>(),
+  {
+    fill: false,
+  },
+);
+
+const emit = defineEmits<{
+  "update:fill": [value: boolean];
+  rerun: [params: Record<string, string>];
+  fillParams: [params: Record<string, string>];
 }>();
 
 const { t } = useI18n();
@@ -29,35 +37,42 @@ const { t } = useI18n();
 const STORAGE_KEY = "scripts.logPanelHeight";
 const MIN_HEIGHT = 112;
 const MAX_HEIGHT = 420;
-/** 编辑区（Monaco + RunBar）的最小保护高度——拖拽/窗口收缩均不可侵占 */
+/** 编辑区（Monaco）的最小保护高度——拖拽/窗口收缩均不可侵占 */
 const MIN_EDITOR_AREA = 200;
-const TITLEBAR_FALLBACK = 32;
+const TITLEBAR_FALLBACK = 72;
 
 const rootEl = ref<HTMLElement | null>(null);
-/** 上次停留的标签记在本机：停在终端时下次打开编辑页会直接为该脚本起一个 shell */
 const activeTab = usePersistedRef<string>("scripts.bottomPanel.tab", "log");
-if (activeTab.value !== "log" && activeTab.value !== "terminal") {
+if (activeTab.value !== "log" && activeTab.value !== "history") {
   activeTab.value = "log";
 }
+
 const panelTabs = computed(() => [
   { value: "log", label: t("scripts.logTitle") },
-  { value: "terminal", label: t("terminal.tabTitle") },
+  { value: "history", label: t("scripts.historyTitle") },
 ]);
-/** 终端首激活后才挂载（避免无谓的 PTY spawn） */
-const terminalMounted = ref(false);
 
-watch(activeTab, (tab) => {
-  if (tab === "terminal") terminalMounted.value = true;
+const run = useScriptRunStore();
+
+/** 日志头的状态行：运行中显示「运行中」，结束后是状态、退出码、耗时 */
+const lastResult = computed(() =>
+  run.lastRun?.scriptId === props.scriptId ? run.lastRun.result : null,
+);
+const statusText = computed(() => {
+  if (props.running) return t("scripts.runRunning");
+  const result = lastResult.value;
+  if (!result) return "";
+  return [
+    runStatusLabel(result.status),
+    runDetailText(result.status, result.exitCode, result.durationMs),
+  ].join(" · ");
 });
+const statusKind = computed(() => (props.running ? "running" : (lastResult.value?.status ?? "")));
 
 function parentHeight(): number {
   const parent = rootEl.value?.parentElement;
   if (parent && parent.clientHeight > 0) return parent.clientHeight;
   return Math.max(0, window.innerHeight - TITLEBAR_FALLBACK);
-}
-
-function getMin() {
-  return MIN_HEIGHT;
 }
 
 function getMax() {
@@ -73,15 +88,21 @@ const {
 } = usePanelResize({
   storageKey: STORAGE_KEY,
   axis: "y",
-  getMin,
+  getMin: () => MIN_HEIGHT,
   getMax,
   defaultValue: () => 160,
 });
 </script>
 
 <template>
-  <aside ref="rootEl" class="bottom-panel glass" :style="{ height: `${height}px` }">
+  <aside
+    ref="rootEl"
+    class="bottom-panel glass"
+    :class="{ fill }"
+    :style="fill ? undefined : { height: `${height}px` }"
+  >
     <div
+      v-if="!fill"
       class="handle"
       :class="{ dragging, atMax }"
       role="separator"
@@ -101,15 +122,44 @@ const {
         :items="panelTabs"
         :label="t('scripts.panelTabs')"
       />
-      <span v-if="statusText" class="status" :class="{ dirty: statusDirty }">{{ statusText }}</span>
+      <span v-if="statusText" class="status" :class="statusKind">{{ statusText }}</span>
+      <div class="tools">
+        <AppButton
+          v-if="activeTab === 'log'"
+          variant="ghost"
+          :disabled="running || !lastResult"
+          @click="run.clearLog()"
+        >
+          {{ t("scripts.logClear") }}
+        </AppButton>
+        <AppButton
+          v-if="fill"
+          variant="ghost"
+          icon
+          :label="t('scripts.runViewExit')"
+          @click="emit('update:fill', false)"
+        >
+          <AppIcon name="restore" />
+        </AppButton>
+        <AppButton
+          v-else
+          variant="ghost"
+          icon
+          :label="t('scripts.runViewEnter')"
+          @click="emit('update:fill', true)"
+        >
+          <AppIcon name="maximize" />
+        </AppButton>
+      </div>
     </header>
     <div class="content">
-      <ScriptLogPanel v-show="activeTab === 'log'" :result="result" :running="running" />
-      <ScriptTerminalPane
-        v-if="terminalMounted"
-        v-show="activeTab === 'terminal'"
+      <ScriptLogPanel v-show="activeTab === 'log'" :script-id="scriptId" :running="running" />
+      <ScriptRunHistoryPane
+        v-show="activeTab === 'history'"
         :script-id="scriptId"
-        :venv-binding="venvBinding"
+        :running="running"
+        @rerun="(params) => emit('rerun', params)"
+        @fill="(params) => emit('fillParams', params)"
       />
     </div>
   </aside>
@@ -121,11 +171,17 @@ const {
   flex-direction: column;
   flex-shrink: 0;
   min-height: 112px;
+  min-width: 0;
   border-top: 1px solid var(--glass-control-border);
 }
 
+/* 玻璃自带的左上高光描边在整宽面板上与顶栏分隔线打架 */
 .bottom-panel::after {
   display: none;
+}
+
+.bottom-panel.fill {
+  border-top: 0;
 }
 
 .handle {
@@ -154,29 +210,55 @@ const {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2) 0 var(--space-3);
   border-bottom: 1px solid var(--glass-control-border);
-  min-height: 32px;
+  min-height: 38px;
+  flex-shrink: 0;
 }
 
 .tabs {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  flex-shrink: 0;
 }
 
-/* 宽防计时器位数增长回流；dirty 警示色 */
+/* 定宽数字防计时位数增长回流 */
 .status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
   font-size: var(--text-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  min-width: 5.5em;
-  text-align: right;
 }
 
-.status.dirty {
-  color: var(--warning, #c47f17);
+.status.completed {
+  color: var(--success);
+}
+
+.status.failed {
+  color: var(--danger);
+}
+
+.status.timedOut {
+  color: var(--warning);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.tools :deep(.btn:not(.icon)) {
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
 }
 
 .content {

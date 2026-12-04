@@ -1,4 +1,7 @@
 //! 脚本库校验（service 层纯函数）。
+//!
+//! 错误一律带码：前端按 `errors.scripts.<码>` 取文案，`message` 作为 `{detail}` 插值，
+//! 所以 message 只放被点名的东西（key、名称）或技术细节，不写整句提示。
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,9 +26,7 @@ fn is_valid_param_key(key: &str) -> bool {
 pub fn validate_name(name: &str) -> Result<String, AppError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err(AppError::ValidationError {
-            message: "script name is required".into(),
-        });
+        return Err(AppError::coded("scripts.name_required", ""));
     }
     Ok(trimmed.to_string())
 }
@@ -44,29 +45,7 @@ pub fn validate_env_prefix(prefix: &str) -> Result<String, AppError> {
                 .all(|c| c.is_ascii_alphanumeric() || c == '_')
     };
     if !valid {
-        return Err(AppError::ValidationError {
-            message: "scripts.env_prefix must be ASCII letters/digits/underscore, start with \
-                      letter or underscore, 1-32 chars"
-                .into(),
-        });
-    }
-    Ok(trimmed.to_string())
-}
-
-/// 命名 venv 名称校验：`^[A-Za-z0-9_-]{1,64}$`（白名单即防路径穿越）。
-pub fn validate_venv_name(name: &str) -> Result<String, AppError> {
-    let trimmed = name.trim();
-    let valid = !trimmed.is_empty()
-        && trimmed.len() <= 64
-        && trimmed
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if !valid {
-        return Err(AppError::ValidationError {
-            message: format!(
-                "venv name {trimmed:?} must be ASCII letters/digits/underscore/hyphen, 1-64 chars"
-            ),
-        });
+        return Err(AppError::coded("scripts.env_prefix_invalid", trimmed));
     }
     Ok(trimmed.to_string())
 }
@@ -77,33 +56,20 @@ pub fn validate_params_schema(schema: &[ScriptParamDef]) -> Result<(), AppError>
     for def in schema {
         let key = def.key.trim();
         if key.is_empty() {
-            return Err(AppError::ValidationError {
-                message: "param key is required".into(),
-            });
+            return Err(AppError::coded("scripts.param_key_required", ""));
         }
         if !is_valid_param_key(key) {
-            return Err(AppError::ValidationError {
-                message: format!(
-                    "param key \"{key}\" must be ASCII letters/digits/underscore, start with \
-                     letter or underscore, max {PARAM_KEY_MAX_LEN} chars"
-                ),
-            });
+            return Err(AppError::coded("scripts.param_key_invalid", key));
         }
         // Python 关键字拒绝（参数模块 dataclass 字段名合法性；存量数据防御性 codegen 加 _）
         if super::prepare::is_python_keyword(key) {
-            return Err(AppError::ValidationError {
-                message: format!("param key \"{key}\" is a Python keyword"),
-            });
+            return Err(AppError::coded("scripts.param_key_python_keyword", key));
         }
         if !keys.insert(key.to_string()) {
-            return Err(AppError::ValidationError {
-                message: format!("duplicate param key: {key}"),
-            });
+            return Err(AppError::coded("scripts.param_key_duplicate", key));
         }
         if matches!(def.param_type, ScriptParamType::Select) && def.options.is_empty() {
-            return Err(AppError::ValidationError {
-                message: format!("select param requires options: {key}"),
-            });
+            return Err(AppError::coded("scripts.select_needs_options", key));
         }
         validate_default(def)?;
     }
@@ -122,14 +88,10 @@ fn validate_default(def: &ScriptParamDef) -> Result<(), AppError> {
     };
     match def.param_type {
         ScriptParamType::Number if default.parse::<f64>().is_err() => {
-            return Err(AppError::ValidationError {
-                message: format!("param {} default must be a number", def.key),
-            });
+            return Err(AppError::coded("scripts.default_mismatch", &def.key));
         }
         ScriptParamType::Select if !def.options.iter().any(|o| o == default) => {
-            return Err(AppError::ValidationError {
-                message: format!("param {} default must be one of options", def.key),
-            });
+            return Err(AppError::coded("scripts.default_mismatch", &def.key));
         }
         _ => {}
     }
@@ -147,25 +109,19 @@ pub fn validate_run_params(
             && raw.trim().is_empty()
             && !matches!(def.param_type, ScriptParamType::Boolean)
         {
-            return Err(AppError::ValidationError {
-                message: format!("required param missing: {}", def.key),
-            });
+            return Err(AppError::coded("scripts.param_required_missing", &def.key));
         }
         if matches!(def.param_type, ScriptParamType::Number)
             && !raw.trim().is_empty()
             && raw.trim().parse::<f64>().is_err()
         {
-            return Err(AppError::ValidationError {
-                message: format!("param {} must be a number", def.key),
-            });
+            return Err(AppError::coded("scripts.param_not_number", &def.key));
         }
         if matches!(def.param_type, ScriptParamType::Select)
             && !raw.is_empty()
             && !def.options.iter().any(|o| o == raw)
         {
-            return Err(AppError::ValidationError {
-                message: format!("param {} invalid option", def.key),
-            });
+            return Err(AppError::coded("scripts.param_invalid_option", &def.key));
         }
     }
     Ok(())
@@ -200,13 +156,18 @@ mod tests {
         }
     }
 
+    /// 校验错误必须带码，返回该码
+    fn code_of<T: std::fmt::Debug>(result: Result<T, AppError>) -> &'static str {
+        match result.expect_err("must be rejected") {
+            AppError::Coded { code, .. } => code,
+            other => panic!("expected coded error, got {other:?}"),
+        }
+    }
+
     #[test]
     fn name_is_trimmed_and_required() {
         assert_eq!(validate_name("  hello  ").unwrap(), "hello");
-        assert!(matches!(
-            validate_name("   "),
-            Err(AppError::ValidationError { .. })
-        ));
+        assert_eq!(code_of(validate_name("   ")), "scripts.name_required");
     }
 
     #[test]
@@ -225,38 +186,10 @@ mod tests {
             "P$",
             "P".repeat(33).as_str(),
         ] {
-            assert!(
-                matches!(
-                    validate_env_prefix(bad),
-                    Err(AppError::ValidationError { .. })
-                ),
+            assert_eq!(
+                code_of(validate_env_prefix(bad)),
+                "scripts.env_prefix_invalid",
                 "prefix {bad:?} should be rejected"
-            );
-        }
-    }
-
-    #[test]
-    fn venv_name_rules() {
-        assert_eq!(validate_venv_name(" web-scraper ").unwrap(), "web-scraper");
-        assert_eq!(validate_venv_name("a").unwrap(), "a");
-        assert_eq!(validate_venv_name("_1").unwrap(), "_1");
-
-        for bad in [
-            "",
-            "  ",
-            "a/b",
-            "..",
-            "a b",
-            "名",
-            "a$b",
-            "a".repeat(65).as_str(),
-        ] {
-            assert!(
-                matches!(
-                    validate_venv_name(bad),
-                    Err(AppError::ValidationError { .. })
-                ),
-                "venv name {bad:?} should be rejected"
             );
         }
     }
@@ -283,28 +216,42 @@ mod tests {
         )])
         .is_ok());
 
-        for bad in ["", "9a", "my-key", "my key", "键", "a$b"] {
-            assert!(
-                matches!(
-                    validate_params_schema(&[def(
-                        bad,
-                        ScriptParamType::String,
-                        crate::domain::ScriptParamPassAs::Env
-                    )]),
-                    Err(AppError::ValidationError { .. })
-                ),
+        for bad in ["9a", "my-key", "my key", "键", "a$b"] {
+            assert_eq!(
+                code_of(validate_params_schema(&[def(
+                    bad,
+                    ScriptParamType::String,
+                    crate::domain::ScriptParamPassAs::Env
+                )])),
+                "scripts.param_key_invalid",
                 "key {bad:?} should be rejected"
             );
         }
         let over = "k".repeat(65);
-        assert!(matches!(
-            validate_params_schema(&[def(
+        assert_eq!(
+            code_of(validate_params_schema(&[def(
                 &over,
                 ScriptParamType::String,
                 crate::domain::ScriptParamPassAs::Env
-            )]),
-            Err(AppError::ValidationError { .. })
-        ));
+            )])),
+            "scripts.param_key_invalid"
+        );
+        assert_eq!(
+            code_of(validate_params_schema(&[def(
+                "",
+                ScriptParamType::String,
+                crate::domain::ScriptParamPassAs::Env
+            )])),
+            "scripts.param_key_required"
+        );
+        assert_eq!(
+            code_of(validate_params_schema(&[def(
+                "class",
+                ScriptParamType::String,
+                crate::domain::ScriptParamPassAs::Env
+            )])),
+            "scripts.param_key_python_keyword"
+        );
     }
 
     #[test]
@@ -314,20 +261,20 @@ mod tests {
             ScriptParamType::String,
             crate::domain::ScriptParamPassAs::Env,
         );
-        assert!(matches!(
-            validate_params_schema(&[d.clone(), d]),
-            Err(AppError::ValidationError { .. })
-        ));
+        assert_eq!(
+            code_of(validate_params_schema(&[d.clone(), d])),
+            "scripts.param_key_duplicate"
+        );
 
         let mut s = def(
             "s",
             ScriptParamType::Select,
             crate::domain::ScriptParamPassAs::Env,
         );
-        assert!(matches!(
-            validate_params_schema(&[s.clone()]),
-            Err(AppError::ValidationError { .. })
-        ));
+        assert_eq!(
+            code_of(validate_params_schema(&[s.clone()])),
+            "scripts.select_needs_options"
+        );
         s.options = vec!["a".into(), "b".into()];
         assert!(validate_params_schema(&[s]).is_ok());
     }
@@ -340,10 +287,10 @@ mod tests {
             crate::domain::ScriptParamPassAs::Env,
         );
         n.default_value = Some("abc".into());
-        assert!(matches!(
-            validate_params_schema(&[n.clone()]),
-            Err(AppError::ValidationError { .. })
-        ));
+        assert_eq!(
+            code_of(validate_params_schema(&[n.clone()])),
+            "scripts.default_mismatch"
+        );
         n.default_value = Some("3.14".into());
         assert!(validate_params_schema(&[n]).is_ok());
 
@@ -354,10 +301,10 @@ mod tests {
         );
         s.options = vec!["a".into(), "b".into()];
         s.default_value = Some("c".into());
-        assert!(matches!(
-            validate_params_schema(&[s.clone()]),
-            Err(AppError::ValidationError { .. })
-        ));
+        assert_eq!(
+            code_of(validate_params_schema(&[s.clone()])),
+            "scripts.default_mismatch"
+        );
         s.default_value = Some("b".into());
         assert!(validate_params_schema(&[s]).is_ok());
     }
@@ -392,28 +339,28 @@ mod tests {
         assert!(validate_run_params(&schema, &ok).is_ok());
 
         let missing = HashMap::from([("n".to_string(), "1".to_string())]);
-        assert!(matches!(
-            validate_run_params(&schema, &missing),
-            Err(AppError::ValidationError { .. })
-        ));
+        assert_eq!(
+            code_of(validate_run_params(&schema, &missing)),
+            "scripts.param_required_missing"
+        );
 
         let bad_num = HashMap::from([
             ("r".to_string(), "v".to_string()),
             ("n".to_string(), "x".to_string()),
         ]);
-        assert!(matches!(
-            validate_run_params(&schema, &bad_num),
-            Err(AppError::ValidationError { .. })
-        ));
+        assert_eq!(
+            code_of(validate_run_params(&schema, &bad_num)),
+            "scripts.param_not_number"
+        );
 
         let bad_opt = HashMap::from([
             ("r".to_string(), "v".to_string()),
             ("s".to_string(), "z".to_string()),
         ]);
-        assert!(matches!(
-            validate_run_params(&schema, &bad_opt),
-            Err(AppError::ValidationError { .. })
-        ));
+        assert_eq!(
+            code_of(validate_run_params(&schema, &bad_opt)),
+            "scripts.param_invalid_option"
+        );
     }
 
     #[test]

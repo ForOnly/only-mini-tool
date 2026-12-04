@@ -10,11 +10,12 @@ import AppField from "@/components/common/AppField.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useMessageStore } from "@/composables/messageStore";
+import { formatRunTime, runStatusLabel } from "@/tools/scripts/runFormat";
 import { useScriptsStore, type ScriptTemplate } from "@/tools/scripts/scriptsStore";
 import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
-const { success, error } = useMessageStore();
+const { success, report } = useMessageStore();
 const router = useRouter();
 const { list, listLoaded } = storeToRefs(useScriptsStore());
 const { refreshList, createNew, rename, remove, openEditor } = useScriptsStore();
@@ -22,8 +23,12 @@ const { refreshList, createNew, rename, remove, openEditor } = useScriptsStore()
 const createOpen = ref(false);
 const createName = ref("");
 const createTemplate = ref<ScriptTemplate>("argparse");
+const createError = ref("");
+const creating = ref(false);
 const renameId = ref<number | null>(null);
 const renameName = ref("");
+const renameError = ref("");
+const renaming = ref(false);
 const deleteId = ref<number | null>(null);
 const deleteName = ref("");
 
@@ -39,8 +44,9 @@ const templateOptions = computed<AppSelectOption<ScriptTemplate>[]>(() =>
   TEMPLATE_OPTIONS.map((opt) => ({ value: opt.value, label: t(opt.labelKey) })),
 );
 
-function report(err: unknown) {
-  error(formatAppError(err, (key) => t(key)));
+/** 对话框里的错误就地显示（名称留空、重名），不弹到被遮住的角落 */
+function errorText(err: unknown): string {
+  return formatAppError(err, (key, params) => t(key, params));
 }
 
 // 弹窗 Teleport 到 body：舞台停用（返回桌面、去设置）时关闭，避免残留在别的视图上方
@@ -51,42 +57,57 @@ onDeactivated(() => {
 });
 
 onMounted(() => {
-  void refreshList().catch(report);
+  refreshList().catch(report);
 });
 
 function startCreate() {
   createName.value = "";
+  createError.value = "";
   createOpen.value = true;
 }
 
 async function confirmCreate() {
   const name = createName.value.trim();
-  createOpen.value = false;
-  if (!name) return;
+  if (!name) {
+    createError.value = t("errors.scripts.name_required");
+    return;
+  }
+  creating.value = true;
   try {
     const dto = await createNew(name, createTemplate.value);
     success(t("scripts.created"));
+    createOpen.value = false;
     await router.push({ name: "page:scripts.editor", params: { scriptId: dto.id } });
   } catch (err) {
-    report(err);
+    createError.value = errorText(err);
+  } finally {
+    creating.value = false;
   }
 }
 
 function startRename(id: number, name: string) {
   renameId.value = id;
   renameName.value = name;
+  renameError.value = "";
 }
 
 async function confirmRename() {
   const id = renameId.value;
   const name = renameName.value.trim();
-  renameId.value = null;
-  if (id == null || !name) return;
+  if (id == null) return;
+  if (!name) {
+    renameError.value = t("errors.scripts.name_required");
+    return;
+  }
+  renaming.value = true;
   try {
     await rename(id, name);
     success(t("scripts.renamed"));
+    renameId.value = null;
   } catch (err) {
-    report(err);
+    renameError.value = errorText(err);
+  } finally {
+    renaming.value = false;
   }
 }
 
@@ -133,7 +154,18 @@ async function openItem(id: number) {
         <button type="button" class="main" @click="openItem(item.id)">
           <span class="name">{{ item.name }}</span>
           <span v-if="item.description" class="desc">{{ item.description }}</span>
-          <span class="meta">{{ item.updatedAt }}</span>
+          <span class="meta">
+            <template v-if="item.lastRun">
+              <span class="run-status" :class="item.lastRun.status">
+                {{ runStatusLabel(item.lastRun.status) }}
+              </span>
+              <span aria-hidden="true">·</span>
+              {{ t("scripts.lastRunAt", { time: formatRunTime(item.lastRun.startedAt) }) }}
+            </template>
+            <template v-else>
+              {{ t("scripts.modifiedAt", { time: formatRunTime(item.updatedAt) }) }}
+            </template>
+          </span>
         </button>
         <div class="actions">
           <AppButton @click="startRename(item.id, item.name)">
@@ -155,8 +187,16 @@ async function openItem(id: number) {
       @cancel="createOpen = false"
     >
       <AppField :label="t('scripts.name')">
-        <AppInput v-model="createName" :placeholder="t('scripts.namePlaceholder')" />
+        <AppInput
+          v-model="createName"
+          :class="{ invalid: createError }"
+          :placeholder="t('scripts.namePlaceholder')"
+          :aria-invalid="createError ? 'true' : undefined"
+          :disabled="creating"
+          @keydown.enter.prevent="confirmCreate"
+        />
       </AppField>
+      <p v-if="createError" class="field-error" role="alert">{{ createError }}</p>
       <div class="template-row">
         <span class="template-label">{{ t("scripts.template") }}</span>
         <AppSelect
@@ -177,8 +217,16 @@ async function openItem(id: number) {
       @cancel="renameId = null"
     >
       <AppField :label="t('scripts.name')">
-        <AppInput v-model="renameName" :placeholder="t('scripts.namePlaceholder')" />
+        <AppInput
+          v-model="renameName"
+          :class="{ invalid: renameError }"
+          :placeholder="t('scripts.namePlaceholder')"
+          :aria-invalid="renameError ? 'true' : undefined"
+          :disabled="renaming"
+          @keydown.enter.prevent="confirmRename"
+        />
       </AppField>
+      <p v-if="renameError" class="field-error" role="alert">{{ renameError }}</p>
     </AppConfirm>
 
     <AppConfirm
@@ -287,8 +335,28 @@ async function openItem(id: number) {
 }
 
 .meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--text-xs, 12px);
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-status {
+  font-weight: 600;
+}
+
+.run-status.completed {
+  color: var(--success);
+}
+
+.run-status.failed {
+  color: var(--danger);
+}
+
+.run-status.timedOut {
+  color: var(--warning);
 }
 
 .actions {
@@ -298,11 +366,20 @@ async function openItem(id: number) {
   padding: var(--space-2);
 }
 
+.field-error {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--danger);
+}
+
+.invalid {
+  border-color: var(--danger);
+}
+
 .template-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
 }
 
 .template-label {

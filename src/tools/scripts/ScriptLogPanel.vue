@@ -1,40 +1,72 @@
 <script setup lang="ts">
-/** 运行日志纯内容组件：命令行回显 + 输出区。
- *  面板高度拖拽/标签头由 ScriptBottomPanel 承担（本组件不再自管布局外壳）。 */
+/** 运行日志内容：命令回显 + 输出区。运行中显示流式预览，结束后以完整结果为准；
+ *  贴底时自动跟随新输出，用户上滚后不抢滚动。面板高度/标签头由 ScriptBottomPanel 承担。 */
 
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import { useMessageStore } from "@/composables/messageStore";
-import type { ScriptRunResult } from "@/api/types";
+import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 
 const props = defineProps<{
-  result: ScriptRunResult | null;
+  scriptId: number;
   running: boolean;
 }>();
 
 const { t } = useI18n();
 const { success } = useMessageStore();
+const run = useScriptRunStore();
 
-const command = computed(() => props.result?.command ?? "");
+/** 只认当前脚本的那次结果：换脚本后不串日志 */
+const result = computed(() =>
+  run.lastRun?.scriptId === props.scriptId ? run.lastRun.result : null,
+);
 
-const text = computed(() => {
-  if (props.running) return t("scripts.runRunning");
-  if (!props.result) return t("scripts.logEmpty");
-  const parts = [
-    props.result.cancelled
-      ? t("scripts.runCancelled")
-      : t("scripts.exitCode", { code: props.result.exitCode ?? "—" }),
-    "",
+const command = computed(() => result.value?.command ?? "");
+
+function sections(stdout: string, stderr: string): string {
+  return [
     t("scripts.logStdout"),
-    props.result.stdout || t("scripts.logEmptySection"),
+    stdout || t("scripts.logEmptySection"),
     "",
     t("scripts.logStderr"),
-    props.result.stderr || t("scripts.logEmptySection"),
-  ];
-  return parts.join("\n");
+    stderr || t("scripts.logEmptySection"),
+  ].join("\n");
+}
+
+const text = computed(() => {
+  if (props.running) {
+    if (!run.liveStdout && !run.liveStderr) return t("scripts.runRunning");
+    return sections(run.liveStdout, run.liveStderr);
+  }
+  return result.value ? sections(result.value.stdout, result.value.stderr) : t("scripts.logEmpty");
 });
+
+const bodyEl = ref<HTMLElement | null>(null);
+const follow = ref(true);
+
+function onScroll() {
+  const el = bodyEl.value;
+  if (el) {
+    follow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  }
+}
+
+watch(text, async () => {
+  if (!follow.value) return;
+  await nextTick();
+  const el = bodyEl.value;
+  if (el) el.scrollTop = el.scrollHeight;
+});
+
+// 新一轮运行从头看
+watch(
+  () => props.running,
+  (isRunning) => {
+    if (isRunning) follow.value = true;
+  },
+);
 
 async function copyCommand() {
   if (!command.value) return;
@@ -51,12 +83,15 @@ async function copyCommand() {
   <div class="log-body">
     <div v-if="command" class="command-row">
       <span class="command-label">{{ t("scripts.commandLabel") }}</span>
-      <code class="command-text">{{ command }}</code>
+      <code class="command-text" :title="command">{{ command }}</code>
       <AppButton variant="ghost" type="button" @click="copyCommand">
         {{ t("scripts.copyCommand") }}
       </AppButton>
     </div>
-    <pre class="body" data-scrollbar="thin">{{ text }}</pre>
+    <p v-if="result?.boundVenvMissing" class="hint">
+      {{ t("scripts.boundVenvMissing", { name: result.boundVenvMissing }) }}
+    </p>
+    <pre ref="bodyEl" class="body" data-scrollbar="thin" @scroll.passive="onScroll">{{ text }}</pre>
   </div>
 </template>
 
@@ -94,6 +129,14 @@ async function copyCommand() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.hint {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--warning, #c47f17);
+  background: color-mix(in srgb, var(--warning, #c47f17) 10%, transparent);
 }
 
 .body {

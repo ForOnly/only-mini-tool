@@ -1,8 +1,8 @@
 <script setup lang="ts">
-/** 脚本编辑器子窗口：按脚本 ID 独立加载/编辑/保存（复用通用 CodeEditor +
- *  python 领域 providers——子窗为独立 JS 上下文，各自注册一次天然幂等）。
- *  文档状态与保存逻辑在 scriptDocStore，与主窗编辑页共用；跨窗同步由
- *  script-changed 事件驱动：别的窗口保存后拉取快照比对，非脏静默刷新、脏则三分支确认。
+/** 脚本编辑器子窗口：按脚本 ID 独立加载/编辑/保存，复用主窗同一个 ScriptEditor
+ *  （CodeEditor + python 领域 providers——子窗为独立 JS 上下文，各自注册一次天然幂等）。
+ *  文档状态与保存逻辑在 scriptDocStore，与主窗编辑页共用；跨窗同步由 store 内的
+ *  script-changed 订阅驱动：别的窗口保存后拉取快照比对，非脏静默刷新、脏则三分支确认。
  *  dirty 关窗三分支确认；主题由入口注册的 appearance-changed 事件跟随。 */
 
 import { storeToRefs } from "pinia";
@@ -12,12 +12,10 @@ import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
-import CodeEditor from "@/components/editor/CodeEditor.vue";
-import { loadMonaco } from "@/components/editor/monacoLoader";
 import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
-import { registerPythonProviders, setParamsSchema } from "@/tools/scripts/monacoPython";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
+import ScriptEditor from "@/tools/scripts/ScriptEditor.vue";
 import ChildWindowTitleBar from "@/windows/ChildWindowTitleBar.vue";
 
 const props = defineProps<{
@@ -25,28 +23,20 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const { success, error } = useMessageStore();
+const { success, report } = useMessageStore();
 const { current, draft, dirty, saving, pendingRemote } = storeToRefs(useScriptDocStore());
-const { load, save, useRemote, keepLocal, dismissRemote, watchRemote } = useScriptDocStore();
+const { load, save, useRemote, keepLocal, dismissRemote } = useScriptDocStore();
 
 const loadError = ref<string | null>(null);
 const closeConfirm = ref(false);
 
 let unlistenClose: (() => void) | null = null;
-let stopWatchRemote: (() => void) | undefined;
-
-function report(err: unknown) {
-  error(formatAppError(err, (key) => t(key)));
-}
 
 async function onLoad() {
   try {
-    const dto = await load(props.scriptId);
-    setParamsSchema(dto.paramsSchema);
-    const m = await loadMonaco();
-    registerPythonProviders(m, (err) => error(formatAppError(err, (key) => t(key))));
+    await load(props.scriptId);
   } catch (err) {
-    loadError.value = formatAppError(err, (key) => t(key));
+    loadError.value = formatAppError(err, (key, params) => t(key, params));
   }
 }
 
@@ -69,12 +59,10 @@ onMounted(async () => {
     await event.preventDefault();
     closeConfirm.value = true;
   });
-  stopWatchRemote = watchRemote(() => true);
 });
 
 onUnmounted(() => {
   unlistenClose?.();
-  stopWatchRemote?.();
 });
 
 async function confirmCloseSave() {
@@ -111,11 +99,11 @@ function confirmCloseDiscard() {
       <div v-if="loadError" class="state" data-scrollbar="thin">{{ loadError }}</div>
       <!-- 文档就绪才挂载：create 初值即真实 body，undo 栈不留「空→全文」步
            （一次 Ctrl+Z 清空整个脚本的竞态根除） -->
-      <div v-else-if="!draft" class="state">{{ t("terminal.loading") }}</div>
-      <CodeEditor
+      <div v-else-if="!draft" class="state">{{ t("scripts.loading") }}</div>
+      <ScriptEditor
         v-else
         :model-value="draft.body"
-        language="python"
+        :params-schema="draft.paramsSchema"
         @update:model-value="draft.body = $event"
         @save="onSave"
       />
@@ -192,7 +180,7 @@ function confirmCloseDiscard() {
 .state {
   padding: var(--space-4);
   font-size: var(--text-sm);
-  color: var(--warning, #c47f17);
+  color: var(--text-muted);
   word-break: break-all;
 }
 </style>

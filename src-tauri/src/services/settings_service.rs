@@ -10,7 +10,7 @@ use crate::errors::AppError;
 use crate::infrastructure::database::Database;
 use crate::repository::settings::SettingsRepo;
 use crate::services::ocr::{wipe_engine_secrets_on_schema_reset, OcrRegistry};
-use crate::services::scripts::validate;
+use crate::services::python_env::PythonEnv;
 
 pub struct SettingsService;
 
@@ -98,7 +98,7 @@ impl SettingsService {
         if key == SETTING_SCRIPTS_VENV {
             // 「设为默认」的单键写入：仅校验名称，空 = 取消启用（与 save_scripts_settings 一致）
             if !value.trim().is_empty() {
-                validate::validate_venv_name(value)?;
+                PythonEnv::validate_venv_name(value)?;
             }
         } else if key.starts_with("scripts.") {
             return Err(AppError::ValidationError {

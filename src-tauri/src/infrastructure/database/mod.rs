@@ -39,7 +39,7 @@ impl Database {
         f(&conn)
     }
 
-    #[allow(dead_code)]
+    /// 在一个事务里执行；`f` 拿到的是事务连接，多步写入要么全成要么全不成。
     pub fn with_tx<T, F>(&self, f: F) -> Result<T, AppError>
     where
         F: FnOnce(&Connection) -> Result<T, AppError>,

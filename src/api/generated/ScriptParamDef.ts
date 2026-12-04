@@ -3,4 +3,8 @@ import type { ScriptParamPassAs } from "./ScriptParamPassAs";
 import type { ScriptParamType } from "./ScriptParamType";
 import type { ScriptPathMode } from "./ScriptPathMode";
 
-export type ScriptParamDef = { key: string, label: string, type: ScriptParamType, required: boolean, default?: string, options: Array<string>, pathMode?: ScriptPathMode, passAs: ScriptParamPassAs, };
+export type ScriptParamDef = { key: string, label: string, type: ScriptParamType, required: boolean, default?: string, options: Array<string>, 
+/**
+ * 只决定参数值的浏览按钮选文件还是选目录；后端不读。
+ */
+pathMode?: ScriptPathMode, passAs: ScriptParamPassAs, };

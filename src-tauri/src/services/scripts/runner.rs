@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -14,7 +14,10 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::domain::{ScriptOutputStream, ScriptRunStatus};
 use crate::errors::AppError;
+use crate::infrastructure::process::{kill_tree, no_window};
+use crate::infrastructure::utf8::Utf8Accumulator;
 
 /// 单流 head 区上限（前 768KiB 原样保留）。
 pub const OUTPUT_HEAD_CAP_BYTES: usize = 768 * 1024;
@@ -27,6 +30,9 @@ const KILL_GRACE: Duration = Duration::from_secs(10);
 /// reader 汇合兜底（极端情况：孙进程继承管道句柄不退出）。
 const READER_GRACE: Duration = Duration::from_secs(5);
 
+/// 输出回调：每读到一段增量解码后的文本调用一次（流式预览用），在 reader 任务里执行。
+pub type OutputSink = Arc<dyn Fn(ScriptOutputStream, &str) + Send + Sync>;
+
 /// spawn 选项。
 pub struct SpawnOptions {
     pub interpreter: String,
@@ -37,16 +43,19 @@ pub struct SpawnOptions {
     pub stdin_json: Value,
     /// 运行超时（机制参数化；300s 硬编码属 service 层策略）。
     pub timeout: Duration,
+    /// 流式输出回调；None 时只收集不推送。
+    pub on_output: Option<OutputSink>,
 }
 
 /// 运行结果（IPC 无关的内核形态；由 service 组装为 ScriptRunResult）。
-/// 超时信号内嵌于 stderr note（与基线行为一致），不单独暴露字段。
 #[derive(Debug)]
 pub struct RunOutcome {
     pub exit_code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
-    pub cancelled: bool,
+    pub status: ScriptRunStatus,
+    /// 进程是否真的启动过：取消先于启动时为 false（这类运行不记进历史）。
+    pub spawned: bool,
 }
 
 /// 运行注册表：run_id → 取消令牌。
@@ -95,7 +104,9 @@ impl ScriptRunRegistry {
 /// - stdout/stderr 各由独立 reader 任务并发读取（串行会因 pipe 写满死锁）；
 /// - 超限后继续读但丢弃，直到 EOF（停止读会让子进程永久阻塞在 write 上）；
 /// - reader 不感知取消：取消经 token → 杀进程 → 写端关闭 → reader 读到 EOF 自然结束；
-/// - stdin JSON 由独立任务写入（大参数正是 stdin 通道用途，不能阻塞主流程）。
+/// - stdin JSON 由独立任务写入（大参数正是 stdin 通道用途，不能阻塞主流程）；
+/// - 传了 `on_output` 时每读到一段就增量解码后推给回调（只做预览，最终结果仍以
+///   汇出的完整输出为准）。
 pub async fn spawn_and_stream(
     opts: SpawnOptions,
     token: CancellationToken,
@@ -106,7 +117,8 @@ pub async fn spawn_and_stream(
             exit_code: None,
             stdout: String::new(),
             stderr: String::new(),
-            cancelled: true,
+            status: ScriptRunStatus::Cancelled,
+            spawned: false,
         });
     }
 
@@ -122,10 +134,13 @@ pub async fn spawn_and_stream(
         cmd.env(k, v);
     }
     // GUI 父进程必加：抑制 console 分配（0xC0000142 根因 + 闪窗），见 infrastructure::process
-    crate::infrastructure::process::no_window(&mut cmd);
+    no_window(&mut cmd);
 
-    let mut child = cmd.spawn().map_err(|e| AppError::InternalError {
-        message: format!("failed to start python ({}): {e}", opts.interpreter),
+    let mut child = cmd.spawn().map_err(|e| {
+        AppError::coded(
+            "scripts.interpreter_spawn_failed",
+            format!("{}: {e}", opts.interpreter),
+        )
     })?;
 
     spawn_stdin_writer(&mut child, &opts.stdin_json);
@@ -133,13 +148,15 @@ pub async fn spawn_and_stream(
     let stdout_task = child.stdout.take().map(|p| {
         tokio::spawn(read_capped(
             p,
-            LimitedOutput::new(OUTPUT_HEAD_CAP_BYTES, OUTPUT_TAIL_CAP_BYTES),
+            ScriptOutputStream::Stdout,
+            opts.on_output.clone(),
         ))
     });
     let stderr_task = child.stderr.take().map(|p| {
         tokio::spawn(read_capped(
             p,
-            LimitedOutput::new(OUTPUT_HEAD_CAP_BYTES, OUTPUT_TAIL_CAP_BYTES),
+            ScriptOutputStream::Stderr,
+            opts.on_output.clone(),
         ))
     });
 
@@ -147,21 +164,26 @@ pub async fn spawn_and_stream(
     let wait_fut = child.wait();
     tokio::pin!(wait_fut);
 
-    let (status, cancelled, timed_out) = tokio::select! {
+    let (status, status_kind) = tokio::select! {
         res = &mut wait_fut => {
             let status = res.map_err(|e| AppError::InternalError {
                 message: format!("wait script process: {e}"),
             })?;
-            // 自然完成与取消同时到达时以取消语义呈现（与旧实现一致）
-            (status, token.is_cancelled(), false)
+            // 自然完成与取消同时到达时以取消语义呈现
+            let run_status = if token.is_cancelled() {
+                ScriptRunStatus::Cancelled
+            } else {
+                ScriptRunStatus::from_exit(status.code())
+            };
+            (status, run_status)
         }
         _ = token.cancelled() => {
-            kill_tree(pid);
-            (wait_after_kill(&mut wait_fut).await?, true, false)
+            kill_tree_offload(pid).await;
+            (wait_after_kill(&mut wait_fut).await?, ScriptRunStatus::Cancelled)
         }
         _ = tokio::time::sleep(opts.timeout) => {
-            kill_tree(pid);
-            (wait_after_kill(&mut wait_fut).await?, false, true)
+            kill_tree_offload(pid).await;
+            (wait_after_kill(&mut wait_fut).await?, ScriptRunStatus::TimedOut)
         }
     };
 
@@ -169,27 +191,17 @@ pub async fn spawn_and_stream(
         Some(t) => join_limited(t).await.finish(),
         None => String::new(),
     };
-    let mut stderr = match stderr_task {
+    let stderr = match stderr_task {
         Some(t) => join_limited(t).await.finish(),
         None => String::new(),
     };
-    if timed_out {
-        let note = format!(
-            "\n\n[scripts] run timed out after {}s and was killed",
-            opts.timeout.as_secs()
-        );
-        if stderr.is_empty() {
-            stderr = note.trim_start().to_string();
-        } else {
-            stderr.push_str(&note);
-        }
-    }
 
     Ok(RunOutcome {
         exit_code: status.code(),
         stdout,
         stderr,
-        cancelled,
+        status: status_kind,
+        spawned: true,
     })
 }
 
@@ -204,12 +216,28 @@ fn spawn_stdin_writer(child: &mut Child, stdin_json: &Value) {
     }
 }
 
-async fn read_capped<R: AsyncRead + Unpin>(mut reader: R, mut cap: LimitedOutput) -> LimitedOutput {
+/// 读到 EOF 或管道出错为止；每段先计入带上限的累积，再按需推给流式回调。
+async fn read_capped<R: AsyncRead + Unpin>(
+    mut reader: R,
+    stream: ScriptOutputStream,
+    on_output: Option<OutputSink>,
+) -> LimitedOutput {
+    let mut cap = LimitedOutput::new(OUTPUT_HEAD_CAP_BYTES, OUTPUT_TAIL_CAP_BYTES);
+    let mut acc = Utf8Accumulator::new();
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         match reader.read(&mut buf).await {
             Ok(0) => break,
-            Ok(n) => cap.push(&buf[..n]),
+            Ok(n) => {
+                cap.push(&buf[..n]);
+                // 流式预览用增量解码：跨 chunk 劈开的多字节字符扣留到下一轮
+                if let Some(sink) = &on_output {
+                    let text = acc.push(&buf[..n]);
+                    if !text.is_empty() {
+                        sink(stream, &text);
+                    }
+                }
+            }
             Err(e) => {
                 // 取消/杀进程导致的管道错误：保留已读内容
                 tracing::debug!("script output read stopped: {e}");
@@ -253,27 +281,9 @@ async fn join_limited(task: JoinHandle<LimitedOutput>) -> LimitedOutput {
     }
 }
 
-/// 杀进程树：Windows `taskkill /T /F`（同步调用，自用单飞场景取舍接受）；
-/// Unix SIGKILL（TERM 可被忽略）。快照后新生的孙进程存在枚举竞态，
-/// `kill_on_drop` 作为最后保底（只杀直接子进程）。
-pub fn kill_tree(pid: Option<u32>) {
-    let Some(pid) = pid else { return };
-    #[cfg(windows)]
-    {
-        let mut kill = std::process::Command::new("taskkill");
-        kill.args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        // taskkill 自身也是控制台进程——同样抑制 console 分配（防闪窗）
-        crate::infrastructure::process::no_window_std(&mut kill);
-        let _ = kill.status();
-    }
-    #[cfg(unix)]
-    {
-        let _ = std::process::Command::new("kill")
-            .args(["-KILL", &pid.to_string()])
-            .status();
-    }
+/// 杀树是同步阻塞调用（taskkill 数十到数百毫秒）：经阻塞线程池执行，不占 tokio worker。
+async fn kill_tree_offload(pid: Option<u32>) {
+    let _ = tokio::task::spawn_blocking(move || kill_tree(pid)).await;
 }
 
 /// 带上限的输出累积器：head 区（前 head_cap 字节）+ tail 区（末 tail_cap 字节，
@@ -375,7 +385,7 @@ impl LimitedOutput {
     }
 }
 
-/// 子进程输出解码：UTF-8 优先，非 UTF-8 回退 GB18030（GBK/GB2312 超集，ASCII 透明）。
+/// 子进程输出解码：UTF-8 优先，非 UTF-8 回退 GB18030（GBK/GB2319 超集，ASCII 透明）。
 ///
 /// 中文 Windows 上 Python <3.15 的管道 stdio 编码是 cp936（PEP 686 前的默认），
 /// GBK 字节经 `from_utf8_lossy` 会变 U+FFFD 混杂偶发有效对的乱码。
@@ -501,6 +511,7 @@ mod tests {
             env,
             stdin_json: serde_json::json!({}),
             timeout,
+            on_output: None,
         }
     }
 
@@ -538,8 +549,49 @@ mod tests {
         .await
         .expect("run echo");
         assert_eq!(out.exit_code, Some(0));
+        assert_eq!(out.status, ScriptRunStatus::Completed);
+        assert!(out.spawned);
         assert!(out.stdout.contains("runner_ok"));
-        assert!(!out.cancelled);
+    }
+
+    #[tokio::test]
+    async fn nonzero_exit_is_failed() {
+        let out = spawn_and_stream(
+            base_opts(
+                if cfg!(windows) { "cmd" } else { "sh" },
+                if cfg!(windows) {
+                    &["/c", "exit 3"]
+                } else {
+                    &["-c", "exit 3"]
+                },
+                Duration::from_secs(30),
+            ),
+            CancellationToken::new(),
+        )
+        .await
+        .expect("run exit");
+        assert_eq!(out.exit_code, Some(3));
+        assert_eq!(out.status, ScriptRunStatus::Failed);
+    }
+
+    #[tokio::test]
+    async fn spawn_failure_is_coded() {
+        let err = spawn_and_stream(
+            base_opts("definitely-not-a-program", &[], Duration::from_secs(5)),
+            CancellationToken::new(),
+        )
+        .await
+        .expect_err("missing interpreter must fail");
+        assert!(
+            matches!(
+                err,
+                AppError::Coded {
+                    code: "scripts.interpreter_spawn_failed",
+                    ..
+                }
+            ),
+            "got: {err:?}"
+        );
     }
 
     #[tokio::test]
@@ -552,7 +604,8 @@ mod tests {
         )
         .await
         .expect("cancelled before spawn");
-        assert!(out.cancelled);
+        assert_eq!(out.status, ScriptRunStatus::Cancelled);
+        assert!(!out.spawned, "process never started");
         assert_eq!(out.exit_code, None);
         assert!(out.stdout.is_empty());
     }
@@ -570,12 +623,13 @@ mod tests {
         let out = spawn_and_stream(base_opts(prog, &args, Duration::from_secs(60)), token)
             .await
             .expect("cancel sleep");
-        assert!(out.cancelled);
+        assert_eq!(out.status, ScriptRunStatus::Cancelled);
+        assert!(out.spawned);
         assert!(started.elapsed() < Duration::from_secs(15));
     }
 
     #[tokio::test]
-    async fn timeout_kills_and_notes() {
+    async fn timeout_kills_and_reports_status() {
         let (prog, args) = sleep_cmd();
         let out = spawn_and_stream(
             base_opts(prog, &args, Duration::from_millis(300)),
@@ -583,8 +637,9 @@ mod tests {
         )
         .await
         .expect("timeout sleep");
-        assert!(!out.cancelled);
-        assert!(out.stderr.contains("timed out"));
+        assert_eq!(out.status, ScriptRunStatus::TimedOut);
+        // 超时是结构化状态，不再往 stderr 里写说明文字
+        assert!(!out.stderr.contains("timed out"));
     }
 
     #[tokio::test]
@@ -603,6 +658,30 @@ mod tests {
         );
         assert!(out.stdout.contains("\"flag\":false"));
         assert!(out.stdout.contains("\"s\":\"hi\""));
+    }
+
+    #[tokio::test]
+    async fn on_output_receives_decoded_chunks() {
+        let (prog, args) = echo_cmd();
+        let seen: Arc<Mutex<Vec<(ScriptOutputStream, String)>>> = Arc::default();
+        let sink: OutputSink = {
+            let seen = Arc::clone(&seen);
+            Arc::new(move |stream, data| seen.lock().unwrap().push((stream, data.to_string())))
+        };
+        let mut opts = base_opts(prog, &args, Duration::from_secs(30));
+        opts.on_output = Some(sink);
+        let out = spawn_and_stream(opts, CancellationToken::new())
+            .await
+            .expect("run echo");
+        // 流式回调收到的拼起来就是最终输出
+        let seen = seen.lock().unwrap().clone();
+        let streamed_stdout: String = seen
+            .iter()
+            .filter(|(s, _)| *s == ScriptOutputStream::Stdout)
+            .map(|(_, d)| d.clone())
+            .collect();
+        assert_eq!(streamed_stdout, out.stdout);
+        assert!(seen.iter().all(|(s, _)| *s == ScriptOutputStream::Stdout));
     }
 
     #[cfg(windows)]

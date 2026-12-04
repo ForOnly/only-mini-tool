@@ -5,7 +5,6 @@
 
 pub mod session;
 pub mod shell;
-pub mod utf8;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -16,9 +15,7 @@ use tauri::AppHandle;
 use crate::domain::{TerminalCreatePayload, TerminalInfo};
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
-use crate::infrastructure::filesystem::venvs_dir;
-use crate::services::scripts::validate;
-use crate::services::scripts::ScriptsService;
+use crate::services::python_env::PythonEnv;
 pub use crate::services::terminal::session::{SessionSpawn, TerminalSession};
 
 /// 全局会话上限（防失控；超限提示用户关闭旧会话）。
@@ -117,7 +114,7 @@ impl TerminalRegistry {
             .map(str::trim)
             .filter(|s| !s.is_empty());
         let venv_root = match venv_ref {
-            Some(name) => resolve_venv_root(app, db, name)?,
+            Some(name) => PythonEnv::venv_root_if_exists(app, db, name)?,
             None => None,
         };
 
@@ -234,37 +231,6 @@ fn resolve_cwd(cwd: Option<&str>) -> Result<PathBuf, AppError> {
             Ok(home)
         }
     }
-}
-
-/// venv 根解析（静默容错版，与运行链一致）：`".venv"` = 默认 workspace 下；
-/// 命名 = `venvs/<name>`（白名单校验防路径穿越）。探测不到 python → None（跳过激活）。
-fn resolve_venv_root(
-    app: &AppHandle,
-    db: &Database,
-    name: &str,
-) -> Result<Option<PathBuf>, AppError> {
-    if name == ".venv" {
-        let settings = ScriptsService::get_settings(db)?;
-        let ws = settings.default_workspace.trim();
-        if ws.is_empty() {
-            return Ok(None);
-        }
-        let dir = std::path::Path::new(ws).join(".venv");
-        return Ok(venv_python_exists(&dir).then_some(dir));
-    }
-    let name = validate::validate_venv_name(name)?;
-    let dir = venvs_dir(app)?.join(&name);
-    Ok(venv_python_exists(&dir).then_some(dir))
-}
-
-/// venv 根下平台 python 是否存在（同步探测；终端创建是低频操作）。
-fn venv_python_exists(venv_root: &std::path::Path) -> bool {
-    let candidate = if cfg!(windows) {
-        venv_root.join("Scripts").join("python.exe")
-    } else {
-        venv_root.join("bin").join("python")
-    };
-    candidate.is_file()
 }
 
 #[cfg(test)]

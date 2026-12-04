@@ -92,16 +92,3 @@ pub struct TerminalEvent {
     #[ts(optional)]
     pub rows: Option<u16>,
 }
-
-/// 脚本编辑页终端预设（复用 run 的 cwd/venv 解析链）。
-#[derive(Debug, Clone, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, rename_all = "camelCase")]
-pub struct ScriptTerminalConfig {
-    pub cwd: String,
-    /// 实际生效的 venv 引用；None = 全局链（展示「全局」徽标用）
-    #[ts(optional)]
-    pub venv_name: Option<String>,
-    #[ts(optional)]
-    pub venv_python: Option<String>,
-}

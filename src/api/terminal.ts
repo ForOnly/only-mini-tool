@@ -1,11 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-import type {
-  ScriptTerminalConfig,
-  TerminalCreatePayload,
-  TerminalEvent,
-  TerminalInfo,
-} from "./types";
+import type { TerminalCreatePayload, TerminalEvent, TerminalInfo } from "./types";
 
 export function terminalCreate(payload: TerminalCreatePayload): Promise<TerminalInfo> {
   return invoke<TerminalInfo>("terminal_create", { payload });
@@ -35,9 +30,4 @@ export function terminalDispose(id: string): Promise<void> {
 
 export function terminalList(): Promise<TerminalInfo[]> {
   return invoke<TerminalInfo[]>("terminal_list");
-}
-
-/** 脚本编辑页终端预设（复用 run 的 cwd/venv 解析链）。 */
-export function resolveScriptTerminal(scriptId: number): Promise<ScriptTerminalConfig> {
-  return invoke<ScriptTerminalConfig>("resolve_script_terminal", { scriptId });
 }

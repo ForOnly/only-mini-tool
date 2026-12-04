@@ -2,14 +2,27 @@ import { describe, expect, it } from "vitest";
 
 import { errorI18nKey, formatAppError, getErrorCode } from "./error";
 
-// 模拟 vue-i18n：有文案返回文案，没有则原样返回键
-const translate = (key: string) => (key === "errors.ocr.timeout" ? "识别超时" : key);
+// 模拟 vue-i18n：有文案返回文案（带 {detail} 的做插值），没有则原样返回键
+const translate = (key: string, params?: Record<string, unknown>) =>
+  key === "errors.ocr.timeout"
+    ? "识别超时"
+    : key === "errors.scripts.name_exists"
+      ? `名称「${params?.detail}」已被使用`
+      : key;
 
 describe("formatAppError", () => {
   it("错误码有对应文案时显示文案", () => {
     expect(formatAppError({ code: "ocr.timeout", message: "raw detail" }, translate)).toBe(
       "识别超时",
     );
+  });
+
+  it("带码错误把后端原文作为 detail 插进文案", () => {
+    expect(formatAppError({ code: "scripts.name_exists", message: "demo" }, translate)).toBe(
+      "名称「demo」已被使用",
+    );
+    // 没有 message 也不留占位符
+    expect(formatAppError({ code: "scripts.name_exists" }, translate)).toBe("名称「」已被使用");
   });
 
   it("错误码没有对应文案时回退到后端原文", () => {

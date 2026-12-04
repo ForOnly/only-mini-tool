@@ -10,7 +10,7 @@ export type ChildWindowKind = "terminal" | "editor";
 
 export interface OpenChildWindowOptions {
   kind: ChildWindowKind;
-  /** 窗口标签（全局唯一；建议含业务 id 实现同对象聚焦） */
+  /** 窗口标签（全局唯一；只允许 a-zA-Z0-9-/:_，含业务 id 可实现同对象聚焦） */
   label: string;
   title: string;
   /** 数组值编码为重复的同名查询参数（值里含逗号也安全） */

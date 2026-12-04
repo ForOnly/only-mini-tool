@@ -24,6 +24,10 @@ const MIGRATIONS: &[Migration] = &[
         version: 4,
         sql: include_str!("../../../migrations/004_script_venv.sql"),
     },
+    Migration {
+        version: 5,
+        sql: include_str!("../../../migrations/005_script_runs.sql"),
+    },
 ];
 
 fn current_version(conn: &Connection) -> Result<i32, AppError> {
@@ -147,5 +151,54 @@ mod tests {
         apply_migrations(&conn, &fixed).expect("resume after failure");
         assert_eq!(current_version(&conn).expect("version"), 2);
         assert!(table_exists(&conn, "half"));
+    }
+
+    #[test]
+    fn upgrade_from_v4_drops_dead_columns_and_keeps_scripts() {
+        let conn = Connection::open_in_memory().expect("open in-memory db");
+        apply_migrations(&conn, &MIGRATIONS[..4]).expect("migrate to v4");
+        conn.execute_batch(
+            "INSERT INTO scripts (name, description, language, body, interpreter_path, \
+             args_template_json) VALUES ('legacy', 'd', 'python', 'print(1)', \
+             'C:/old/python.exe', '{\"before\":[\"-u\"],\"after\":[]}');",
+        )
+        .expect("insert legacy script with dead columns filled");
+
+        apply_migrations(&conn, MIGRATIONS).expect("migrate to v5");
+
+        let columns: Vec<String> = conn
+            .prepare("PRAGMA table_info(scripts)")
+            .expect("table_info")
+            .query_map([], |row| row.get::<_, String>(1))
+            .expect("columns")
+            .map(Result::unwrap)
+            .collect();
+        for dead in ["language", "interpreter_path", "args_template_json"] {
+            assert!(
+                !columns.contains(&dead.to_string()),
+                "{dead} must be dropped"
+            );
+        }
+
+        // 存量脚本不受影响
+        let (name, body): (String, String) = conn
+            .query_row("SELECT name, body FROM scripts", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .expect("legacy row survives");
+        assert_eq!((name.as_str(), body.as_str()), ("legacy", "print(1)"));
+
+        assert!(table_exists(&conn, "script_runs"));
+        conn.execute(
+            "INSERT INTO script_runs (script_id, started_at, duration_ms, status, exit_code, \
+             command, params_json) VALUES (1, '2026-12-04 00:00:00', 12, 'completed', 0, \
+             'python legacy.py', '{}')",
+            [],
+        )
+        .expect("insert run");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM script_runs", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(count, 1);
     }
 }

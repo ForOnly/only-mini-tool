@@ -1,8 +1,20 @@
-import { ref } from "vue";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { onScopeDispose, ref } from "vue";
 import { defineStore } from "pinia";
 
-import type { ScriptDto, ScriptParamDef, ScriptSummary } from "@/api/types";
-import { createScript, deleteScript, listScripts, renameScript } from "@/api/scripts";
+import type { ScriptDto, ScriptParamDef, ScriptSummary, ScriptVenvSummary } from "@/api/types";
+import {
+  createScript,
+  createScriptVenv,
+  deleteScript,
+  listScripts,
+  listScriptVenvs,
+  renameScript,
+} from "@/api/scripts";
+import { i18n } from "@/i18n";
+import { useMessageStore } from "@/composables/messageStore";
+import { onAppEvent } from "@/platform/events";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 
 /** 新建脚本模板：body 内注释即脚本作者契约（传参方式速查）。 */
@@ -49,28 +61,45 @@ print("types:", type(params.limit), type(params.debug))
 
 const PARAMS_STORAGE_PREFIX = "scripts.params.";
 
-/** 脚本库数据：列表与参数值。文档（基准 / 草稿 / 保存）在 scriptDocStore；
+/** 脚本库数据：列表、参数值、venv 列表。文档（基准 / 草稿 / 保存）在 scriptDocStore；
  *  页面切换由路由负责；关闭工具时整店销毁，不逐项重置。 */
 export const useScriptsStore = defineStore("scripts", () => {
   const list = ref<ScriptSummary[]>([]);
-  const paramValues = ref<Record<string, string>>({});
   const listLoaded = ref(false);
+  const paramValues = ref<Record<string, string>>({});
+  const venvs = ref<ScriptVenvSummary[]>([]);
+  const venvsLoaded = ref(false);
+  const creatingVenv = ref(false);
 
   function loadParamValues(id: number) {
+    let raw: string | null = null;
     try {
-      const raw = localStorage.getItem(PARAMS_STORAGE_PREFIX + id);
-      if (!raw) {
-        paramValues.value = {};
-        return;
+      raw = localStorage.getItem(PARAMS_STORAGE_PREFIX + id);
+    } catch {
+      /* 存储不可用：按没保存过处理 */
+    }
+    if (!raw) {
+      paramValues.value = {};
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("not an object");
       }
-      paramValues.value = JSON.parse(raw) as Record<string, string>;
+      paramValues.value = parsed as Record<string, string>;
     } catch {
       paramValues.value = {};
+      useMessageStore().warning(i18n.global.t("scripts.paramValuesCorrupted"));
     }
   }
 
   function persistParamValues(id: number) {
-    localStorage.setItem(PARAMS_STORAGE_PREFIX + id, JSON.stringify(paramValues.value));
+    try {
+      localStorage.setItem(PARAMS_STORAGE_PREFIX + id, JSON.stringify(paramValues.value));
+    } catch {
+      /* 存储不可用或配额满：本次会话内仍生效 */
+    }
   }
 
   function applyDefaultsFromSchema(schema: ScriptParamDef[]) {
@@ -89,9 +118,52 @@ export const useScriptsStore = defineStore("scripts", () => {
     paramValues.value = next;
   }
 
+  /** 订阅别的窗口的增删改，首次刷新时建立、随 store 销毁：列表页被缓存，
+   *  只靠页面挂载时刷新看不到别处的改动。 */
+  let unlistenList: UnlistenFn | undefined;
+  let listWatchStarted = false;
+  let scopeDisposed = false;
+  onScopeDispose(() => {
+    scopeDisposed = true;
+    unlistenList?.();
+  });
+
+  function watchRemote() {
+    if (listWatchStarted) return;
+    listWatchStarted = true;
+    const ownLabel = getCurrentWindow().label;
+    void onAppEvent("script-changed", ({ origin }) => {
+      if (origin === ownLabel) return;
+      void refreshList().catch((err: unknown) => useMessageStore().report(err));
+    }).then((un) => {
+      if (scopeDisposed) {
+        un();
+      } else {
+        unlistenList = un;
+      }
+    });
+  }
+
   async function refreshList() {
+    watchRemote();
     list.value = await listScripts();
     listLoaded.value = true;
+  }
+
+  async function refreshVenvs() {
+    venvs.value = await listScriptVenvs();
+    venvsLoaded.value = true;
+  }
+
+  /** 创建命名 venv 并刷新列表 */
+  async function createVenv(name: string) {
+    creatingVenv.value = true;
+    try {
+      await createScriptVenv(name);
+      await refreshVenvs();
+    } finally {
+      creatingVenv.value = false;
+    }
   }
 
   async function openEditor(id: number) {
@@ -122,7 +194,11 @@ export const useScriptsStore = defineStore("scripts", () => {
 
   async function remove(id: number) {
     await deleteScript(id);
-    localStorage.removeItem(PARAMS_STORAGE_PREFIX + id);
+    try {
+      localStorage.removeItem(PARAMS_STORAGE_PREFIX + id);
+    } catch {
+      /* 存储不可用 */
+    }
     const doc = useScriptDocStore();
     if (doc.draft?.id === id) {
       doc.clear();
@@ -138,16 +214,32 @@ export const useScriptsStore = defineStore("scripts", () => {
     }
   }
 
+  /** 整体回填（历史记录的参数） */
+  function setParamValues(values: Record<string, string>) {
+    paramValues.value = { ...values };
+    const doc = useScriptDocStore();
+    if (doc.draft) {
+      persistParamValues(doc.draft.id);
+    }
+  }
+
   return {
     list,
-    paramValues,
     listLoaded,
+    paramValues,
+    venvs,
+    venvsLoaded,
+    creatingVenv,
     refreshList,
+    refreshVenvs,
+    createVenv,
+    loadParamValues,
+    persistParamValues,
+    setParamValue,
+    setParamValues,
     openEditor,
     createNew,
     rename,
     remove,
-    setParamValue,
-    persistParamValues,
   };
 });

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::domain::{ScriptArgsTemplate, ScriptParamDef, ScriptParamPassAs, ScriptParamType};
+use crate::domain::{ScriptParamDef, ScriptParamPassAs, ScriptParamType};
 use crate::errors::AppError;
 
 use super::validate::is_truthy;
@@ -147,6 +147,52 @@ pub fn resolve_interpreter(venv_python: Option<&str>, global_python: &str) -> St
         .to_string()
 }
 
+/// venv 候选的探测结果（探测与决策分离：调用方先探测，再由 `pick_venv` 纯函数决策）。
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct VenvProbes {
+    /// 脚本绑定的命名 venv 的解释器
+    pub bound_named: Option<String>,
+    /// 脚本绑定 `.venv` 时默认 workspace 下的解释器（workspace 未配置为 None）
+    pub bound_workspace: Option<String>,
+    /// 全局启用 venv 的解释器（未启用或不存在为 None）
+    pub global: Option<String>,
+    /// 生效 cwd 下 `.venv` 的解释器
+    pub cwd: Option<String>,
+}
+
+/// venv 链决策，返回 (生效 venv 引用, 解释器路径)，二者同为 None 即用全局 Python。
+/// 未绑定时逐级回落：全局启用 > cwd 下 `.venv`。
+/// 绑定指向的 venv 不存在时不逐级回落，直接落到全局 Python（不经全局启用与 cwd `.venv`）。
+pub fn pick_venv(
+    bound: Option<&str>,
+    global_ref: &str,
+    probes: &VenvProbes,
+) -> (Option<String>, Option<String>) {
+    let cwd = || {
+        probes
+            .cwd
+            .as_deref()
+            .map(|p| (Some(".venv".to_string()), Some(p.to_string())))
+    };
+    match bound {
+        Some(".venv") => probes
+            .bound_workspace
+            .as_deref()
+            .map(|p| (Some(".venv".to_string()), Some(p.to_string()))),
+        Some(name) => probes
+            .bound_named
+            .as_deref()
+            .map(|p| (Some(name.to_string()), Some(p.to_string()))),
+        None if !global_ref.is_empty() => probes
+            .global
+            .as_deref()
+            .map(|p| (Some(global_ref.to_string()), Some(p.to_string())))
+            .or_else(cwd),
+        None => cwd(),
+    }
+    .unwrap_or((None, None))
+}
+
 /// cwd 解析：脚本 workspace > 全局默认 > fallback 目录。
 pub fn resolve_cwd(
     script_workspace: Option<&str>,
@@ -163,33 +209,20 @@ pub fn resolve_cwd(
     fallback_dir
 }
 
-/// argv 拼装：`args_template.before` → 脚本路径 → 动态参数 → `args_template.after`。
-pub fn build_args(
-    args_template: &ScriptArgsTemplate,
-    script_path: &Path,
-    dyn_args: &[String],
-) -> Vec<String> {
-    let mut args = Vec::new();
-    args.extend(args_template.before.iter().cloned());
+/// argv 拼装：脚本路径 → 动态参数。
+pub fn build_args(script_path: &Path, dyn_args: &[String]) -> Vec<String> {
+    let mut args = Vec::with_capacity(dyn_args.len() + 1);
     args.push(script_path.to_string_lossy().into_owned());
     args.extend_from_slice(dyn_args);
-    args.extend(args_template.after.iter().cloned());
     args
 }
 
-/// 等效命令回显：解释器 + before + **脚本名**（非随机临时路径，保可读）+ 动态参数 + after。
+/// 等效命令回显：解释器 + **脚本名**（非随机临时路径，保可读）+ 动态参数。
 /// 含空白/空串的片段加引号；仅供展示，不保证可直接粘贴执行。
-pub fn display_command(
-    interpreter: &str,
-    script_name: &str,
-    args_template: &ScriptArgsTemplate,
-    dyn_args: &[String],
-) -> String {
+pub fn display_command(interpreter: &str, script_name: &str, dyn_args: &[String]) -> String {
     let mut parts: Vec<String> = vec![quote_if_needed(interpreter)];
-    parts.extend(args_template.before.iter().map(|s| quote_if_needed(s)));
     parts.push(quote_if_needed(&format!("{script_name}.py")));
     parts.extend(dyn_args.iter().map(|s| quote_if_needed(s)));
-    parts.extend(args_template.after.iter().map(|s| quote_if_needed(s)));
     parts.join(" ")
 }
 
@@ -203,17 +236,25 @@ fn quote_if_needed(s: &str) -> String {
     }
 }
 
+/// env 未设 `key`（大小写不敏感）时注入默认值；进程 / 全局 / 脚本任一层显式设置则尊重原值。
+/// 大小写不敏感检查避免 Windows env block 产生仅大小写不同的重复键。
+fn default_env(env: &mut HashMap<String, String>, key: &str, value: &str) {
+    let unset = !env.keys().any(|k| k.eq_ignore_ascii_case(key));
+    if unset {
+        env.insert(key.to_string(), value.to_string());
+    }
+}
+
 /// env 未设 `PYTHONIOENCODING` 时注入 utf-8：使 Python 子进程管道 stdio 与工具统一
 /// UTF-8（stdin JSON 通道与 stdout 解码一致；对齐 Python 3.15 起的默认行为）。
-/// 用户在进程/全局/脚本任一层显式设置则尊重原值；大小写不敏感检查避免
-/// Windows env block 产生仅大小写不同的重复键。
 pub fn ensure_stdio_utf8(env: &mut HashMap<String, String>) {
-    let unset = !env
-        .keys()
-        .any(|k| k.eq_ignore_ascii_case("PYTHONIOENCODING"));
-    if unset {
-        env.insert("PYTHONIOENCODING".to_string(), "utf-8".to_string());
-    }
+    default_env(env, "PYTHONIOENCODING", "utf-8");
+}
+
+/// env 未设 `PYTHONUNBUFFERED` 时注入 `1`：Python 的 stdout 接管道时是块缓冲，
+/// 不关缓冲就要等进程结束才看得到输出。
+pub fn ensure_unbuffered(env: &mut HashMap<String, String>) {
+    default_env(env, "PYTHONUNBUFFERED", "1");
 }
 
 /// 生成参数模块文件名（固定名：应用专属前缀防用户脚本模块冲突；单飞保证无并发碰撞）。
@@ -395,7 +436,6 @@ pub fn render_params_module(
     format!(
         r#"# 由 only-mini-tool 运行时生成，勿手改（参数 schema → dataclass + 本次运行实例）。
 # 用法：from onlytool_params import params
-# 注意：args_template.before 含 -c/-m/-I 等改变 sys.path[0] 语义的参数时本模块不可用。
 from dataclasses import dataclass
 {typing_import}
 from pathlib import Path
@@ -622,18 +662,83 @@ mod tests {
         );
     }
 
+    fn probes(
+        bound_named: Option<&str>,
+        bound_workspace: Option<&str>,
+        global: Option<&str>,
+        cwd: Option<&str>,
+    ) -> VenvProbes {
+        VenvProbes {
+            bound_named: bound_named.map(str::to_string),
+            bound_workspace: bound_workspace.map(str::to_string),
+            global: global.map(str::to_string),
+            cwd: cwd.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn pick_venv_bound_named_wins_and_missing_skips_chain() {
+        // 绑定命中：忽略全局启用与 cwd
+        let p = probes(
+            Some("dev/py"),
+            Some("ws/py"),
+            Some("base/py"),
+            Some("cwd/py"),
+        );
+        assert_eq!(
+            pick_venv(Some("dev"), "base", &p),
+            (Some("dev".into()), Some("dev/py".into()))
+        );
+        // 绑定缺失：不逐级回落，直接全局 Python
+        let p = probes(None, None, Some("base/py"), Some("cwd/py"));
+        assert_eq!(pick_venv(Some("dev"), "base", &p), (None, None));
+    }
+
+    #[test]
+    fn pick_venv_bound_workspace_venv() {
+        let p = probes(None, Some("ws/py"), None, Some("cwd/py"));
+        assert_eq!(
+            pick_venv(Some(".venv"), "", &p),
+            (Some(".venv".into()), Some("ws/py".into()))
+        );
+        // 默认 workspace 未配置（探测为空）：全局 Python，不借用 cwd 下的 .venv
+        let p = probes(None, None, None, Some("cwd/py"));
+        assert_eq!(pick_venv(Some(".venv"), "", &p), (None, None));
+    }
+
+    #[test]
+    fn pick_venv_unbound_chain_falls_through() {
+        // 全局启用 > cwd 下 .venv
+        let p = probes(None, None, Some("base/py"), Some("cwd/py"));
+        assert_eq!(
+            pick_venv(None, "base", &p),
+            (Some("base".into()), Some("base/py".into()))
+        );
+        // 全局启用的 venv 不存在 → cwd 下 .venv
+        let p = probes(None, None, None, Some("cwd/py"));
+        assert_eq!(
+            pick_venv(None, "base", &p),
+            (Some(".venv".into()), Some("cwd/py".into()))
+        );
+        // 全局未启用 → 直接看 cwd
+        assert_eq!(
+            pick_venv(None, "", &p),
+            (Some(".venv".into()), Some("cwd/py".into()))
+        );
+        // 都没有 → 全局 Python
+        assert_eq!(
+            pick_venv(None, "base", &VenvProbes::default()),
+            (None, None)
+        );
+    }
+
     #[test]
     fn args_order() {
-        let template = ScriptArgsTemplate {
-            before: vec!["-u".into()],
-            after: vec!["--tail".into()],
-        };
         let args = build_args(
-            &template,
             Path::new("C:/tmp/run-x.py"),
             &["--k".to_string(), "v".to_string()],
         );
-        assert_eq!(args, vec!["-u", "C:/tmp/run-x.py", "--k", "v", "--tail"]);
+        assert_eq!(args, vec!["C:/tmp/run-x.py", "--k", "v"]);
     }
 
     #[test]
@@ -654,18 +759,26 @@ mod tests {
     }
 
     #[test]
+    fn ensure_unbuffered_defaults_but_respects_override() {
+        let mut env = HashMap::new();
+        ensure_unbuffered(&mut env);
+        assert_eq!(env["PYTHONUNBUFFERED"], "1");
+
+        // 用户显式关掉缓冲就不动
+        let mut env = HashMap::from([("pythonunbuffered".to_string(), "0".to_string())]);
+        ensure_unbuffered(&mut env);
+        assert_eq!(env.len(), 1);
+        assert_eq!(env["pythonunbuffered"], "0");
+    }
+
+    #[test]
     fn display_command_quotes_whitespace_and_uses_script_name() {
-        let template = ScriptArgsTemplate {
-            before: vec!["-u".into()],
-            after: vec![],
-        };
         let cmd = display_command(
             "python",
             "my script",
-            &template,
             &["--k".to_string(), "a b".to_string(), String::new()],
         );
-        assert_eq!(cmd, r#"python -u "my script.py" --k "a b" """#);
+        assert_eq!(cmd, r#"python "my script.py" --k "a b" """#);
     }
 
     #[tokio::test]

@@ -1,6 +1,9 @@
 import { ref } from "vue";
 import { defineStore } from "pinia";
 
+import { i18n } from "@/i18n";
+import { formatAppError } from "@/utils/error";
+
 export type MessageType = "success" | "error" | "info" | "warning";
 
 export interface MessageItem {
@@ -114,6 +117,14 @@ export const useMessageStore = defineStore("message", () => {
     return show({ type: "warning", text, duration: durationMs, closable: true });
   }
 
+  /** 上报后端/IPC 错误：带码的走 i18n 文案（原文作细节），其余直接显示原文 */
+  function report(err: unknown, options?: { duration?: number; key?: string }) {
+    return error(
+      formatAppError(err, (key, params) => i18n.global.t(key, params)),
+      options,
+    );
+  }
+
   return {
     messages,
     show,
@@ -121,6 +132,7 @@ export const useMessageStore = defineStore("message", () => {
     error,
     info,
     warning,
+    report,
     dismiss,
     dismissByKey,
   };

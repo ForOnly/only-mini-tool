@@ -114,10 +114,14 @@ pub fn run() {
             commands::update_script,
             commands::delete_script,
             commands::rename_script,
+            commands::resolve_script_env,
             commands::get_scripts_settings,
             commands::save_scripts_settings,
             commands::run_script,
             commands::cancel_script_run,
+            commands::list_script_runs,
+            commands::delete_script_run,
+            commands::clear_script_runs,
             commands::create_scripts_venv,
             commands::create_script_venv,
             commands::list_script_venvs,
@@ -130,7 +134,6 @@ pub fn run() {
             commands::terminal_resize,
             commands::terminal_dispose,
             commands::terminal_list,
-            commands::resolve_script_terminal,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

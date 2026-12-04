@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from "pinia";
+import { nextTick } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ScriptDto } from "@/api/types";
@@ -10,19 +11,39 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("@/api/scripts", () => api);
+vi.mock("@tauri-apps/api/core", () => ({
+  Channel: class {
+    onmessage?: (event: unknown) => void;
+  },
+}));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "main" }) }));
+
+/** 远端事件替身：记下订阅的处理器，测试里手动触发 */
+const remote = vi.hoisted(() => {
+  const handlers: Array<(payload: { scriptId: number; origin: string }) => void> = [];
+  return {
+    handlers,
+    onAppEvent: vi.fn(
+      async (_event: string, handler: (payload: { scriptId: number; origin: string }) => void) => {
+        handlers.push(handler);
+        return () => {};
+      },
+    ),
+  };
+});
+vi.mock("@/platform/events", () => ({ onAppEvent: remote.onAppEvent }));
 
 const { snapshotKey, toUpdate, useScriptDocStore } = await import("./scriptDocStore");
+const { useScriptRunStore } = await import("./scriptRunStore");
 
 function makeDto(overrides: Partial<ScriptDto> = {}): ScriptDto {
   return {
     id: 1,
     name: "demo",
     description: "",
-    language: "python",
     body: "print(1)",
     env: {},
     paramsSchema: [],
-    argsTemplate: { before: [], after: [] },
     createdAt: "",
     updatedAt: "",
     ...overrides,
@@ -59,12 +80,6 @@ describe("toUpdate", () => {
     const update = toUpdate(makeDto({ env: { A: "1", "": "x", B: undefined } }));
     expect(update.env).toEqual({ A: "1", B: "" });
   });
-
-  it("缺失的参数模板补默认", () => {
-    const dto = makeDto() as Partial<ScriptDto>;
-    delete dto.argsTemplate;
-    expect(toUpdate(dto as ScriptDto).argsTemplate).toEqual({ before: [], after: [] });
-  });
 });
 
 describe("scriptDocStore", () => {
@@ -72,6 +87,8 @@ describe("scriptDocStore", () => {
     setActivePinia(createPinia());
     api.getScript.mockReset();
     api.updateScript.mockReset();
+    remote.onAppEvent.mockClear();
+    remote.handlers.length = 0;
   });
 
   it("加载后草稿是基准的副本，改动草稿才算 dirty", async () => {
@@ -198,5 +215,62 @@ describe("scriptDocStore", () => {
     expect(api.getScript).toHaveBeenCalledTimes(1);
     finish(makeDto({ body: "local" }));
     await saving;
+  });
+});
+
+describe("scriptDocStore 远端订阅", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    api.getScript.mockReset();
+    api.updateScript.mockReset();
+    remote.onAppEvent.mockClear();
+    remote.handlers.length = 0;
+  });
+
+  function emitRemote(scriptId: number, origin: string) {
+    for (const handler of [...remote.handlers]) {
+      handler({ scriptId, origin });
+    }
+  }
+
+  it("首次加载即订阅，重复加载不重复订阅", async () => {
+    api.getScript.mockResolvedValue(makeDto());
+    const doc = useScriptDocStore();
+    await doc.load(1);
+    await doc.load(1);
+    expect(remote.onAppEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("只有别的窗口改了当前脚本才拉取", async () => {
+    api.getScript.mockResolvedValue(makeDto());
+    const doc = useScriptDocStore();
+    await doc.load(1);
+    api.getScript.mockClear();
+
+    emitRemote(2, "editor-script-2");
+    emitRemote(1, "main");
+    expect(api.getScript).not.toHaveBeenCalled();
+
+    api.getScript.mockResolvedValue(makeDto({ body: "remote" }));
+    emitRemote(1, "editor-script-2");
+    await vi.waitFor(() => expect(doc.draft?.body).toBe("remote"));
+  });
+
+  it("运行期间到达的远端改动先挂起，运行结束后补同步", async () => {
+    api.getScript.mockResolvedValue(makeDto());
+    const doc = useScriptDocStore();
+    await doc.load(1);
+    const run = useScriptRunStore();
+
+    run.running = true;
+    await nextTick();
+    api.getScript.mockClear();
+    emitRemote(1, "editor-script-2");
+    expect(api.getScript).not.toHaveBeenCalled();
+
+    api.getScript.mockResolvedValue(makeDto({ body: "remote" }));
+    run.running = false;
+    await nextTick();
+    await vi.waitFor(() => expect(doc.draft?.body).toBe("remote"));
   });
 });

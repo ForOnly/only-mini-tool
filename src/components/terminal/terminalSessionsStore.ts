@@ -1,7 +1,8 @@
 /** 终端会话前端登记表（窗口级 store）：
- *  key（业务键，如 `script:3:dev:D:\\ws` / `venv:dev`）→ Rust 会话 id。
+ *  key（业务键，如 `venv:dev`）→ Rust 会话 id。
  *  会话生命周期独立于视图——unmount 只 detach，显式 dispose 才销毁；
- *  Exit 事件后 10s 自动回收（退出的 shell 不再常驻 conhost）。 */
+ *  Exit 事件后 10s 自动回收（退出的 shell 不再常驻 conhost）。
+ *  由子窗口接管的会话（脚本终端等）不进登记表，只按 id 附着。 */
 
 import { ref } from "vue";
 import { defineStore } from "pinia";

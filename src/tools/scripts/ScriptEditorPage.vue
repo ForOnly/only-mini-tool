@@ -1,4 +1,7 @@
 <script setup lang="ts">
+/** 脚本编辑页：顶栏 + 左栏（参数 / 配置 / 环境变量）+ 编辑区 + 底栏（日志 / 历史）。
+ *  运行视图下底栏占满编辑区，左栏参数留着——改参数重跑不用来回切。 */
+
 import { storeToRefs } from "pinia";
 import {
   computed,
@@ -11,27 +14,32 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import AppConfirm from "@/components/common/AppConfirm.vue";
-import ScriptBottomPanel from "@/tools/scripts/ScriptBottomPanel.vue";
-import ScriptEditor from "@/tools/scripts/ScriptEditor.vue";
-import ScriptMetaPanel from "@/tools/scripts/ScriptMetaPanel.vue";
-import ScriptParamForm from "@/tools/scripts/ScriptParamForm.vue";
-import ScriptRunBar from "@/tools/scripts/ScriptRunBar.vue";
-import { listScriptVenvs } from "@/api/scripts";
-import type { ScriptVenvSummary } from "@/api/types";
+import EnvRowsEditor, { type EnvRow } from "@/components/common/EnvRowsEditor.vue";
+import { terminalCreate, terminalDispose } from "@/api/terminal";
+import { resolveScriptEnv } from "@/api/scripts";
+import type { ScriptDto, ScriptRunEnv } from "@/api/types";
 import { useMessageStore } from "@/composables/messageStore";
-import { openChildWindow } from "@/platform/childWindow";
+import { usePersistedRef } from "@/composables/usePersistedRef";
 import { useUnsavedLeaveGuard } from "@/composables/useUnsavedLeaveGuard";
-import { usePanelResize } from "@/tools/scripts/usePanelResize";
+import { openChildWindow } from "@/platform/childWindow";
+import ScriptBottomPanel from "@/tools/scripts/ScriptBottomPanel.vue";
+import ScriptConfigSection from "@/tools/scripts/ScriptConfigSection.vue";
+import ScriptEditor from "@/tools/scripts/ScriptEditor.vue";
+import ScriptEditorHeader from "@/tools/scripts/ScriptEditorHeader.vue";
+import ScriptParamList from "@/tools/scripts/ScriptParamList.vue";
+import ScriptSection from "@/tools/scripts/ScriptSection.vue";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
-import { formatAppError } from "@/utils/error";
+import { scriptTerminalLabel } from "@/tools/scripts/terminalLabel";
+import { usePanelResize } from "@/tools/scripts/usePanelResize";
 
 const { t } = useI18n();
-const { success, error } = useMessageStore();
+const { success, report } = useMessageStore();
 const router = useRouter();
 
 /** 左栏宽度：窄窗安全 clamp（min 不大于 max，避免挤爆 Monaco） */
@@ -77,26 +85,14 @@ watch(mainEl, (el) => {
   if (el) void nextTick(() => reclampLeft());
 });
 
-/** 可绑定 venv 列表（命名 venv，供脚本级下拉） */
-const venvs = ref<ScriptVenvSummary[]>([]);
-
-async function loadVenvs() {
-  try {
-    venvs.value = (await listScriptVenvs()).filter((v) => !v.workspace);
-  } catch (err) {
-    error(formatAppError(err, (key) => t(key)));
-  }
-}
-
-onMounted(() => {
-  void loadVenvs();
-});
-const { current, draft, dirty, saving, pendingRemote } = storeToRefs(useScriptDocStore());
-const { save, discard, useRemote, keepLocal, dismissRemote, watchRemote } = useScriptDocStore();
-const { paramValues } = storeToRefs(useScriptsStore());
-const { setParamValue, persistParamValues, refreshList } = useScriptsStore();
-const { running, startedAt, lastResult } = storeToRefs(useScriptRunStore());
-const { run, cancel } = useScriptRunStore();
+const doc = useScriptDocStore();
+const { save, discard, useRemote, keepLocal, dismissRemote } = doc;
+const { draft, dirty, saving, pendingRemote } = storeToRefs(doc);
+const { paramValues, venvs, venvsLoaded } = storeToRefs(useScriptsStore());
+const { setParamValue, setParamValues, persistParamValues, refreshList, refreshVenvs, openEditor } =
+  useScriptsStore();
+const { running, elapsedSecs } = storeToRefs(useScriptRunStore());
+const { run, cancel, loadHistory } = useScriptRunStore();
 
 const leftDraft = computed({
   get: () => draft.value!,
@@ -105,8 +101,52 @@ const leftDraft = computed({
   },
 });
 
-function report(err: unknown) {
-  error(formatAppError(err, (key) => t(key)));
+function patch(partial: Partial<ScriptDto>) {
+  if (draft.value) {
+    draft.value = { ...draft.value, ...partial };
+  }
+}
+
+/** 进入编辑页：核对路由上的脚本（与已加载的不一致就自己加载），再同步运行环境相关数据。 */
+function routeScriptId(): number | null {
+  const id = Number(useRoute().params.scriptId);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** 运行会用的环境：顶栏徽标与「终端」共用。undefined = 尚未解析出来（徽标先不显示） */
+const effectiveEnv = ref<ScriptRunEnv | null | undefined>(undefined);
+let envSeq = 0;
+
+async function loadEffectiveEnv(id: number) {
+  const seq = ++envSeq;
+  try {
+    const conf = await resolveScriptEnv(id);
+    if (seq === envSeq) effectiveEnv.value = conf;
+  } catch (err) {
+    if (seq === envSeq) effectiveEnv.value = undefined;
+    report(err);
+  }
+}
+
+const venvLabel = computed(() =>
+  effectiveEnv.value === undefined ? undefined : (effectiveEnv.value?.venvName ?? ""),
+);
+
+async function enter() {
+  const id = routeScriptId();
+  if (id != null && doc.draft?.id !== id) {
+    try {
+      await openEditor(id);
+    } catch (err) {
+      report(err);
+      return;
+    }
+  }
+  const loadedId = doc.draft?.id;
+  if (loadedId == null) return;
+  await Promise.all([refreshVenvs(), loadEffectiveEnv(loadedId), loadHistory(loadedId)]).catch(
+    report,
+  );
 }
 
 async function onSave(): Promise<boolean> {
@@ -114,6 +154,8 @@ async function onSave(): Promise<boolean> {
     const updated = await save();
     persistParamValues(updated.id);
     await refreshList();
+    // 保存可能改了 venv 绑定 / workspace
+    await loadEffectiveEnv(updated.id);
     success(t("scripts.saved"));
     return true;
   } catch (err) {
@@ -137,25 +179,81 @@ const leave = useUnsavedLeaveGuard({
 /** 舞台停用期间（回桌面、去设置）到达的远端改动先挂起，回到编辑页再弹确认，
  *  避免弹窗盖在别的视图上。 */
 const pageActive = ref(true);
+// KeepAlive 下首次挂载 mounted 与 activated 各来一次：环境同步只在 mounted 做，
+// activated 只处理「出去又回来」（设置页里可能改过全局配置）
+let reactivating = false;
 
 // 弹窗 Teleport 到 body：舞台停用时关闭未保存确认，避免残留在别的视图上方
 onDeactivated(() => {
   pageActive.value = false;
   leave.close();
+  reactivating = true;
 });
+
 onActivated(() => {
   pageActive.value = true;
+  if (!reactivating) return;
+  reactivating = false;
+  void enter();
+});
+
+onMounted(() => {
+  window.addEventListener("keydown", onGlobalKeydown);
+  void enter();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onGlobalKeydown);
+});
+
+/** 必填未填的参数 key：点运行时就地标红并聚焦，不发请求 */
+const missingRequired = ref<Set<string>>(new Set());
+const pageEl = ref<HTMLElement | null>(null);
+
+/** 与后端同一口径：值为空但有默认值不算缺（运行时会用默认值） */
+function missingKeys(): Set<string> {
+  const schema = draft.value?.paramsSchema ?? [];
+  return new Set(
+    schema
+      .filter(
+        (def) =>
+          def.required &&
+          def.type !== "boolean" &&
+          !(paramValues.value[def.key] ?? "").trim() &&
+          !(def.default ?? "").trim(),
+      )
+      .map((def) => def.key),
+  );
+}
+
+watch(paramValues, () => {
+  // 只消不增：改值的过程中不给别的字段追加标红
+  if (missingRequired.value.size) {
+    const still = missingKeys();
+    missingRequired.value = new Set([...missingRequired.value].filter((k) => still.has(k)));
+  }
 });
 
 async function onRun() {
-  if (!draft.value) return;
+  if (!draft.value || running.value) return;
   try {
+    const missing = missingKeys();
+    if (missing.size) {
+      missingRequired.value = missing;
+      await nextTick();
+      pageEl.value
+        ?.querySelector<HTMLElement>(".param-value.invalid input, .param-value.invalid button")
+        ?.focus();
+      return;
+    }
     if (dirty.value) {
       await save();
     }
     const id = draft.value.id;
     persistParamValues(id);
     await run(id, { ...paramValues.value });
+    // 运行会改变列表排序、新增一条历史；运行前可能保存过新的 venv 绑定，顶栏徽标随之刷新
+    await Promise.all([refreshList(), loadHistory(id), loadEffectiveEnv(id)]);
   } catch (err) {
     report(err);
   }
@@ -167,6 +265,21 @@ async function onCancel() {
   } catch (err) {
     report(err);
   }
+}
+
+function onFillParams(params: Record<string, string>) {
+  setParamValues(params);
+  missingRequired.value = new Set();
+}
+
+async function onRerun(params: Record<string, string>) {
+  onFillParams(params);
+  await onRun();
+}
+
+/** 配置里新建 venv：建好即写进草稿的绑定（未保存），保存或下次运行时落库 */
+function onVenvCreated(name: string) {
+  patch({ venvName: name });
 }
 
 /** 拖出编辑器子窗口：不强制保存（强制保存制造「主窗干净」假象，回补几字
@@ -186,71 +299,150 @@ async function onPopOutEditor() {
   }
 }
 
-const remoteConfirmOpen = computed(() => pageActive.value && pendingRemote.value !== null);
-let stopWatchRemote: (() => void) | undefined;
+/** 顶栏「终端」：在脚本的实际运行环境（cwd + venv）里开一个独立终端窗口。
+ *  会话直接交给子窗口（关窗即销毁），不进本窗口的登记表——否则窗口关掉后这里会留一个死键。
+ *  同一脚本同一环境只开一个窗口，已开着就聚焦。 */
+const terminalOpening = ref(false);
 
-onMounted(() => {
-  // 脚本运行中不同步：编辑区内容应与正在运行的版本一致
-  stopWatchRemote = watchRemote(() => !running.value);
-});
-
-onBeforeUnmount(() => stopWatchRemote?.());
-
-/** 状态文字（未保存 · 计时器）——LogPanel 头部唯一持久状态位 */
-const now = ref(Date.now());
-let statusTimer: number | undefined;
-watch(
-  running,
-  (isRunning) => {
-    if (isRunning && statusTimer == undefined) {
-      statusTimer = window.setInterval(() => {
-        now.value = Date.now();
-      }, 1000);
-    } else if (!isRunning && statusTimer != undefined) {
-      window.clearInterval(statusTimer);
-      statusTimer = undefined;
+async function onOpenTerminal() {
+  const d = draft.value;
+  if (!d || terminalOpening.value) return;
+  terminalOpening.value = true;
+  try {
+    const conf = await resolveScriptEnv(d.id, true);
+    const label = scriptTerminalLabel(d.id, conf.venvName ?? null);
+    const existing = await WebviewWindow.getByLabel(label);
+    if (existing) {
+      await existing.setFocus();
+      return;
     }
-  },
-  { immediate: true },
-);
-onBeforeUnmount(() => {
-  if (statusTimer != undefined) window.clearInterval(statusTimer);
-});
+    effectiveEnv.value = conf;
+    const name = conf.venvName ?? t("scripts.venvGlobal");
+    const info = await terminalCreate({
+      cwd: conf.cwd,
+      venv: conf.venvName ?? undefined,
+      title: `script:${d.id}`,
+    });
+    const win = await openChildWindow({
+      kind: "terminal",
+      label,
+      title: t("terminal.windowTitle", { name }),
+      params: { sessionIds: info.id, titles: name },
+    });
+    // 窗口没开起来：会话没人接管，立即回收
+    void win.once("tauri://error", () => {
+      void terminalDispose(info.id).catch(() => {
+        /* 会话可能已不在 */
+      });
+    });
+  } catch (err) {
+    report(err);
+  } finally {
+    terminalOpening.value = false;
+  }
+}
 
-const elapsed = computed(() => {
-  if (!running.value || startedAt.value == null) return null;
-  return Math.max(0, Math.floor((now.value - startedAt.value) / 1000));
-});
+const remoteConfirmOpen = computed(() => pageActive.value && pendingRemote.value !== null);
 
+/** 「未保存 · 已运行 Ns」——顶栏唯一持久状态位 */
 const statusText = computed(() => {
   const parts: string[] = [];
   if (dirty.value) parts.push(t("scripts.dirty"));
-  if (elapsed.value != null) parts.push(t("scripts.runTimer", { secs: elapsed.value }));
+  if (elapsedSecs.value != null) parts.push(t("scripts.runTimer", { secs: elapsedSecs.value }));
   return parts.join(" · ");
 });
+
+/** 左栏的配置 / 环境变量默认折叠，展开状态记在本机 */
+const configOpen = usePersistedRef<boolean>("scripts.section.config", false);
+const envOpen = usePersistedRef<boolean>("scripts.section.env", false);
+const configSection = ref<InstanceType<typeof ScriptSection> | null>(null);
+
+const configSummary = computed(() => draft.value?.venvName || t("scripts.venvFollowGlobal"));
+const envRows = computed<EnvRow[]>(() =>
+  Object.entries(draft.value?.env ?? {}).map(([key, value]) => ({ key, value: value ?? "" })),
+);
+const envSummary = computed(() =>
+  envRows.value.length ? t("scripts.envCount", { count: envRows.value.length }) : "",
+);
+
+function onEnvRows(rows: EnvRow[]) {
+  const env: { [key in string]?: string } = {};
+  for (const row of rows) {
+    env[row.key.trim()] = row.value;
+  }
+  patch({ env });
+}
+
+/** 顶栏齿轮：展开配置段并滚到可见处 */
+function openConfig() {
+  configOpen.value = true;
+  void nextTick(() => configSection.value?.$el?.scrollIntoView({ block: "nearest" }));
+}
+
+/** 运行视图：输出占满编辑区。Esc 还原（弹层自己消费掉的 Esc 不算） */
+const runView = ref(false);
+
+function onGlobalKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && runView.value && pageActive.value && !event.defaultPrevented) {
+    runView.value = false;
+  }
+}
 </script>
 
 <template>
-  <div v-if="draft" class="editor-page">
-    <div ref="mainEl" class="main">
+  <div v-if="draft" ref="pageEl" class="editor-page">
+    <ScriptEditorHeader
+      :name="draft.name"
+      :dirty="dirty"
+      :saving="saving"
+      :running="running"
+      :venv-label="venvLabel"
+      :status-text="statusText"
+      @back="requestBack"
+      @popout="onPopOutEditor"
+      @terminal="onOpenTerminal"
+      @config="openConfig"
+      @save="onSave"
+      @run="onRun"
+      @cancel="onCancel"
+    />
+    <div ref="mainEl" class="main" :class="{ 'run-view': runView }">
       <aside class="left glass" :style="{ width: `${leftWidth}px` }">
-        <ScriptRunBar
-          :dirty="dirty"
-          :running="running"
-          :saving="saving"
-          @back="requestBack"
-          @save="onSave"
-          @run="onRun"
-          @cancel="onCancel"
-          @popout="onPopOutEditor"
-        />
         <div class="left-scroll" data-scrollbar="thin">
-          <ScriptMetaPanel v-model:draft="leftDraft" :venvs="venvs" />
-          <ScriptParamForm
+          <ScriptParamList
             :schema="draft.paramsSchema"
             :values="paramValues"
+            :invalid-keys="missingRequired"
+            @update:schema="(schema) => patch({ paramsSchema: schema })"
             @change="setParamValue"
           />
+          <ScriptSection
+            ref="configSection"
+            v-model:open="configOpen"
+            :title="t('scripts.configSection')"
+            :summary="configSummary"
+          >
+            <ScriptConfigSection
+              v-model:draft="leftDraft"
+              :venvs="venvs"
+              :venvs-loaded="venvsLoaded"
+              @created="onVenvCreated"
+            />
+          </ScriptSection>
+          <ScriptSection
+            v-model:open="envOpen"
+            :title="t('scripts.envSection')"
+            :summary="envSummary"
+          >
+            <EnvRowsEditor
+              :model-value="envRows"
+              :add-label="t('scripts.addEnv')"
+              :remove-label="t('scripts.remove')"
+              :key-placeholder="t('scripts.envKey')"
+              :value-placeholder="t('scripts.envValue')"
+              @update:model-value="onEnvRows"
+            />
+          </ScriptSection>
         </div>
       </aside>
       <div
@@ -270,19 +462,21 @@ const statusText = computed(() => {
         <ScriptEditor
           :model-value="draft.body"
           :params-schema="draft.paramsSchema"
+          run-shortcut
           @update:model-value="draft.body = $event"
           @save="onSave"
+          @run="onRun"
         />
       </section>
+      <ScriptBottomPanel
+        v-model:fill="runView"
+        class="bottom"
+        :script-id="draft.id"
+        :running="running"
+        @rerun="onRerun"
+        @fill-params="onFillParams"
+      />
     </div>
-    <ScriptBottomPanel
-      :result="lastResult"
-      :running="running"
-      :status-text="statusText"
-      :status-dirty="dirty"
-      :script-id="draft.id"
-      :venv-binding="current?.venvName ?? ''"
-    />
 
     <AppConfirm
       :open="leave.open.value"
@@ -308,6 +502,7 @@ const statusText = computed(() => {
       @cancel="dismissRemote"
     />
   </div>
+  <div v-else class="editor-page state" data-scrollbar="thin">{{ t("scripts.loading") }}</div>
 </template>
 
 <style scoped>
@@ -318,18 +513,21 @@ const statusText = computed(() => {
   min-height: 0;
 }
 
+/* 两行两列：左栏纵贯，右列上是编辑区、下是底栏 */
 .main {
   flex: 1;
   min-height: 0;
-  display: flex;
-  /* LogPanel 拖高钳制的兜底：编辑区内容溢出时裁剪而非压盖日志面板 */
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 6px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  /* 底栏拖高钳制的兜底：编辑区内容溢出时裁剪而非压盖底栏 */
   overflow: hidden;
 }
 
 .left {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
+  grid-column: 1;
+  grid-row: 1 / 3;
   min-height: 0;
   min-width: 0;
 }
@@ -340,11 +538,8 @@ const statusText = computed(() => {
 
 /* 竖向分隔条：承担原 .left border-right，避免双线 */
 .left-splitter {
-  flex-shrink: 0;
-  width: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
+  grid-column: 2;
+  grid-row: 1 / 3;
   cursor: col-resize;
   touch-action: none;
   user-select: none;
@@ -363,8 +558,7 @@ const statusText = computed(() => {
 }
 
 .left-scroll {
-  flex: 1;
-  min-height: 0;
+  height: 100%;
   overflow: auto;
   padding: var(--space-3);
   display: flex;
@@ -372,15 +566,31 @@ const statusText = computed(() => {
   gap: var(--space-3);
 }
 
-.left :deep(.run-bar) {
-  padding: var(--space-2) var(--space-3);
-  border-top: 0;
-  border-bottom: 1px solid var(--glass-control-border);
-}
-
 .center {
-  flex: 1;
+  grid-column: 3;
+  grid-row: 1;
   min-width: 0;
   min-height: 0;
+}
+
+.bottom {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+/* 运行视图：编辑区让位，底栏占满右列 */
+.main.run-view .center {
+  display: none;
+}
+
+.main.run-view .bottom {
+  grid-row: 1 / 3;
+}
+
+.state {
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 </style>

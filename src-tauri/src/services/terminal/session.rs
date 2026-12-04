@@ -21,9 +21,9 @@ use uuid::Uuid;
 
 use crate::domain::{TerminalEvent, TerminalEventKind, TerminalInfo};
 use crate::errors::AppError;
-use crate::services::scripts::runner;
+use crate::infrastructure::process::kill_tree;
+use crate::infrastructure::utf8::Utf8Accumulator;
 use crate::services::terminal::shell;
-use crate::services::terminal::utf8::Utf8Accumulator;
 
 /// reader 单次读取块。
 const READ_CHUNK: usize = 8 * 1024;
@@ -344,7 +344,7 @@ impl TerminalSession {
     /// ——reader 必得 EOF、broadcaster/waiter 线程必然退出，根治孙进程幸存时
     /// 「reader 无 EOF → 线程常驻 → 句柄泄漏」路径。幂等（take None 为 no-op）。
     pub fn dispose(&self) {
-        runner::kill_tree(self.child_pid);
+        kill_tree(self.child_pid);
         *self.master.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.writer.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }

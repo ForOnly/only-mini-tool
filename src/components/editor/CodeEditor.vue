@@ -12,15 +12,24 @@ import { useAppearanceStore } from "@/composables/appearanceStore";
 import { ensureLanguage, loadMonaco } from "@/components/editor/monacoLoader";
 import { defineOnlyThemes, themeNameFor, watchMonacoTheme } from "@/components/editor/monacoThemes";
 
-const props = defineProps<{
-  modelValue: string;
-  language: string;
-  options?: editor.IStandaloneEditorConstructionOptions;
-}>();
+const props = withDefaults(
+  defineProps<{
+    modelValue: string;
+    language: string;
+    options?: editor.IStandaloneEditorConstructionOptions;
+    /** 开启 Ctrl+Enter → run 事件（会盖掉 Monaco 默认的「下方插入行」） */
+    runShortcut?: boolean;
+  }>(),
+  {
+    options: undefined,
+    runShortcut: false,
+  },
+);
 
 const emit = defineEmits<{
   "update:modelValue": [value: string];
   save: [];
+  run: [];
 }>();
 
 const { t } = useI18n();
@@ -30,6 +39,7 @@ const host = ref<HTMLDivElement | null>(null);
 const loadError = ref<string | null>(null);
 let codeEditor: editor.IStandaloneCodeEditor | null = null;
 let saveAction: IDisposable | null = null;
+let runAction: IDisposable | null = null;
 let stopThemeWatch: (() => void) | null = null;
 
 /** 基线选项（自原 ScriptEditor 迁入；options prop 浅合并覆盖） */
@@ -83,6 +93,14 @@ onMounted(async () => {
       keybindings: [m.KeyMod.CtrlCmd | m.KeyCode.KeyS],
       run: () => emit("save"),
     });
+    if (props.runShortcut) {
+      runAction = codeEditor.addAction({
+        id: "only-tool-run",
+        label: "Run",
+        keybindings: [m.KeyMod.CtrlCmd | m.KeyCode.Enter],
+        run: () => emit("run"),
+      });
+    }
     stopThemeWatch = watchMonacoTheme();
   } catch (err) {
     console.error("[monaco] load failed:", err);
@@ -117,6 +135,8 @@ onBeforeUnmount(() => {
   stopThemeWatch = null;
   saveAction?.dispose();
   saveAction = null;
+  runAction?.dispose();
+  runAction = null;
   codeEditor?.dispose();
   codeEditor = null;
 });

@@ -1,11 +1,12 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { computed, ref, toRaw } from "vue";
+import { computed, onScopeDispose, ref, toRaw, watch } from "vue";
 import { defineStore } from "pinia";
 
 import type { ScriptDto, ScriptUpdate } from "@/api/types";
 import { getScript, updateScript } from "@/api/scripts";
 import { onAppEvent } from "@/platform/events";
+import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 
 /** 基准与草稿必须各持一份数据：ref 读出的是响应式代理，克隆前先取原始对象。 */
 function cloneDto(dto: ScriptDto): ScriptDto {
@@ -30,11 +31,10 @@ export function snapshotKey(dto: ScriptDto): string {
     venvName: dto.venvName ?? "",
     env: dto.env,
     paramsSchema: dto.paramsSchema,
-    argsTemplate: dto.argsTemplate,
   });
 }
 
-/** 保存时的全字段投影：空串路径视为未设置，env 归一化，缺失的参数模板补默认。 */
+/** 保存时的全字段投影：空串路径视为未设置，env 归一化。 */
 export function toUpdate(d: ScriptDto): ScriptUpdate {
   return {
     name: d.name,
@@ -44,7 +44,6 @@ export function toUpdate(d: ScriptDto): ScriptUpdate {
     venvName: d.venvName || undefined,
     env: normalizeEnv(d.env),
     paramsSchema: d.paramsSchema,
-    argsTemplate: d.argsTemplate ?? { before: [], after: [] },
   };
 }
 
@@ -67,6 +66,7 @@ export const useScriptDocStore = defineStore("scriptDoc", () => {
     current.value = dto;
     draft.value = cloneDto(dto);
     pendingRemote.value = null;
+    watchRemote();
     return dto;
   }
 
@@ -154,28 +154,49 @@ export const useScriptDocStore = defineStore("scriptDoc", () => {
     pendingRemote.value = null;
   }
 
-  /** 订阅别的窗口对当前脚本的改动；页面挂载时调用，卸载时调用返回的函数。
+  /** 订阅别的窗口对当前脚本的改动，首次加载时建立、随 store 销毁。
+   *  订阅挂在页面上会漏：退回列表后子窗口改了同一脚本，回来再保存就是静默覆盖。
    *  本窗口自己的改动已直接写入状态，按 origin 跳过。 */
-  function watchRemote(canSync: () => boolean): () => void {
-    let disposed = false;
-    let unlisten: UnlistenFn | undefined;
-    const ownLabel = getCurrentWindow().label;
-    void onAppEvent("script-changed", ({ scriptId, origin }) => {
-      if (origin !== ownLabel && scriptId === current.value?.id && canSync()) {
+  let unlistenRemote: UnlistenFn | undefined;
+  let remoteWatchStarted = false;
+  let scopeDisposed = false;
+  onScopeDispose(() => {
+    scopeDisposed = true;
+    unlistenRemote?.();
+  });
+
+  /** 运行期间编辑区要和正在跑的版本一致：这期间到达的远端改动先记账，运行结束后补同步 */
+  const run = useScriptRunStore();
+  let missedRemote = false;
+  watch(
+    () => run.running,
+    (isRunning) => {
+      if (!isRunning && missedRemote) {
+        missedRemote = false;
         void syncFromRemote();
       }
+    },
+  );
+
+  function watchRemote() {
+    if (remoteWatchStarted) return;
+    remoteWatchStarted = true;
+    const ownLabel = getCurrentWindow().label;
+    void onAppEvent("script-changed", ({ scriptId, origin }) => {
+      if (origin === ownLabel || scriptId !== current.value?.id) return;
+      if (run.running) {
+        missedRemote = true;
+        return;
+      }
+      void syncFromRemote();
     }).then((un) => {
-      // 订阅完成前页面已卸载：立即取消，不留悬挂监听
-      if (disposed) {
+      // 订阅完成前 store 已销毁：立即取消，不留悬挂监听
+      if (scopeDisposed) {
         un();
       } else {
-        unlisten = un;
+        unlistenRemote = un;
       }
     });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
   }
 
   return {
@@ -193,6 +214,5 @@ export const useScriptDocStore = defineStore("scriptDoc", () => {
     useRemote,
     keepLocal,
     dismissRemote,
-    watchRemote,
   };
 });
