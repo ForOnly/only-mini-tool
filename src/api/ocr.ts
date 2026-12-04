@@ -2,8 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type { OcrResult, OcrSettingsBundle, OcrSettingsSave } from "./types";
 
-export function recognizeImage(path: string): Promise<OcrResult> {
-  return invoke<OcrResult>("recognize_image", { path });
+/** `engine`：识别页临时切换的引擎；不传用配置里的默认引擎。 */
+export function recognizeImage(path: string, engine?: string): Promise<OcrResult> {
+  return invoke<OcrResult>("recognize_image", { path, engine });
 }
 
 export function cancelRecognize(): Promise<void> {

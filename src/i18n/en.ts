@@ -119,6 +119,15 @@ export default {
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     zoomFit: "Fit to window",
+    engineLabel: "Recognition engine",
+    engineTags: " ({tags})",
+    engineDefaultTag: "default",
+    engineTempTag: "temporary",
+    engineSessionHint: "Switching lasts until the tool is closed",
+    engineTempHint: "Returns to the default engine when the tool is closed: {name}",
+    engineNotConfigured: "not configured",
+    engineNotConfiguredHint: "No credentials yet",
+    engineGoConfig: "Set up",
   },
   scripts: {
     listTitle: "Script library",
@@ -283,7 +292,7 @@ export default {
   errors: {
     unknown: "Unknown error",
     ocr: {
-      not_configured: "Configure Baidu OCR keys in the tool settings first",
+      not_configured: "Configure the current OCR engine keys in the tool settings first",
       network: "Network error — check connection and retry",
       engine: "OCR engine returned an error",
       timeout: "Recognition timed out",

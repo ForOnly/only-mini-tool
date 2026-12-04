@@ -8,6 +8,7 @@ import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import AppEmpty from "@/components/common/AppEmpty.vue";
 import { useMessageStore } from "@/composables/messageStore";
 import OcrBox from "@/tools/ocr/OcrBox.vue";
+import OcrEnginePicker from "@/tools/ocr/OcrEnginePicker.vue";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
 import { useOcrActions } from "@/tools/ocr/useOcrActions";
 
@@ -119,7 +120,7 @@ function onPointerDown(event: PointerEvent) {
     return;
   }
   const target = event.target as HTMLElement | null;
-  if (target?.closest?.(".box") || target?.closest?.(".zoom-bar")) {
+  if (target?.closest?.(".box") || target?.closest?.(".canvas-bar")) {
     return;
   }
   const startX = event.clientX;
@@ -171,34 +172,37 @@ async function copyWord(index: number) {
     @wheel="onWheel"
     @contextmenu="onContextMenu"
   >
-    <div v-if="hasImage" class="zoom-bar" @pointerdown.stop>
-      <button
-        type="button"
-        class="zoom-btn glass glass-strong"
-        :title="t('ocr.zoomOut')"
-        :aria-label="t('ocr.zoomOut')"
-        @click="zoomOut"
-      >
-        −
-      </button>
-      <button
-        type="button"
-        class="zoom-btn glass glass-strong"
-        :title="t('ocr.zoomIn')"
-        :aria-label="t('ocr.zoomIn')"
-        @click="zoomIn"
-      >
-        +
-      </button>
-      <button
-        type="button"
-        class="zoom-btn fit glass glass-strong"
-        :title="t('ocr.zoomFit')"
-        :aria-label="t('ocr.zoomFit')"
-        @click="onFitClick"
-      >
-        {{ t("ocr.zoomFit") }}
-      </button>
+    <div class="canvas-bar" @pointerdown.stop>
+      <OcrEnginePicker />
+      <div v-if="hasImage" class="zoom">
+        <button
+          type="button"
+          class="zoom-btn glass glass-strong"
+          :title="t('ocr.zoomOut')"
+          :aria-label="t('ocr.zoomOut')"
+          @click="zoomOut"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="zoom-btn glass glass-strong"
+          :title="t('ocr.zoomIn')"
+          :aria-label="t('ocr.zoomIn')"
+          @click="zoomIn"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          class="zoom-btn fit glass glass-strong"
+          :title="t('ocr.zoomFit')"
+          :aria-label="t('ocr.zoomFit')"
+          @click="onFitClick"
+        >
+          {{ t("ocr.zoomFit") }}
+        </button>
+      </div>
     </div>
 
     <AppEmpty
@@ -288,12 +292,29 @@ async function copyWord(index: number) {
   cursor: grabbing;
 }
 
-.zoom-bar {
+/* 左下角常驻：引擎切换 + 缩放按钮。引擎没配密钥时下方多一行提示，缩放按钮对齐第一行；
+   画布不够宽（小窗口 + 结果面板占掉一半）时整条收窄，缩放按钮换到下一行。
+   换行后条内会留空白，不拦截指针，图片在这块区域仍可拖拽 */
+.canvas-bar {
   position: absolute;
   left: var(--space-2);
   bottom: var(--space-2);
   z-index: 2;
+  max-width: calc(100% - var(--space-2) * 2);
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-1);
+  pointer-events: none;
+}
+
+.canvas-bar > * {
+  pointer-events: auto;
+}
+
+.zoom {
+  display: flex;
+  flex-shrink: 0;
   gap: var(--space-1);
 }
 
@@ -308,6 +329,7 @@ async function copyWord(index: number) {
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 

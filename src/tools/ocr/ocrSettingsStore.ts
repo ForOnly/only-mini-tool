@@ -93,6 +93,17 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     return `settings.ocrEngine_${id}`;
   }
 
+  /** 必填字段都已填；没登记的引擎按已配置算，不做误报。 */
+  function engineConfigured(id: string): boolean {
+    const info = engines.value.find((e) => e.id === id);
+    if (!info) {
+      return true;
+    }
+    return info.fields
+      .filter((field) => field.required)
+      .every((field) => (values.value[field.settingKey] ?? "").trim() !== "");
+  }
+
   return {
     engines,
     values,
@@ -107,5 +118,6 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     save,
     fieldLabelKey,
     engineLabelKey,
+    engineConfigured,
   };
 });

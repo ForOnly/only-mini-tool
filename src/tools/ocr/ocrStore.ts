@@ -16,6 +16,7 @@ import type { OcrResult } from "@/api/types";
 import { useMessageStore } from "@/composables/messageStore";
 import { i18n } from "@/i18n";
 import { copyTextToClipboard, extFromImageBlob } from "@/tools/ocr/copyText";
+import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 import { formatAppError, getErrorCode } from "@/utils/error";
 
 export type CopyLogEntry = {
@@ -64,6 +65,12 @@ export const useOcrStore = defineStore("ocr", () => {
   const revealSeq = ref(0);
   /** 本会话复制历史（换图 / 清除时清空）。 */
   const copyLog = ref<CopyLogEntry[]>([]);
+
+  /** 识别页临时切换的引擎，只对本次打开生效；null = 用配置里的默认引擎。
+   *  随工具关闭一起销毁，不写设置。 */
+  const engineOverride = ref<string | null>(null);
+  const settings = useOcrSettingsStore();
+  const effectiveEngine = computed(() => engineOverride.value ?? settings.activeEngine);
 
   /** 关闭/清除/取消时递增，丢弃进行中的识别写回。 */
   let sessionGen = 0;
@@ -197,7 +204,7 @@ export const useOcrStore = defineStore("ocr", () => {
     lastError.value = null;
     cancelled.value = false;
     try {
-      const ocr = await recognizeImage(imagePath.value);
+      const ocr = await recognizeImage(imagePath.value, engineOverride.value ?? undefined);
       if (stale(gen)) {
         return;
       }
@@ -233,6 +240,26 @@ export const useOcrStore = defineStore("ocr", () => {
     } catch {
       /* ignore */
     }
+  }
+
+  /** 识别页切换引擎：选回默认引擎就清掉临时值，之后在配置页改默认引擎才能自然生效；
+   *  有图就立即重识别。引擎没配密钥时请求必然失败：不发请求，直接按识别失败处理，
+   *  留出「重试」入口，也不保留上一个引擎的结果。 */
+  async function switchEngine(id: string) {
+    if (id === effectiveEngine.value) {
+      return;
+    }
+    engineOverride.value = id === settings.activeEngine ? null : id;
+    if (!hasImage.value) {
+      return;
+    }
+    if (!settings.engineConfigured(id)) {
+      result.value = null;
+      cancelled.value = false;
+      lastError.value = tr("errors.ocr.not_configured");
+      return;
+    }
+    await runRecognize();
   }
 
   async function openFile() {
@@ -415,6 +442,8 @@ export const useOcrStore = defineStore("ocr", () => {
     hasImage,
     words,
     fullText,
+    engineOverride,
+    effectiveEngine,
     setHighlight,
     revealWord,
     setZoom,
@@ -434,6 +463,7 @@ export const useOcrStore = defineStore("ocr", () => {
     clear,
     release,
     runRecognize,
+    switchEngine,
     cancelInFlight,
     copyText,
   };

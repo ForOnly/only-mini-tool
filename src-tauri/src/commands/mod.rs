@@ -92,8 +92,9 @@ pub fn open_devtools(app: tauri::AppHandle, state: State<'_, AppState>) -> Resul
 pub async fn recognize_image(
     state: State<'_, AppState>,
     path: String,
+    engine: Option<String>,
 ) -> Result<OcrResult, AppError> {
-    OcrService::recognize(&state.db, &path).await
+    OcrService::recognize(&state.db, &path, engine.as_deref()).await
 }
 
 #[tauri::command]

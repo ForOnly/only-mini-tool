@@ -117,6 +117,15 @@ export default {
     zoomIn: "放大",
     zoomOut: "缩小",
     zoomFit: "适合窗口",
+    engineLabel: "识别引擎",
+    engineTags: "（{tags}）",
+    engineDefaultTag: "默认",
+    engineTempTag: "临时",
+    engineSessionHint: "切换只在本次打开期间有效",
+    engineTempHint: "关掉工具后恢复为默认引擎：{name}",
+    engineNotConfigured: "未配置",
+    engineNotConfiguredHint: "未配置密钥",
+    engineGoConfig: "去配置",
   },
   scripts: {
     listTitle: "脚本库",
@@ -277,7 +286,7 @@ export default {
   errors: {
     unknown: "未知错误",
     ocr: {
-      not_configured: "请先在工具配置中填写百度 OCR 密钥",
+      not_configured: "请先在工具配置中填写当前 OCR 引擎的密钥",
       network: "网络错误，请检查连接后重试",
       engine: "OCR 引擎返回错误",
       timeout: "识别超时，请稍后重试",

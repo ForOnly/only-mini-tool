@@ -95,7 +95,7 @@ onActivated(() => {
   flex-direction: column;
 }
 
-/* 收起：浮层按钮，不占 flex 列/行（对齐 zoom-bar） */
+/* 收起：浮层按钮，不占 flex 列/行（对齐 canvas-bar） */
 .workspace.is-collapsed .inspector-slot {
   position: absolute;
   z-index: 5;

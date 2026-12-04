@@ -63,7 +63,12 @@ impl OcrService {
         gate.notify.notify_waiters();
     }
 
-    pub async fn recognize(db: &Database, path: &str) -> Result<OcrResult, AppError> {
+    /// `engine`：识别页临时切换时指定的引擎，只对本次请求生效；None 或空 = 配置里的默认引擎。
+    pub async fn recognize(
+        db: &Database,
+        path: &str,
+        engine: Option<&str>,
+    ) -> Result<OcrResult, AppError> {
         let gate = recognize_gate();
         let _guard = match gate.lock.try_lock() {
             Ok(guard) => guard,
@@ -76,7 +81,16 @@ impl OcrService {
 
         gate.cancelled.store(false, Ordering::SeqCst);
 
-        let active_id = Self::active_engine_id(db)?;
+        // 指定了未注册的引擎直接报错，不静默回落到默认引擎
+        let active_id = match engine.map(str::trim).filter(|id| !id.is_empty()) {
+            Some(id) if OcrRegistry::global().is_known(id) => id.to_string(),
+            Some(id) => {
+                return Err(AppError::ValidationError {
+                    message: format!("unknown ocr engine: {id}"),
+                })
+            }
+            None => Self::active_engine_id(db)?,
+        };
         let registry = OcrRegistry::global();
         let cfg = registry.load_config(db, &active_id)?;
         registry.require_configured(&active_id, &cfg)?;
