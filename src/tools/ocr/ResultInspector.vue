@@ -324,6 +324,11 @@ function onResizePointerDown(event: PointerEvent) {
   background: transparent;
 }
 
+/* 顶栏按面板宽度换行（面板可拖宽，与窗口宽度无关）。收起时宽度由内容撑开，不能做尺寸容器 */
+.inspector:not(.collapsed) {
+  container-type: inline-size;
+}
+
 .inspector.dock-right,
 .inspector.dock-left {
   width: 100%;
@@ -419,7 +424,8 @@ function onResizePointerDown(event: PointerEvent) {
   justify-content: space-between;
   gap: var(--space-2);
   min-width: 0;
-  flex: 1;
+  /* 按内容宽度参与换行判断：空间不够时按钮换行，而不是压缩状态标签 */
+  flex: 1 1 auto;
 }
 
 .head-actions {
@@ -427,6 +433,16 @@ function onResizePointerDown(event: PointerEvent) {
   align-items: center;
   gap: var(--space-1);
   flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* 面板不够宽：标题和按钮各占一行，顶栏高度只随面板宽度变、不随识别状态跳。
+   英文「识别中」状态一行约需 400px */
+@container (max-width: 415px) {
+  .head-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
 }
 
 .head-actions :deep(.btn),
@@ -450,7 +466,7 @@ function onResizePointerDown(event: PointerEvent) {
   align-items: center;
   gap: var(--space-1);
   flex-shrink: 0;
-  max-width: 50%;
+  max-width: 100%;
   padding: 1px var(--space-2);
   border-radius: var(--radius);
   border: 1px solid var(--border);
