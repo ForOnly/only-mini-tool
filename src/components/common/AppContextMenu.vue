@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { watch } from "vue";
+/** 右键菜单：菜单左上角贴着指针。宿主在自己的 contextmenu 里 preventDefault + stopPropagation
+ *  后把坐标传进来（stopPropagation 是桌面守卫的既有约定，这里也靠它区分「按在宿主里」和「按在别处」）。 */
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuPortal,
   DropdownMenuRoot,
-  DropdownMenuTrigger,
+  type FocusOutsideEvent,
+  type PointerDownOutsideEvent,
 } from "reka-ui";
 
 import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
@@ -22,18 +25,89 @@ const emit = defineEmits<{
   select: [id: string];
 }>();
 
-// Reka 关菜单时默认把焦点还给触发元素；这里触发元素是定位用的空壳，
+/** 定位锚点是 0×0 的虚拟元素。不往页面里放真实的定位元素：position: fixed 的元素落在带
+ *  backdrop-filter 的祖先（玻璃面板）里会改参照系，视口坐标直接成了面板内坐标，菜单就偏了。
+ *  坐标在定位时才读，对象只建一次；开着时坐标变了，菜单自己跟过去。 */
+const reference = computed(() => ({
+  getBoundingClientRect: () => ({
+    x: props.x,
+    y: props.y,
+    left: props.x,
+    right: props.x,
+    top: props.y,
+    bottom: props.y,
+    width: 0,
+    height: 0,
+  }),
+}));
+
+const content = ref<{ $el?: HTMLElement } | null>(null);
+
+// Reka 关菜单时默认把焦点还给触发元素；这里没有触发元素，
 // 改为还给打开前的元素（如终端的输入框），否则关掉菜单后键盘输入会落空
 let restoreTarget: HTMLElement | null = null;
+
+/** 右键按下不关菜单：松开时宿主的 contextmenu 会把菜单挪到新位置，一关一开只会闪一下。
+ *  这次按下会让宿主里的元素拿到焦点（终端把焦点抢回输入框），焦点外移同样不算关闭；
+ *  松开后冒到 document 的 contextmenu 说明按在宿主之外，这时才关。 */
+let rightPressActive = false;
+
+function onPointerDownOutside(event: PointerDownOutsideEvent) {
+  if (event.detail.originalEvent.button !== 2) return;
+  rightPressActive = true;
+  event.preventDefault();
+  document.addEventListener("pointerup", endRightPress, { once: true, capture: true });
+}
+
+function endRightPress() {
+  rightPressActive = false;
+}
+
+function onFocusOutside(event: FocusOutsideEvent) {
+  if (rightPressActive) event.preventDefault();
+}
+
+/** 冒到 document 的 contextmenu 说明按在宿主之外（宿主内的被宿主 stop 掉了）；
+ *  按在菜单自己身上的不算。 */
+function closeFromOutsideContextMenu(event: MouseEvent) {
+  rightPressActive = false;
+  const el = content.value?.$el;
+  if (el instanceof HTMLElement && el.contains(event.target as Node)) return;
+  emit("close");
+}
 
 watch(
   () => props.open,
   (open) => {
+    rightPressActive = false;
     if (open) {
       restoreTarget = document.activeElement as HTMLElement | null;
+      document.addEventListener("contextmenu", closeFromOutsideContextMenu);
+    } else {
+      document.removeEventListener("contextmenu", closeFromOutsideContextMenu);
     }
   },
 );
+
+// 菜单挪位后把焦点收回来，Esc 和方向键才归菜单
+watch(
+  () => [props.x, props.y],
+  async () => {
+    if (!props.open) return;
+    await nextTick();
+    const el = content.value?.$el;
+    if (el instanceof HTMLElement) {
+      el.querySelector<HTMLElement>("[data-reka-menu-content]")?.focus({
+        preventScroll: true,
+      });
+    }
+  },
+);
+
+onBeforeUnmount(() => {
+  document.removeEventListener("contextmenu", closeFromOutsideContextMenu);
+  document.removeEventListener("pointerup", endRightPress, true);
+});
 
 function onOpenChange(open: boolean) {
   if (!open) {
@@ -54,17 +128,21 @@ function onSelect(item: ContextMenuItem) {
 <template>
   <!-- 非模态：点菜单外面只关菜单，不吞掉那一下点击 -->
   <DropdownMenuRoot :open="open" :modal="false" @update:open="onOpenChange">
-    <!-- 菜单按触发元素的矩形定位：放一个 0×0 的空壳在目标坐标即可，越界翻转由 Reka 处理。
-         用 span 而非默认的 button：不留下看不见的 Tab 停靠点 -->
-    <DropdownMenuTrigger as="span" class="anchor" :style="{ left: `${x}px`, top: `${y}px` }" />
     <DropdownMenuPortal>
       <!-- 弹层根元素由 Reka 经 Teleport 渲染，且 MenuContent 的根是片段：scoped 的作用域属性传不到它上，
            这一处改用 CSS Modules（类名直接写在元素上）。插槽里的菜单项仍走 scoped -->
       <DropdownMenuContent
+        ref="content"
         :class="[$style.menu, 'glass', 'glass-strong']"
+        :reference="reference"
+        align="start"
+        side="bottom"
         :side-offset="0"
+        update-position-strategy="always"
         :collision-padding="8"
         :loop="true"
+        @pointer-down-outside="onPointerDownOutside"
+        @focus-outside="onFocusOutside"
         @close-auto-focus="onCloseAutoFocus"
       >
         <DropdownMenuItem
@@ -84,12 +162,6 @@ function onSelect(item: ContextMenuItem) {
 </template>
 
 <style scoped>
-.anchor {
-  position: fixed;
-  width: 0;
-  height: 0;
-}
-
 .ctx-item {
   appearance: none;
   border: 0;
