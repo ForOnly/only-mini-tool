@@ -289,6 +289,8 @@ async function openItem(id: number) {
 }
 
 .item {
+  /* 列表放不下时滚动，而不是把卡片压扁：overflow: hidden 让卡片的自动最小高度为 0 */
+  flex-shrink: 0;
   display: flex;
   align-items: stretch;
   gap: var(--space-2);
