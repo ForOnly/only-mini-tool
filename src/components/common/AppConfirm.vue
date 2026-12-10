@@ -83,7 +83,7 @@ function onOpenChange(open: boolean) {
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 9500;
+  z-index: var(--z-dialog);
   background: color-mix(in srgb, #000 40%, transparent);
   animation: overlay-in var(--motion-fast) both;
 }
@@ -97,7 +97,7 @@ function onOpenChange(open: boolean) {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  z-index: 9501;
+  z-index: calc(var(--z-dialog) + 1);
   width: min(420px, calc(100% - 2 * var(--space-5)));
   padding: var(--space-5);
   border-radius: calc(var(--radius) + 2px);

@@ -187,7 +187,8 @@ function onUpdate(value: AcceptableValue) {
 
 <style module>
 .content {
-  z-index: calc(var(--z-message) + 1);
+  /* 对话框里放下拉时，选项要盖过 AppConfirm 的遮罩和本体 */
+  z-index: calc(var(--z-dialog) + 2);
   min-width: var(--reka-select-trigger-width);
   max-height: var(--reka-select-content-available-height);
   border-radius: var(--radius);
