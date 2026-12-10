@@ -297,6 +297,13 @@ async function openItem(id: number) {
   overflow: hidden;
 }
 
+/* 悬停提亮整张卡片，与启动器卡片同一套；只染 .main 的话它止于操作区左侧，卡片会分截 */
+.item:hover {
+  --glass-rim: var(--glass-rim-hover);
+  background-color: var(--glass-soft-hover);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel-hover);
+}
+
 .main {
   flex: 1;
   min-width: 0;
@@ -310,10 +317,6 @@ async function openItem(id: number) {
   color: inherit;
   text-align: left;
   cursor: pointer;
-}
-
-.main:hover {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .name {
