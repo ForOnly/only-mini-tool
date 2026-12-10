@@ -348,7 +348,6 @@ mod tests {
             hijacker.display(),
             venv_scripts.display()
         ));
-        let hijacker_exe = hijacker.join("python.exe").display().to_string();
         let _ = std::fs::remove_dir_all(&base);
 
         assert!(
@@ -359,8 +358,10 @@ mod tests {
             hijacked_out.contains("[提示]") && hijacked_out.contains("并非虚拟环境 demo"),
             "expected mismatch hint, got: {hijacked_out}"
         );
+        // 只比对结尾：GetFullPath 会把 8.3 短路径展开成长路径（GitHub 的 Windows runner 上 TEMP 就是短路径），
+        // temp_dir() 拼出来的完整路径和提示里打印的对不上
         assert!(
-            hijacked_out.contains(&hijacker_exe),
+            hijacked_out.contains(r"hijacker\python.exe"),
             "expected hijacker path in hint, got: {hijacked_out}"
         );
         assert!(
