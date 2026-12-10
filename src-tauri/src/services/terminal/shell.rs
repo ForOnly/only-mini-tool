@@ -105,9 +105,10 @@ fn ps_args(venv_name: Option<&str>) -> Vec<String> {
     ]
 }
 
-/// PowerShell 引导脚本（编码统一 + venv 徽标提示符）。
+/// PowerShell 引导脚本（编码统一 + venv 徽标提示符 + 解释器偏离提示）。
 /// InputEncoding 在输入已重定向的场景会抛异常——try/catch 包裹（已知怪癖）。
-/// 已知残余：用户 profile 仍先执行，可能覆盖编码设置（应用层不静改 profile）。
+/// 已知残余：用户 profile 仍先执行，可能覆盖编码或 PATH（应用层不静改 profile 或 PATH）；
+/// 仅在启动时做一次只读检测，若 `python` 实际未落到当前 venv 则打印提示与按路径装包命令。
 fn ps_bootstrap(venv_name: Option<&str>) -> String {
     let mut script = String::from(
         "[Console]::OutputEncoding=[Text.Encoding]::UTF8\ntry{[Console]::InputEncoding=[Text.Encoding]::UTF8}catch{}",
@@ -116,6 +117,41 @@ fn ps_bootstrap(venv_name: Option<&str>) -> String {
         // venv 徽标提示符（覆盖全局 prompt；写 global: 保证跨作用域生效）
         script.push_str(&format!(
             "\nfunction global:prompt {{ \"({name}) $($PWD)> \" }}"
+        ));
+        // 子作用域只读检测：不留临时变量、不动 PATH；仅当路径不直接命中时才调解释器确认
+        // （区分 mise shim 转发与真实劫持），且跳过 WindowsApps 防弹商店别名。
+        script.push_str(&format!(
+            r#"
+& {{
+  if (-not $env:VIRTUAL_ENV) {{ return }}
+  try {{
+    $expected = [IO.Path]::GetFullPath((Join-Path $env:VIRTUAL_ENV 'Scripts\python.exe'))
+    if (-not (Test-Path -LiteralPath $expected)) {{ return }}
+    $cmd = Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1
+    $actual = $null
+    if ($null -ne $cmd) {{
+      if ($cmd.CommandType -eq 'Application') {{
+        $src = [IO.Path]::GetFullPath($cmd.Source)
+        if ($src -eq $expected) {{ return }}
+        $actual = $src
+        if ($src -notlike '*\WindowsApps\python.exe') {{
+          try {{
+            $exe = @($null | & $src -S -c 'import sys; print(sys.executable)' 2>$null) | Select-Object -Last 1
+            if ($exe -and ([IO.Path]::GetFullPath("$exe".Trim()) -eq $expected)) {{ return }}
+          }} catch {{}}
+          $global:LASTEXITCODE = 0
+        }}
+      }} elseif ($cmd.CommandType -eq 'Alias') {{
+        $actual = "Alias ($($cmd.Definition))"
+      }} else {{
+        $actual = "$($cmd.CommandType) $($cmd.Name)"
+      }}
+    }}
+    $shown = if ($actual) {{ $actual }} else {{ '(未找到)' }}
+    Write-Host "[提示] 当前 python 指向 ${{shown}}，并非虚拟环境 {name}（可能被 PowerShell 配置改写了 PATH）。" -ForegroundColor Yellow
+    Write-Host '当前环境装包：& "$env:VIRTUAL_ENV\Scripts\python.exe" -m pip install <包名>' -ForegroundColor Yellow
+  }} catch {{}}
+}}"#
         ));
     }
     script
@@ -259,12 +295,77 @@ mod tests {
             assert!(script.contains("[Console]::OutputEncoding=[Text.Encoding]::UTF8"));
             assert!(script.contains("[Console]::InputEncoding"));
             match venv {
-                Some(name) => assert!(
-                    script.contains(&format!("({name})")),
-                    "venv badge in prompt: {name}"
-                ),
-                None => assert!(!script.contains("function global:prompt")),
+                Some(name) => {
+                    assert!(
+                        script.contains(&format!("({name})")),
+                        "venv badge in prompt: {name}"
+                    );
+                    assert!(
+                        script.contains(&format!("并非虚拟环境 {name}")),
+                        "venv mismatch notice mentions venv name: {name}"
+                    );
+                    assert!(
+                        script.contains(r#"$env:VIRTUAL_ENV\Scripts\python.exe"#),
+                        "venv mismatch notice includes direct python command"
+                    );
+                }
+                None => {
+                    assert!(!script.contains("function global:prompt"));
+                    assert!(!script.contains("VIRTUAL_ENV"));
+                }
             }
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ps_bootstrap_warns_only_when_python_misses_venv() {
+        let base = std::env::temp_dir().join(format!("omt-ps-hint-{}", uuid::Uuid::new_v4()));
+        let venv = base.join("demo-venv");
+        let venv_scripts = venv.join("Scripts");
+        let hijacker = base.join("hijacker");
+        std::fs::create_dir_all(&venv_scripts).unwrap();
+        std::fs::create_dir_all(&hijacker).unwrap();
+        std::fs::write(venv_scripts.join("python.exe"), b"").unwrap();
+        std::fs::write(hijacker.join("python.exe"), b"").unwrap();
+
+        let encoded = encode_ps_bootstrap(Some("demo"));
+        let run = |path_var: &str| {
+            let out = std::process::Command::new("powershell.exe")
+                .args(["-NoLogo", "-NoProfile", "-EncodedCommand", &encoded])
+                .env("VIRTUAL_ENV", &venv)
+                .env("PATH", path_var)
+                .output()
+                .expect("run powershell.exe");
+            assert!(out.status.success(), "powershell exited non-zero");
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+
+        let sys_path = std::env::var("PATH").unwrap_or_default();
+        let clean_out = run(&format!("{};{sys_path}", venv_scripts.display()));
+        let hijacked_out = run(&format!(
+            "{};{};{sys_path}",
+            hijacker.display(),
+            venv_scripts.display()
+        ));
+        let hijacker_exe = hijacker.join("python.exe").display().to_string();
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert!(
+            clean_out.trim().is_empty(),
+            "expected silence when venv python is first, got: {clean_out}"
+        );
+        assert!(
+            hijacked_out.contains("[提示]") && hijacked_out.contains("并非虚拟环境 demo"),
+            "expected mismatch hint, got: {hijacked_out}"
+        );
+        assert!(
+            hijacked_out.contains(&hijacker_exe),
+            "expected hijacker path in hint, got: {hijacked_out}"
+        );
+        assert!(
+            hijacked_out.contains(r#"$env:VIRTUAL_ENV\Scripts\python.exe"#),
+            "expected direct command in hint, got: {hijacked_out}"
+        );
     }
 }

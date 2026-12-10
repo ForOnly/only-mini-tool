@@ -118,15 +118,20 @@ impl TerminalRegistry {
             None => None,
         };
 
-        // env 组装：载荷覆盖项 + venv 激活注入（venv 侧键胜出——VIRTUAL_ENV/PATH/PROMPT/PYTHONUTF8）
+        // env 组装：载荷覆盖项 + venv 激活注入（venv 侧键胜出——VIRTUAL_ENV/PATH/PROMPT/PYTHONUTF8）；
+        // venv 目录不存在时整体跳过激活（含提示符徽标与启动检测，避免误读外部残留的 VIRTUAL_ENV）。
         let mut env_overlay = payload.env.clone().unwrap_or_default();
-        if let (Some(root), Some(name)) = (&venv_root, venv_ref) {
-            for (key, value) in shell::venv_env(root, name) {
-                env_overlay.insert(key, value);
+        let active_venv = match (&venv_root, venv_ref) {
+            (Some(root), Some(name)) => {
+                for (key, value) in shell::venv_env(root, name) {
+                    env_overlay.insert(key, value);
+                }
+                Some(name)
             }
-        }
+            _ => None,
+        };
 
-        let spawn_cfg = shell::spawn_command(&kind, venv_ref);
+        let spawn_cfg = shell::spawn_command(&kind, active_venv);
         // 编码/提示符经启动参数注入（零回显）；init_commands 仅剩用户自定义
         // （会以敲入形式回显——显式 opt-in，文档注明）
         let init_commands = payload.init_commands.clone().unwrap_or_default();
@@ -139,7 +144,7 @@ impl TerminalRegistry {
             cols: payload.cols.unwrap_or(80).clamp(10, 500),
             rows: payload.rows.unwrap_or(24).clamp(4, 200),
             shell_label: kind.label(),
-            venv_label: venv_ref.map(str::to_string),
+            venv_label: active_venv.map(str::to_string),
             title: payload.title.clone(),
             init_commands,
         })
