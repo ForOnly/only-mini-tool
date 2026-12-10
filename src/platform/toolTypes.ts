@@ -5,6 +5,8 @@ import type { RouteRecordRaw } from "vue-router";
 /** 工具会话控制器：关闭时由 toolSession 经 registry 调度，只做资源释放。 */
 export interface ToolSessionController {
   dispose: () => Promise<void>;
+  /** 关闭会丢的东西（如未保存的草稿）：启动器的关闭确认逐条显示，不提供则用通用提示 */
+  closeWarnings?: () => string[];
 }
 
 /** 编译期工具贡献点；系统 Settings 不进此 registry。 */

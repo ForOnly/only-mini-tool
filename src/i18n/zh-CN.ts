@@ -162,6 +162,7 @@ export default {
     remove: "移除",
     envKey: "KEY",
     envValue: "VALUE",
+    envDuplicateKeys: "环境变量的 KEY 重复：{keys}",
     paramsTitle: "参数",
     addParam: "添加参数",
     noParams: "未定义参数。",
@@ -319,6 +320,8 @@ export default {
       python_unusable: "Python 不可用：{detail}。请核对 Python 路径",
       env_json_invalid: "脚本库的环境变量设置已损坏：{detail}",
       workspace_not_configured: "请先在设置里填写默认 Workspace",
+      workspace_not_absolute:
+        "Workspace「{detail}」不是绝对路径，请填写完整路径，例如 D:\\projects\\demo",
       venv_name_invalid:
         "虚拟环境名称「{detail}」不合法：只能用字母、数字、下划线、连字符，最长 64 位",
       venv_not_found: "虚拟环境「{detail}」不存在",

@@ -21,7 +21,7 @@ import AppConfirm from "@/components/common/AppConfirm.vue";
 import EnvRowsEditor, { type EnvRow } from "@/components/common/EnvRowsEditor.vue";
 import { terminalCreate, terminalDispose } from "@/api/terminal";
 import { resolveScriptEnv } from "@/api/scripts";
-import type { ScriptDto, ScriptRunEnv } from "@/api/types";
+import type { ScriptDto, ScriptParamDef, ScriptRunEnv } from "@/api/types";
 import { useMessageStore } from "@/composables/messageStore";
 import { usePersistedRef } from "@/composables/usePersistedRef";
 import { useUnsavedLeaveGuard } from "@/composables/useUnsavedLeaveGuard";
@@ -39,7 +39,7 @@ import { scriptTerminalLabel } from "@/tools/scripts/terminalLabel";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
 
 const { t } = useI18n();
-const { success, report } = useMessageStore();
+const { success, error, report } = useMessageStore();
 const router = useRouter();
 
 /** 左栏宽度：窄窗安全 clamp（min 不大于 max，避免挤爆 Monaco） */
@@ -89,8 +89,15 @@ const doc = useScriptDocStore();
 const { save, discard, useRemote, keepLocal, dismissRemote } = doc;
 const { draft, dirty, saving, pendingRemote } = storeToRefs(doc);
 const { paramValues, venvs, venvsLoaded } = storeToRefs(useScriptsStore());
-const { setParamValue, setParamValues, persistParamValues, refreshList, refreshVenvs, openEditor } =
-  useScriptsStore();
+const {
+  setParamValue,
+  setParamValues,
+  persistParamValues,
+  pruneParamValues,
+  refreshList,
+  refreshVenvs,
+  openEditor,
+} = useScriptsStore();
 const { running, elapsedSecs } = storeToRefs(useScriptRunStore());
 const { run, cancel, loadHistory } = useScriptRunStore();
 
@@ -149,7 +156,18 @@ async function enter() {
   );
 }
 
+/** 环境变量编辑器里重复的 KEY：这些行没进草稿，存下去会悄悄少一行 */
+const envDuplicateKeys = ref<string[]>([]);
+
+function hasDuplicateEnvKeys(): boolean {
+  const keys = envDuplicateKeys.value;
+  if (!keys.length) return false;
+  error(t("scripts.envDuplicateKeys", { keys: keys.join(", ") }));
+  return true;
+}
+
 async function onSave(): Promise<boolean> {
+  if (hasDuplicateEnvKeys()) return false;
   try {
     const updated = await save();
     persistParamValues(updated.id);
@@ -236,6 +254,7 @@ watch(paramValues, () => {
 
 async function onRun() {
   if (!draft.value || running.value) return;
+  if (hasDuplicateEnvKeys()) return;
   try {
     const missing = missingKeys();
     if (missing.size) {
@@ -252,6 +271,8 @@ async function onRun() {
     const id = draft.value.id;
     persistParamValues(id);
     await run(id, { ...paramValues.value });
+    // 运行期间返回列表打开了别的脚本：这是旧页面的续体，再回填的就是旧脚本的数据
+    if (draft.value?.id !== id) return;
     // 运行会改变列表排序、新增一条历史；运行前可能保存过新的 venv 绑定，顶栏徽标随之刷新
     await Promise.all([refreshList(), loadHistory(id), loadEffectiveEnv(id)]);
   } catch (err) {
@@ -373,6 +394,11 @@ function onEnvRows(rows: EnvRow[]) {
   patch({ env });
 }
 
+function onSchemaUpdate(schema: ScriptParamDef[]) {
+  patch({ paramsSchema: schema });
+  pruneParamValues(schema);
+}
+
 /** 顶栏齿轮：展开配置段并滚到可见处 */
 function openConfig() {
   configOpen.value = true;
@@ -413,7 +439,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
             :schema="draft.paramsSchema"
             :values="paramValues"
             :invalid-keys="missingRequired"
-            @update:schema="(schema) => patch({ paramsSchema: schema })"
+            @update:schema="onSchemaUpdate"
             @change="setParamValue"
           />
           <ScriptSection
@@ -441,6 +467,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
               :key-placeholder="t('scripts.envKey')"
               :value-placeholder="t('scripts.envValue')"
               @update:model-value="onEnvRows"
+              @update:duplicates="(keys) => (envDuplicateKeys = keys)"
             />
           </ScriptSection>
         </div>

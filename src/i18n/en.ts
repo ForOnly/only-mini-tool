@@ -164,6 +164,7 @@ export default {
     remove: "Remove",
     envKey: "KEY",
     envValue: "VALUE",
+    envDuplicateKeys: "Duplicate environment variable keys: {keys}",
     paramsTitle: "Parameters",
     addParam: "Add param",
     noParams: "No parameters defined.",
@@ -326,6 +327,8 @@ export default {
       python_unusable: "Python is unusable: {detail}. Check the Python path",
       env_json_invalid: "The script env settings are corrupted: {detail}",
       workspace_not_configured: "Set the default workspace in the settings first",
+      workspace_not_absolute:
+        "Workspace “{detail}” is not an absolute path. Enter the full path, e.g. D:\\projects\\demo",
       venv_name_invalid:
         "Venv name “{detail}” is invalid: letters, digits, underscore and hyphen only, up to 64 characters",
       venv_not_found: "Virtual environment “{detail}” does not exist",

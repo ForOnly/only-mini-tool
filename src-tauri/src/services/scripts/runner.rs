@@ -27,7 +27,7 @@ pub const OUTPUT_TAIL_CAP_BYTES: usize = 256 * 1024;
 const READ_CHUNK: usize = 8 * 1024;
 /// kill 后 wait 的防御性兜底（TerminateProcess/SIGKILL 后应立即返回）。
 const KILL_GRACE: Duration = Duration::from_secs(10);
-/// reader 汇合兜底（极端情况：孙进程继承管道句柄不退出）。
+/// reader 汇合兜底（极端情况：孙进程继承管道句柄不退出）：到点中止 reader，已读内容保留。
 const READER_GRACE: Duration = Duration::from_secs(5);
 
 /// 输出回调：每读到一段增量解码后的文本调用一次（流式预览用），在 reader 任务里执行。
@@ -145,19 +145,25 @@ pub async fn spawn_and_stream(
 
     spawn_stdin_writer(&mut child, &opts.stdin_json);
 
-    let stdout_task = child.stdout.take().map(|p| {
-        tokio::spawn(read_capped(
+    let stdout_stream = child.stdout.take().map(|p| {
+        let out = new_output();
+        let task = tokio::spawn(read_capped(
             p,
             ScriptOutputStream::Stdout,
             opts.on_output.clone(),
-        ))
+            Arc::clone(&out),
+        ));
+        (task, out)
     });
-    let stderr_task = child.stderr.take().map(|p| {
-        tokio::spawn(read_capped(
+    let stderr_stream = child.stderr.take().map(|p| {
+        let out = new_output();
+        let task = tokio::spawn(read_capped(
             p,
             ScriptOutputStream::Stderr,
             opts.on_output.clone(),
-        ))
+            Arc::clone(&out),
+        ));
+        (task, out)
     });
 
     let pid = child.id();
@@ -187,12 +193,12 @@ pub async fn spawn_and_stream(
         }
     };
 
-    let stdout = match stdout_task {
-        Some(t) => join_limited(t).await.finish(),
+    let stdout = match stdout_stream {
+        Some((task, out)) => join_limited(task, out).await,
         None => String::new(),
     };
-    let stderr = match stderr_task {
-        Some(t) => join_limited(t).await.finish(),
+    let stderr = match stderr_stream {
+        Some((task, out)) => join_limited(task, out).await,
         None => String::new(),
     };
 
@@ -216,20 +222,32 @@ fn spawn_stdin_writer(child: &mut Child, stdin_json: &Value) {
     }
 }
 
-/// 读到 EOF 或管道出错为止；每段先计入带上限的累积，再按需推给流式回调。
+/// 单条流的输出累积，reader 与汇合处共享：reader 被中止时已读的内容仍取得出来。
+type SharedOutput = Arc<Mutex<LimitedOutput>>;
+
+fn new_output() -> SharedOutput {
+    Arc::new(Mutex::new(LimitedOutput::new(
+        OUTPUT_HEAD_CAP_BYTES,
+        OUTPUT_TAIL_CAP_BYTES,
+    )))
+}
+
+/// 读到 EOF 或管道出错为止；每段先计入共享的累积，再按需推给流式回调。
 async fn read_capped<R: AsyncRead + Unpin>(
     mut reader: R,
     stream: ScriptOutputStream,
     on_output: Option<OutputSink>,
-) -> LimitedOutput {
-    let mut cap = LimitedOutput::new(OUTPUT_HEAD_CAP_BYTES, OUTPUT_TAIL_CAP_BYTES);
+    out: SharedOutput,
+) {
     let mut acc = Utf8Accumulator::new();
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         match reader.read(&mut buf).await {
             Ok(0) => break,
             Ok(n) => {
-                cap.push(&buf[..n]);
+                out.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(&buf[..n]);
                 // 流式预览用增量解码：跨 chunk 劈开的多字节字符扣留到下一轮
                 if let Some(sink) = &on_output {
                     let text = acc.push(&buf[..n]);
@@ -245,7 +263,6 @@ async fn read_capped<R: AsyncRead + Unpin>(
             }
         }
     }
-    cap
 }
 
 async fn wait_after_kill<F>(fut: F) -> Result<std::process::ExitStatus, AppError>
@@ -263,22 +280,28 @@ where
     }
 }
 
-async fn join_limited(task: JoinHandle<LimitedOutput>) -> LimitedOutput {
+/// 汇合 reader 并取回累积的输出；超时中止或任务异常时已读内容照常保留，只缺还没读到的部分。
+async fn join_limited(task: JoinHandle<()>, out: SharedOutput) -> String {
     let abort = task.abort_handle();
-    match tokio::time::timeout(READER_GRACE, task).await {
-        Ok(Ok(v)) => v,
+    let mut task = task;
+    let joined = tokio::time::timeout(READER_GRACE, &mut task).await;
+    match joined {
+        Ok(Ok(())) => {}
         Ok(Err(e)) => {
-            // join 失败（任务 panic/取消）：放弃该流残余
             tracing::warn!("script output reader failed: {e}");
-            LimitedOutput::new(0, 0)
         }
         Err(_) => {
-            // 防御：孙进程持有管道不退出；中止只丢数据不泄漏资源
+            // 防御：孙进程持有管道不退出。等 reader 真正停下再取，结果返回后不再有输出事件
             tracing::warn!("script output reader grace timeout, aborting");
             abort.abort();
-            LimitedOutput::new(0, 0)
+            let _ = task.await;
         }
     }
+    std::mem::replace(
+        &mut *out.lock().unwrap_or_else(|e| e.into_inner()),
+        LimitedOutput::new(0, 0),
+    )
+    .finish()
 }
 
 /// 杀树是同步阻塞调用（taskkill 数十到数百毫秒）：经阻塞线程池执行，不占 tokio worker。
@@ -496,6 +519,22 @@ mod tests {
         reg.unregister(&id1);
         let t2 = reg.try_register(id2).expect("register after unregister");
         assert!(!t2.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn join_limited_keeps_output_when_reader_aborted() {
+        // 孙进程持有管道不退出的等价物：写端一直不关，reader 等不到 EOF
+        let (mut writer, reader) = tokio::io::duplex(64);
+        writer.write_all(b"before hang").await.expect("write");
+        let out = new_output();
+        let task = tokio::spawn(read_capped(
+            reader,
+            ScriptOutputStream::Stdout,
+            None,
+            Arc::clone(&out),
+        ));
+
+        assert_eq!(join_limited(task, out).await, "before hang");
     }
 
     // ---- 集成测试（跨平台命令） ----

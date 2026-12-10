@@ -51,7 +51,12 @@ const menuItems = computed<ContextMenuItem[]>(() => {
 });
 
 const confirmCloseTitle = computed(() => t("launcher.closeConfirmTitle"));
-const confirmCloseMessage = computed(() => t("launcher.closeConfirmMessage"));
+/** 工具点名了会丢什么（未保存的草稿、运行中的脚本）就照它说的，否则是通用提示 */
+const confirmCloseMessage = computed(() => {
+  const tool = tools.find((item) => item.id === confirmCloseId.value);
+  const warnings = tool?.session?.closeWarnings?.() ?? [];
+  return warnings.length ? warnings.join("\n") : t("launcher.closeConfirmMessage");
+});
 
 function onOpenChange(toolId: string, open: boolean) {
   openId.value = open ? toolId : null;

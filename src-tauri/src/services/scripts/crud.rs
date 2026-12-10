@@ -34,7 +34,14 @@ impl ScriptsService {
     ) -> Result<ScriptDto, AppError> {
         payload.name = validate::validate_name(&payload.name)?;
         payload.description = payload.description.trim().to_string();
+        // key 去首尾空白后再校验：参数值按 key 取，带着空白前后端对不上
+        for def in &mut payload.params_schema {
+            def.key = def.key.trim().to_string();
+        }
         validate::validate_params_schema(&payload.params_schema)?;
+        let workspace =
+            validate::validate_workspace(payload.workspace_path.as_deref().unwrap_or(""))?;
+        payload.workspace_path = (!workspace.is_empty()).then_some(workspace);
         // venv 绑定：非空须存在（`.venv` = 默认 workspace；命名 = venvs/<name>）
         if let Some(venv) = payload
             .venv_name

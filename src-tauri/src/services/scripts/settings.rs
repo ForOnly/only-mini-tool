@@ -50,6 +50,7 @@ impl ScriptsService {
             return Err(AppError::coded("scripts.python_path_required", ""));
         }
         let env_prefix = validate::validate_env_prefix(&payload.env_prefix)?;
+        let default_workspace = validate::validate_workspace(&payload.default_workspace)?;
         // 全局启用 venv：仅校验名称合法（不校验存在性——运行时解析容错回落）
         let venv = payload.venv.trim();
         if !venv.is_empty() {
@@ -64,11 +65,7 @@ impl ScriptsService {
                 message: format!("serialize scripts.env: {e}"),
             })?;
         SettingsService::set_raw(db, SETTING_SCRIPTS_PYTHON_PATH, python)?;
-        SettingsService::set_raw(
-            db,
-            SETTING_SCRIPTS_DEFAULT_WORKSPACE,
-            payload.default_workspace.trim(),
-        )?;
+        SettingsService::set_raw(db, SETTING_SCRIPTS_DEFAULT_WORKSPACE, &default_workspace)?;
         SettingsService::set_raw(db, SETTING_SCRIPTS_ENV_PREFIX, &env_prefix)?;
         SettingsService::set_raw(db, SETTING_SCRIPTS_VENV, venv)?;
         SettingsService::set_raw(db, SETTING_SCRIPTS_ENV_JSON, &env_json)?;

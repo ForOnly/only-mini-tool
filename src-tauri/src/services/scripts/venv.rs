@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use crate::domain::{ScriptRunStatus, ScriptsSettingsBundle};
 use crate::errors::AppError;
@@ -39,6 +40,25 @@ impl Drop for VenvCreateGuard {
     fn drop(&mut self) {
         VENV_CREATING.store(false, Ordering::Release);
     }
+}
+
+/// 先整目录改名再删：有进程占着里面的文件（终端、IDE、格式化中的 black）时改名直接失败，
+/// 目录原样保留；直接删目录会删到一半才报错，留下残缺的 venv。
+/// 改名后的目录名带 `.`，过不了名称白名单，不进列表，也不挡同名 venv 重建。
+async fn remove_venv_dir(dir: &Path) -> Result<(), AppError> {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let staging = dir.with_file_name(format!("{name}.removing-{}", Uuid::new_v4()));
+    tokio::fs::rename(dir, &staging)
+        .await
+        .map_err(|e| AppError::coded("scripts.venv_remove_failed", e.to_string()))?;
+    if let Err(e) = tokio::fs::remove_dir_all(&staging).await {
+        tracing::warn!(
+            "[scripts.venv] partially removed, left at {}: {e}",
+            staging.display()
+        );
+        return Err(AppError::coded("scripts.venv_remove_failed", e.to_string()));
+    }
+    Ok(())
 }
 
 impl ScriptsService {
@@ -98,10 +118,12 @@ impl ScriptsService {
             dir.display(),
             python
         );
-        let mut env: HashMap<String, String> = std::env::vars().collect();
-        for (k, v) in &settings.env {
-            env.insert(k.clone(), v.clone());
-        }
+        let mut env = prepare::merge_env(
+            std::env::vars().collect(),
+            &settings.env,
+            &HashMap::new(),
+            &[],
+        );
         prepare::ensure_stdio_utf8(&mut env);
 
         // cwd 取目标父目录（workspace 场景即 workspace 本身）；不存在则创建
@@ -211,9 +233,7 @@ impl ScriptsService {
                 return Err(AppError::coded("scripts.workspace_not_configured", ""));
             }
             let dir = Path::new(ws).join(".venv");
-            tokio::fs::remove_dir_all(&dir)
-                .await
-                .map_err(|e| AppError::coded("scripts.venv_remove_failed", e.to_string()))?;
+            remove_venv_dir(&dir).await?;
             return Ok(());
         }
 
@@ -253,16 +273,43 @@ impl ScriptsService {
                 message: "venv path escapes the managed venvs directory".into(),
             });
         }
-        tokio::fs::remove_dir_all(&dir_canon)
-            .await
-            .map_err(|e| AppError::coded("scripts.venv_remove_failed", e.to_string()))?;
-        Ok(())
+        remove_venv_dir(&dir_canon).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 「先改名再删」的前提：目录里有文件被占用时，改名整步失败，什么都不会被删掉
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn remove_venv_dir_refuses_while_a_file_inside_is_open() {
+        let base = std::env::temp_dir().join(format!("omt-venv-{}", Uuid::new_v4()));
+        let dir = base.join("demo");
+        let python = dir.join("Scripts").join("python.exe");
+        std::fs::create_dir_all(dir.join("Scripts")).unwrap();
+        std::fs::write(&python, b"bin").unwrap();
+
+        let held = std::fs::File::open(&python).unwrap();
+        let err = remove_venv_dir(&dir).await.expect_err("must refuse");
+        assert!(
+            matches!(
+                err,
+                AppError::Coded {
+                    code: "scripts.venv_remove_failed",
+                    ..
+                }
+            ),
+            "got: {err:?}"
+        );
+        assert!(python.exists(), "nothing inside may be deleted");
+
+        drop(held);
+        remove_venv_dir(&dir).await.unwrap();
+        assert!(!dir.exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn venv_create_guard_is_exclusive_and_released_on_drop() {

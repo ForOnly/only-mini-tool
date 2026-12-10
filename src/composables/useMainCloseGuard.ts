@@ -2,8 +2,7 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
-import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
+import { scriptCloseReasons } from "@/tools/scripts/session";
 
 /** 主窗口关闭保护：有未保存的脚本草稿或脚本正在运行时先确认。
  *  标题栏关闭与系统关闭（Alt+F4）都经 close-requested，在此统一拦截。
@@ -16,20 +15,10 @@ export function useMainCloseGuard() {
   let approved = false;
   let unlisten: (() => void) | null = null;
 
-  /** 事件发生时才取 store：脚本工具关闭时其 store 会被销毁重建，提前持有会读到旧实例 */
-  function pendingReasons(): string[] {
-    const doc = useScriptDocStore();
-    const run = useScriptRunStore();
-    return [
-      doc.dirty ? t("shell.closeConfirmUnsaved") : null,
-      run.running ? t("shell.closeConfirmRunning") : null,
-    ].filter((reason): reason is string => reason !== null);
-  }
-
   /** 判断本身出错时也要走确认，不能带着异常结束把窗口困住 */
   function safeReasons(): string[] {
     try {
-      return pendingReasons();
+      return scriptCloseReasons();
     } catch (err) {
       console.error("[closeGuard] failed to inspect unsaved state", err);
       return [t("shell.closeConfirmUnknown")];

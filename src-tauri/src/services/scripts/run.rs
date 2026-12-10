@@ -167,6 +167,13 @@ impl ScriptsService {
         let mut env = prepare::merge_env(process_env, &settings.env, &script.env, &projected.envs);
         prepare::ensure_stdio_utf8(&mut env);
         prepare::ensure_unbuffered(&mut env);
+        // 生效 venv 时做注入式激活：脚本里再起 python / pip 会落到这个 venv，而不是全局环境
+        if let Some(python) = target.venv_python.as_deref() {
+            // 解释器在 <venv>/Scripts/python.exe（python_env 的布局），上两级即 venv 根目录
+            if let Some(root) = Path::new(python).parent().and_then(Path::parent) {
+                prepare::activate_venv(&mut env, root);
+            }
+        }
         let command = prepare::display_command(&interpreter, &script.name, &projected.args);
 
         let run_started = Instant::now();

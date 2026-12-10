@@ -117,6 +117,8 @@ fn stdin_value(def: &ScriptParamDef, raw: &str) -> Value {
 }
 
 /// env 合并：process < 全局 `scripts.env_json` < 脚本 env < `PARAM_*` 投影（最高）。
+/// 覆盖不区分大小写：Windows 环境变量名不区分，脚本里的 `PATH` 要顶掉继承的 `Path`；
+/// 两者并存时 Command 取哪个取决于遍历顺序，结果随机。
 pub fn merge_env(
     process_env: HashMap<String, String>,
     global_env: &HashMap<String, String>,
@@ -124,16 +126,27 @@ pub fn merge_env(
     param_envs: &[(String, String)],
 ) -> HashMap<String, String> {
     let mut env = process_env;
-    for (k, v) in global_env {
-        env.insert(k.clone(), v.clone());
-    }
-    for (k, v) in script_env {
-        env.insert(k.clone(), v.clone());
+    for layer in [global_env, script_env] {
+        // 同层按键排序：只差大小写的两个键也有确定的胜出者，不受 HashMap 遍历顺序影响
+        let mut pairs: Vec<(&String, &String)> = layer.iter().collect();
+        pairs.sort_by(|a, b| a.0.cmp(b.0));
+        for (k, v) in pairs {
+            set_env(&mut env, k, v);
+        }
     }
     for (k, v) in param_envs {
-        env.insert(k.clone(), v.clone());
+        set_env(&mut env, k, v);
     }
     env
+}
+
+/// 不区分大小写的覆盖：命中已有键就换成调用方的写法和新值。
+fn set_env(env: &mut HashMap<String, String>, key: &str, value: &str) {
+    let existing = env.keys().find(|k| k.eq_ignore_ascii_case(key)).cloned();
+    if let Some(old) = existing {
+        env.remove(&old);
+    }
+    env.insert(key.to_string(), value.to_string());
 }
 
 /// 解释器解析：**venv python**（脚本绑定/全局启用/workspace `.venv` 中先命中者）
@@ -255,6 +268,30 @@ pub fn ensure_stdio_utf8(env: &mut HashMap<String, String>) {
 /// 不关缓冲就要等进程结束才看得到输出。
 pub fn ensure_unbuffered(env: &mut HashMap<String, String>) {
     default_env(env, "PYTHONUNBUFFERED", "1");
+}
+
+/// 运行路径的 venv 激活：PATH 前插 venv 的 Scripts/bin，`VIRTUAL_ENV` 未显式设置时注入。
+/// 与终端的注入式激活对应，但不带 PROMPT 和 PYTHONUTF8，且各层的显式设置优先。
+pub fn activate_venv(env: &mut HashMap<String, String>, venv_root: &Path) {
+    let scripts = if cfg!(windows) {
+        venv_root.join("Scripts")
+    } else {
+        venv_root.join("bin")
+    };
+    let path_key = env
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case("PATH"))
+        .cloned()
+        .unwrap_or_else(|| "PATH".to_string());
+    let base = env.get(&path_key).map(String::as_str).unwrap_or("");
+    let path = if base.is_empty() {
+        scripts.to_string_lossy().into_owned()
+    } else {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        format!("{}{sep}{base}", scripts.to_string_lossy())
+    };
+    set_env(env, &path_key, &path);
+    default_env(env, "VIRTUAL_ENV", &venv_root.to_string_lossy());
 }
 
 /// 生成参数模块文件名（固定名：应用专属前缀防用户脚本模块冲突；单飞保证无并发碰撞）。
@@ -637,6 +674,66 @@ mod tests {
         assert_eq!(env["B"], "g");
         assert_eq!(env["C"], "s");
         assert_eq!(env["PARAM_X"], "1");
+    }
+
+    #[test]
+    fn env_merge_override_ignores_case() {
+        // Windows 环境变量名不区分大小写：脚本层的 PATH 必须顶掉继承的 Path，
+        // 并存的话 Command 取哪个取决于遍历顺序
+        let process = HashMap::from([("Path".to_string(), "system".to_string())]);
+        let script = HashMap::from([("PATH".to_string(), "venv".to_string())]);
+        let env = merge_env(process, &HashMap::new(), &script, &[]);
+        assert_eq!(
+            env,
+            HashMap::from([("PATH".to_string(), "venv".to_string())])
+        );
+    }
+
+    #[test]
+    fn env_merge_same_layer_case_variants_settle() {
+        // 同层只差大小写的两个键：按 key 排序后依次覆盖，结果不随遍历顺序变
+        for _ in 0..16 {
+            let script = HashMap::from([
+                ("PATH".to_string(), "upper".to_string()),
+                ("Path".to_string(), "mixed".to_string()),
+            ]);
+            let env = merge_env(HashMap::new(), &HashMap::new(), &script, &[]);
+            assert_eq!(
+                env,
+                HashMap::from([("Path".to_string(), "mixed".to_string())])
+            );
+        }
+    }
+
+    #[test]
+    fn activate_venv_prepends_scripts_and_sets_virtual_env() {
+        let root = Path::new(r"D:\ws\.venv");
+        let mut env = HashMap::from([("Path".to_string(), "C:\\Windows".to_string())]);
+        activate_venv(&mut env, root);
+        if cfg!(windows) {
+            assert_eq!(env["Path"], r"D:\ws\.venv\Scripts;C:\Windows");
+        } else {
+            assert_eq!(env["Path"], "D:\\ws\\.venv/bin:C:\\Windows");
+        }
+        assert_eq!(env["VIRTUAL_ENV"], r"D:\ws\.venv");
+    }
+
+    #[test]
+    fn activate_venv_respects_explicit_virtual_env() {
+        // PATH 没设过也能前插，不留多余的分隔符；显式设置的 VIRTUAL_ENV 不覆盖
+        let mut env = HashMap::from([
+            ("path".to_string(), String::new()),
+            ("VIRTUAL_ENV".to_string(), "custom".to_string()),
+        ]);
+        activate_venv(&mut env, Path::new(r"D:\ws\.venv"));
+        let scripts = if cfg!(windows) {
+            r"D:\ws\.venv\Scripts"
+        } else {
+            "D:\\ws\\.venv/bin"
+        };
+        assert_eq!(env["path"], scripts);
+        assert_eq!(env["VIRTUAL_ENV"], "custom");
+        assert_eq!(env.len(), 2);
     }
 
     #[test]

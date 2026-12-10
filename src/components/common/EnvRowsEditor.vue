@@ -1,16 +1,21 @@
 <script setup lang="ts">
 /** 环境变量行编辑器（键 / 值）：脚本配置段与设置页共用。
- *  内部允许保留空键的草稿行；对外只报出有键的行。 */
+ *  内部保留空键行和重复键行，只对外报出其余的行。重复行不进草稿，
+ *  调用方在保存 / 运行前按 update:duplicates 拦下。 */
 
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppInput from "@/components/common/AppInput.vue";
+import {
+  duplicateEnvKeys,
+  duplicateEnvRowIndexes,
+  mergeEnvRows,
+  reportedEnvRows,
+  type EnvRow,
+} from "./envRows";
 
-export interface EnvRow {
-  key: string;
-  value: string;
-}
+export type { EnvRow };
 
 const props = defineProps<{
   modelValue: EnvRow[];
@@ -22,26 +27,28 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:modelValue": [rows: EnvRow[]];
+  /** 当前重复的键：非空时调用方应拦下保存 / 运行 */
+  "update:duplicates": [keys: string[]];
 }>();
 
 const rows = ref<EnvRow[]>([]);
+const duplicateIndexes = computed(() => duplicateEnvRowIndexes(rows.value));
 
+// 父组件回环：本地行原位保留，否则清空某个键后这一行会挪到末尾，输入焦点落到别的行上
 watch(
   () => props.modelValue,
-  (next) => {
-    // 保留正在编辑的空键行，避免外部 patch 冲掉刚点的「添加」
-    const blanks = rows.value.filter((r) => !r.key.trim());
-    rows.value = [...next, ...blanks];
-  },
+  (next) => setRows(mergeEnvRows(rows.value, next)),
   { immediate: true, deep: true },
 );
 
-function commit(next: EnvRow[]) {
+function setRows(next: EnvRow[]) {
   rows.value = next;
-  emit(
-    "update:modelValue",
-    next.filter((r) => r.key.trim()),
-  );
+  emit("update:duplicates", duplicateEnvKeys(next));
+}
+
+function commit(next: EnvRow[]) {
+  setRows(next);
+  emit("update:modelValue", reportedEnvRows(next));
 }
 
 function setRow(index: number, patch: Partial<EnvRow>) {
@@ -62,8 +69,10 @@ function removeRow(index: number) {
     <div v-for="(row, index) in rows" :key="index" class="row">
       <AppInput
         :model-value="row.key"
+        :class="{ invalid: duplicateIndexes.has(index) }"
         :placeholder="keyPlaceholder"
         :aria-label="keyPlaceholder"
+        :aria-invalid="duplicateIndexes.has(index) ? 'true' : undefined"
         autocomplete="off"
         @update:model-value="setRow(index, { key: $event })"
       />
@@ -100,6 +109,12 @@ function removeRow(index: number) {
   flex: 1;
   /* 允许收缩：窄栏里不被长值挤出新横向滚动 */
   min-width: 0;
+}
+
+/* 重复 KEY 的红框要压过 AppInput 自己的悬停描边 */
+.app-input.invalid,
+.app-input.invalid:hover:not(:disabled) {
+  border-color: var(--danger);
 }
 
 .shrink {

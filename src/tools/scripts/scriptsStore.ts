@@ -118,6 +118,19 @@ export const useScriptsStore = defineStore("scripts", () => {
     paramValues.value = next;
   }
 
+  /** schema 改了就清掉已删参数留下的值，免得日后再加同名参数时带着旧值 */
+  function pruneParamValues(schema: ScriptParamDef[]) {
+    const keys = new Set(schema.map((def) => def.key));
+    if (Object.keys(paramValues.value).every((key) => keys.has(key))) return;
+    paramValues.value = Object.fromEntries(
+      Object.entries(paramValues.value).filter(([key]) => keys.has(key)),
+    );
+    const doc = useScriptDocStore();
+    if (doc.draft) {
+      persistParamValues(doc.draft.id);
+    }
+  }
+
   /** 订阅别的窗口的增删改，首次刷新时建立、随 store 销毁：列表页被缓存，
    *  只靠页面挂载时刷新看不到别处的改动。 */
   let unlistenList: UnlistenFn | undefined;
@@ -235,6 +248,7 @@ export const useScriptsStore = defineStore("scripts", () => {
     createVenv,
     loadParamValues,
     persistParamValues,
+    pruneParamValues,
     setParamValue,
     setParamValues,
     openEditor,

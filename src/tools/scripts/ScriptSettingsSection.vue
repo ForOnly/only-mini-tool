@@ -18,13 +18,15 @@ import { useUnsavedLeaveGuard } from "@/composables/useUnsavedLeaveGuard";
 import ScriptVenvSection from "@/tools/scripts/ScriptVenvSection.vue";
 
 const { t } = useI18n();
-const { success, report } = useMessageStore();
+const { success, error, report } = useMessageStore();
 
 const pythonPath = ref("python");
 const defaultWorkspace = ref("");
 const envPrefix = ref("PARAM_");
 const activeVenv = ref("");
 const env = ref<EnvRow[]>([]);
+/** 环境变量编辑器里重复的 KEY：这些行没进表单，存下去会悄悄少一行 */
+const envDuplicateKeys = ref<string[]>([]);
 const busy = ref(false);
 
 /** 表单的保存投影；与最近一次加载 / 保存时的快照不一致即有未保存改动 */
@@ -64,6 +66,11 @@ async function load() {
 }
 
 async function onSave(): Promise<boolean> {
+  const duplicates = envDuplicateKeys.value;
+  if (duplicates.length) {
+    error(t("scripts.envDuplicateKeys", { keys: duplicates.join(", ") }));
+    return false;
+  }
   busy.value = true;
   try {
     await saveScriptsSettings(formValues());
@@ -130,6 +137,7 @@ onMounted(() => {
           :key-placeholder="t('scripts.envKey')"
           :value-placeholder="t('scripts.envValue')"
           @update:model-value="(rows) => (env = rows)"
+          @update:duplicates="(keys) => (envDuplicateKeys = keys)"
         />
       </div>
       <AppButton variant="primary" :disabled="busy" @click="onSave">

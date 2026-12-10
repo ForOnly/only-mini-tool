@@ -4,6 +4,7 @@
 //! 所以 message 只放被点名的东西（key、名称）或技术细节，不写整句提示。
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use crate::domain::{ScriptParamDef, ScriptParamType};
 use crate::errors::AppError;
@@ -46,6 +47,16 @@ pub fn validate_env_prefix(prefix: &str) -> Result<String, AppError> {
     };
     if !valid {
         return Err(AppError::coded("scripts.env_prefix_invalid", trimmed));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Workspace 校验：可空；非空必须是绝对路径——相对路径按应用进程的 cwd 解析，
+/// 安装版和便携版的启动位置不同，落到哪里不可预期。返回 trim 后的值。
+pub fn validate_workspace(path: &str) -> Result<String, AppError> {
+    let trimmed = path.trim();
+    if !trimmed.is_empty() && !Path::new(trimmed).is_absolute() {
+        return Err(AppError::coded("scripts.workspace_not_absolute", trimmed));
     }
     Ok(trimmed.to_string())
 }
@@ -190,6 +201,22 @@ mod tests {
                 code_of(validate_env_prefix(bad)),
                 "scripts.env_prefix_invalid",
                 "prefix {bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn workspace_must_be_absolute_when_set() {
+        assert_eq!(validate_workspace("").unwrap(), "");
+        assert_eq!(validate_workspace("  ").unwrap(), "");
+
+        let absolute = std::env::temp_dir().to_string_lossy().into_owned();
+        assert_eq!(validate_workspace(&absolute).unwrap(), absolute);
+
+        for bad in ["ws", "  ws\\demo  ", "C:demo", "\\rooted"] {
+            assert_eq!(
+                code_of(validate_workspace(bad)),
+                "scripts.workspace_not_absolute"
             );
         }
     }

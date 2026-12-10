@@ -55,6 +55,10 @@ function dto(overrides: Partial<ScriptDto> = {}): ScriptDto {
   };
 }
 
+function schemaParam(key: string): ScriptParamDef {
+  return { key, label: key, type: "string", required: false, options: [], passAs: "env" };
+}
+
 const storage = new Map<string, string>();
 
 describe("scriptsStore", () => {
@@ -163,6 +167,17 @@ describe("scriptsStore", () => {
     const store = useScriptsStore();
     await store.openEditor(1);
     expect(store.paramValues).toEqual({ name: "kept", limit: "5", debug: "false" });
+  });
+
+  it("参数从 schema 里删掉后清掉它的值，再添同名参数不带回旧值", async () => {
+    api.getScript.mockResolvedValue(dto({ id: 7 }));
+    const store = useScriptsStore();
+    await store.openEditor(7);
+    store.setParamValues({ limit: "10", debug: "true" });
+
+    store.pruneParamValues([schemaParam("limit")]);
+    expect(store.paramValues).toEqual({ limit: "10" });
+    expect(storage.get("scripts.params.7")).toBe(JSON.stringify({ limit: "10" }));
   });
 
   it("创建 venv 后刷新列表；失败时复位创建中状态", async () => {

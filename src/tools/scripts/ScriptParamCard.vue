@@ -58,7 +58,7 @@ const defaultOptions = computed<AppSelectOption[]>(() =>
 function onTypeChange(type: ScriptParamType) {
   emit("update:def", {
     type,
-    options: type === "select" ? (props.def.options.length ? props.def.options : [""]) : [],
+    options: type === "select" ? props.def.options : [],
     pathMode: type === "path" ? "file" : undefined,
   });
 }
@@ -89,7 +89,7 @@ function onTypeChange(type: ScriptParamType) {
           :model-value="def.key"
           :placeholder="t('scripts.paramKey')"
           :aria-label="t('scripts.paramKey')"
-          @update:model-value="emit('update:def', { key: $event })"
+          @update:model-value="emit('update:def', { key: $event.trim() })"
         />
       </label>
       <label class="field">
