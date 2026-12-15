@@ -47,7 +47,7 @@ mise run ci          # 本地对齐 CI（version + lint + format + test + build 
 mise run build       # 构建生产包（NSIS / MSI）
 mise run gen-types   # 从 Rust domain 导出 TypeScript 类型
 mise run bump -- --check # 检查version
-mise run release -- patch --git-tag --push   # 一键发版（bump + tag + push）
+mise run release -- patch --git-tag --push   # 一键发版（bump + 推分支 + 等远端 CI + tag 推送）
 ```
 
 也可直接使用 npm / cargo：
@@ -74,7 +74,7 @@ CI：push/PR → `master` 跑 [`.github/workflows/ci.yml`](.github/workflows/ci.
 **一键发版（推荐）**：
 
 ```bash
-npm run release:patch    # bump patch + commit + annotated tag + push 分支与 tag
+npm run release:patch    # bump patch + commit + 推分支，远端 CI 通过后打 tag 并推送
 npm run release:minor
 npm run release:major
 # 或
@@ -87,11 +87,11 @@ mise run release -- patch --git-tag --push
 npm run check:version                         # 校验四处一致
 npm run bump -- patch                         # 只改文件不 commit
 node scripts/bump-version.mjs patch --git-tag # commit + tag（不 push）
-node scripts/bump-version.mjs patch --git-tag --push  # tag 后 push
+node scripts/bump-version.mjs patch --git-tag --push  # 推分支，远端 CI 通过后打 tag 并推送
 ```
 
-- `--git-tag`：提交 `chore: release vX.Y.Z`（仅四个版本文件可脏）并打 annotated tag  
-- `--push`：必须与 `--git-tag` 同用；执行 `git push -u origin HEAD` 与 `git push origin vX.Y.Z`  
+- `--git-tag`：提交 `chore: release vX.Y.Z`（仅四个版本文件可脏）；不带 `--push` 时随即打 annotated tag  
+- `--push`：必须与 `--git-tag` 同用；先 `git push -u origin HEAD`，等该提交的远端 CI 通过（需要已登录的 GitHub CLI）后再原子推送 HEAD 与 tag。远端 CI 没通过就不会有 tag，修复后重跑同一条命令  
 - **勿用** `npm run bump -- … --tag`：npm 会吞掉 `--tag`，导致打不上 tag  
 
 推荐流程：`master` CI 绿 → `npm run release:patch` → Release workflow 产出 draft → 冒烟后 publish。细节见 [doc/技术实现文档.md](doc/技术实现文档.md) §7。

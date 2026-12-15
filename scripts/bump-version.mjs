@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 同步 package.json / package-lock.json / tauri.conf.json / Cargo.toml / Cargo.lock 的版本号，
- * 并在发版时做前置校验（工作区、分支、tag、本地 CI）与原子推送、断点续推。
+ * 并在发版时做前置校验（工作区、分支、tag、本地 CI）、等远端 CI 通过后再打 tag、原子推送、断点续推。
  *
  * 用法:
  *   node scripts/bump-version.mjs patch|minor|major
@@ -246,7 +246,7 @@ function runLocalCi() {
   execSync("npm run ci", { cwd: root, stdio: "inherit" });
 }
 
-function createReleaseCommitAndTag(version) {
+function createReleaseCommit(version) {
   execFileSync("git", ["add", ...VERSION_FILES], { cwd: root, stdio: "inherit" });
   const staged = execFileSync("git", ["diff", "--cached", "--name-only"], {
     cwd: root,
@@ -260,11 +260,78 @@ function createReleaseCommitAndTag(version) {
   } else {
     console.log("无版本文件变更，跳过 commit");
   }
+}
+
+function createTag(version) {
   execFileSync("git", ["tag", "-a", `v${version}`, "-m", `v${version}`], {
     cwd: root,
     stdio: "inherit",
   });
-  console.log(`\n已创建 tag v${version}`);
+  console.log(`已创建 tag v${version}`);
+}
+
+/** 先推分支：远端 CI 跑在这个提交上，通过了才打 tag。 */
+function pushBranch() {
+  console.log("\n推送分支 …");
+  try {
+    execFileSync("git", ["push", "-u", "origin", "HEAD"], { cwd: root, stdio: "inherit" });
+  } catch (err) {
+    console.error("\n推送分支失败（本地提交已保留，未打 tag）。网络恢复后重跑同一条命令即可。");
+    throw err;
+  }
+}
+
+/** 等远端 CI 给出结论。tag 一推出去就触发 Release，门禁要是在远端才失败，只能删 tag 重打。 */
+function ensureRemoteCi(version) {
+  const sha = gitRefCommit("HEAD");
+  const branch = currentBranch();
+  console.log(`\n等待远端 CI（${branch} @ ${sha.slice(0, 7)}）…`);
+  // 推送后 GitHub 稍晚才建 run，轮询直到出现
+  const findRun = () =>
+    execFileSync(
+      "gh",
+      [
+        "run",
+        "list",
+        "--workflow",
+        "ci.yml",
+        "--branch",
+        branch,
+        "--commit",
+        sha,
+        "--limit",
+        "1",
+        "--json",
+        "databaseId",
+        "--jq",
+        ".[0].databaseId",
+      ],
+      { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+  let failure = "远端 CI 未通过。";
+  try {
+    let runId = "";
+    for (let i = 0; i < 24 && !runId; i += 1) {
+      runId = findRun();
+      if (!runId) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+    }
+    if (runId) {
+      execFileSync("gh", ["run", "watch", runId, "--exit-status", "--interval", "20"], {
+        cwd: root,
+        stdio: "inherit",
+      });
+      return;
+    }
+    failure = "两分钟内没等到这次推送触发的 CI run。";
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      failure = "找不到 GitHub CLI（gh），无法确认远端 CI。";
+    }
+  }
+  console.error(failure);
+  console.error("tag 没有推送。处理后重跑同一条命令即可：");
+  console.error(`  node scripts/bump-version.mjs ${version} --git-tag --push`);
+  process.exit(1);
 }
 
 function pushRelease(version) {
@@ -285,7 +352,7 @@ function pushRelease(version) {
 
 function printUsage() {
   console.log(`用法:
-  npm run release:patch|minor|major                # 一键：门禁 + bump + git-tag + 原子推送
+  npm run release:patch|minor|major                # 一键：门禁 + bump + 推分支 + 等远端 CI + tag 推送
   npm run bump -- patch|minor|major|1.2.3-rc.1     # 仅改五处版本号
   node scripts/bump-version.mjs <ver> --git-tag [--push] [--skip-ci] [--allow-branch] [--dry-run]
   npm run bump -- --check                          # 校验五处版本号一致
@@ -351,19 +418,25 @@ function main() {
   if (dryRun) {
     console.log(`[dry-run] 当前 ${current} → 目标 ${next}`);
     if (resumePush) {
-      console.log(`[dry-run] 将直接续推：git push --atomic -u origin HEAD v${next}`);
+      console.log(`[dry-run] 将续推：推送分支、等远端 CI 通过，再原子推送 HEAD 与 v${next}`);
       return;
     }
     if (wantTag && !skipCi) console.log("[dry-run] 将执行本地门禁：npm run ci");
     if (next !== current) {
       console.log(`[dry-run] 将写入五处版本号并同步 Cargo.lock：${current} → ${next}`);
     }
-    if (wantTag) console.log(`[dry-run] 将提交并创建 tag v${next}`);
-    if (wantPush) console.log(`[dry-run] 将原子推送 origin HEAD 与 v${next}`);
+    if (wantTag) console.log("[dry-run] 将提交（有版本变更时）");
+    if (wantPush) {
+      console.log(`[dry-run] 将先推送分支、等远端 CI 通过，再创建 tag v${next} 并原子推送`);
+    } else if (wantTag) {
+      console.log(`[dry-run] 将创建 tag v${next}（不推送，不查远端 CI）`);
+    }
     return;
   }
 
   if (resumePush) {
+    pushBranch();
+    ensureRemoteCi(next);
     pushRelease(next);
     return;
   }
@@ -381,13 +454,16 @@ function main() {
   }
 
   if (wantTag) {
-    createReleaseCommitAndTag(next);
+    createReleaseCommit(next);
     if (wantPush) {
+      pushBranch();
+      ensureRemoteCi(next);
+      createTag(next);
       pushRelease(next);
     } else {
-      console.log("未加 --push。需要推送时：");
-      console.log(`  git push --atomic -u origin HEAD v${next}`);
-      console.log(`  或: node scripts/bump-version.mjs ${next} --git-tag --push`);
+      createTag(next);
+      console.log("未加 --push。需要推送时（会先等远端 CI 通过）：");
+      console.log(`  node scripts/bump-version.mjs ${next} --git-tag --push`);
     }
   } else {
     console.log("已写入五处 version。继续发版：");

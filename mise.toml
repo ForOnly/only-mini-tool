@@ -31,7 +31,7 @@ description = "同步 bump 五处 version（透传参数，如 patch --git-tag�
 run = "node scripts/bump-version.mjs"
 
 [tasks.release]
-description = "门禁 + bump + git-tag + 原子推送（例：mise run release -- patch --git-tag --push）"
+description = "门禁 + bump + 推分支 + 等远端 CI + tag 推送（例：mise run release -- patch --git-tag --push）"
 run = "node scripts/bump-version.mjs"
 
 [tasks.ci]
