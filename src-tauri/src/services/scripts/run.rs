@@ -37,6 +37,19 @@ pub struct ResolvedRunTarget {
     pub venv_python: Option<String>,
 }
 
+/// 运行登记的占用守卫：任何出口（含 panic 展开、future 被丢弃）都注销。
+/// 不注销的话，一次 panic 之后会一直报已有脚本在运行，直到重启应用。
+struct RunRegistration<'a> {
+    registry: &'a ScriptRunRegistry,
+    run_id: Uuid,
+}
+
+impl Drop for RunRegistration<'_> {
+    fn drop(&mut self) {
+        self.registry.unregister(&self.run_id);
+    }
+}
+
 impl ScriptsService {
     /// 取消当前运行（无运行时为无害空操作）。
     pub fn cancel_run() {
@@ -57,10 +70,9 @@ impl ScriptsService {
                 message: "a script is already running".into(),
             });
         };
+        let _registration = RunRegistration { registry, run_id };
 
-        let result = Self::run_registered(app, db, payload, token, on_output).await;
-        registry.unregister(&run_id);
-        result
+        Self::run_registered(app, db, payload, token, on_output).await
     }
 
     /// 某脚本的运行历史，新的在前。
@@ -272,5 +284,67 @@ async fn cleanup_orphan_run_scripts(run_dir: &Path) {
         if is_orphan {
             let _ = tokio::fs::remove_file(entry.path()).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 注册表是否空闲：登记再注销一次探测，不留痕迹。
+    fn is_free(registry: &ScriptRunRegistry) -> bool {
+        let probe = Uuid::new_v4();
+        let free = registry.try_register(probe).is_some();
+        registry.unregister(&probe);
+        free
+    }
+
+    fn register(registry: &ScriptRunRegistry, run_id: Uuid) -> RunRegistration<'_> {
+        registry
+            .try_register(run_id)
+            .expect("registry must be free before this phase");
+        RunRegistration { registry, run_id }
+    }
+
+    #[test]
+    fn run_registration_releases_on_scope_exit_and_on_panic() {
+        let registry = ScriptRunRegistry::default();
+        let run_id = Uuid::new_v4();
+
+        // 持有期间保持单飞，作用域正常结束即注销
+        let registration = register(&registry, run_id);
+        assert!(!is_free(&registry));
+        drop(registration);
+        assert!(is_free(&registry));
+
+        // panic 展开同样注销
+        let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _registration = register(&registry, run_id);
+            panic!("boom");
+        }));
+        assert!(unwind.is_err());
+        assert!(is_free(&registry));
+    }
+
+    #[tokio::test]
+    async fn run_registration_releases_when_future_is_dropped() {
+        // tokio::spawn 要求 'static：注册表交给测试进程，换取在任务里持有引用
+        let registry: &'static ScriptRunRegistry =
+            Box::leak(Box::new(ScriptRunRegistry::default()));
+        let run_id = Uuid::new_v4();
+        let _token = registry.try_register(run_id).expect("registry free");
+        let (started, started_rx) = tokio::sync::oneshot::channel::<()>();
+
+        let task = tokio::spawn(async move {
+            let _registration = RunRegistration { registry, run_id };
+            let _ = started.send(());
+            std::future::pending::<()>().await;
+        });
+        started_rx.await.expect("task started");
+
+        assert!(!is_free(registry));
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        assert!(is_free(registry));
     }
 }
