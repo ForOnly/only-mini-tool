@@ -7,6 +7,8 @@
 //!
 //! 全部 spawn 点（脚本运行、一次性捕获、杀树）只经本模块启动子进程。
 
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
@@ -77,6 +79,23 @@ pub async fn capture_once(
     }
 }
 
+/// 进程环境快照，作脚本运行与 venv 创建的 env 底座。
+/// 不用 `env::vars()`：它遇到非 Unicode 的键值会 panic，且 panic 发生在运行登记之后，
+/// 登记清不掉，之后会一直提示已有脚本在运行。这种键值按有损转换保留并记 warn。
+pub fn process_env() -> HashMap<String, String> {
+    std::env::vars_os()
+        .map(|(key, value)| (env_string(key), env_string(value)))
+        .collect()
+}
+
+fn env_string(raw: OsString) -> String {
+    raw.into_string().unwrap_or_else(|bad| {
+        let lossy = bad.to_string_lossy().into_owned();
+        tracing::warn!("[process] env entry is not valid Unicode, converted lossily: {lossy}");
+        lossy
+    })
+}
+
 /// 杀进程树：Windows `taskkill /T /F`；Unix SIGKILL（TERM 可被忽略）。
 /// 同步阻塞（taskkill 需数十到数百毫秒）：async 上下文经 `spawn_blocking` 调用，
 /// 持锁的调用方须放到锁外。快照后新生的孙进程存在枚举竞态，
@@ -109,6 +128,23 @@ mod tests {
     fn create_no_window_flag_value() {
         // Windows SDK 常量防手滑
         assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
+    }
+
+    #[test]
+    fn env_string_converts_invalid_unicode_lossily() {
+        #[cfg(windows)]
+        let raw = {
+            use std::os::windows::ffi::OsStringExt;
+            // 孤立的 UTF-16 代理项
+            OsString::from_wide(&[0x61, 0xD800, 0x62])
+        };
+        #[cfg(unix)]
+        let raw = {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0x61, 0xFF, 0x62])
+        };
+        assert_eq!(env_string(raw), "a\u{FFFD}b");
+        assert_eq!(env_string("ok".into()), "ok");
     }
 
     fn shell(line: &str) -> tokio::process::Command {

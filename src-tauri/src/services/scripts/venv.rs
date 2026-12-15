@@ -14,6 +14,7 @@ use crate::domain::{ScriptRunStatus, ScriptsSettingsBundle};
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
 use crate::infrastructure::filesystem::venvs_dir;
+use crate::infrastructure::process::process_env;
 use crate::repository::scripts::ScriptsRepo;
 use crate::services::python_env::PythonEnv;
 
@@ -118,12 +119,7 @@ impl ScriptsService {
             dir.display(),
             python
         );
-        let mut env = prepare::merge_env(
-            std::env::vars().collect(),
-            &settings.env,
-            &HashMap::new(),
-            &[],
-        );
+        let mut env = prepare::merge_env(process_env(), &settings.env, &HashMap::new(), &[]);
         prepare::ensure_stdio_utf8(&mut env);
 
         // cwd 取目标父目录（workspace 场景即 workspace 本身）；不存在则创建

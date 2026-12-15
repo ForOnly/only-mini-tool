@@ -1,6 +1,5 @@
 //! 运行编排 + 单飞策略：解析 cwd/venv → 准备临时脚本与参数模块 → 交给 runner 执行 → 落运行历史。
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -15,6 +14,7 @@ use crate::domain::{
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
 use crate::infrastructure::filesystem::scripts_run_dir;
+use crate::infrastructure::process::process_env;
 use crate::repository::script_runs::{NewScriptRun, ScriptRunsRepo};
 use crate::services::python_env::PythonEnv;
 
@@ -163,11 +163,12 @@ impl ScriptsService {
         let params_module_src = prepare::render_params_module(&script.params_schema, &effective);
         let guard = TempScriptGuard::create(&run_dir, &script.body, &params_module_src).await?;
 
-        let process_env: HashMap<String, String> = std::env::vars().collect();
-        let mut env = prepare::merge_env(process_env, &settings.env, &script.env, &projected.envs);
+        let mut env =
+            prepare::merge_env(process_env(), &settings.env, &script.env, &projected.envs);
         prepare::ensure_stdio_utf8(&mut env);
         prepare::ensure_unbuffered(&mut env);
-        // 生效 venv 时做注入式激活：脚本里再起 python / pip 会落到这个 venv，而不是全局环境
+        // 生效 venv 时做注入式激活：脚本里再起 pip 会落到这个 venv。按名字再起 python 除外——
+        // Windows 查找可执行文件先搜父进程所在目录（即基础解释器的目录），拿到的是基础解释器
         if let Some(python) = target.venv_python.as_deref() {
             // 解释器在 <venv>/Scripts/python.exe（python_env 的布局），上两级即 venv 根目录
             if let Some(root) = Path::new(python).parent().and_then(Path::parent) {
