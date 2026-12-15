@@ -19,6 +19,8 @@ tauri-plugin-dialog = "2"
 # 限定 2.4 线：2.5 起要求 tauri ^2.12，会把整套 tauri / wry / tao 一起升上去
 tauri-plugin-single-instance = "~2.4"
 tauri-plugin-window-state = "~2.4"
+# 限定 2.12 线：2.13 起同样要求 tauri ^2.12
+tauri-plugin-updater = "~2.12"
 # 在系统浏览器打开外链（OCR 配置页的密钥获取引导）
 tauri-plugin-opener = "~2.5"
 serde = { version = "1", features = ["derive"] }
@@ -43,6 +45,10 @@ portable-pty = "0.8"
 [[bin]]
 name = "export-ts"
 path = "src/bin/export_ts.rs"
+
+[dev-dependencies]
+# 门禁里校验 tauri.conf.json 的更新公钥；与更新插件锁定的是同一份
+minisign-verify = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"

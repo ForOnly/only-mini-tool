@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppIcon from "@/components/common/AppIcon.vue";
+import { useUpdaterStore } from "@/composables/updaterStore";
 import { useWindowControls } from "@/composables/useWindowControls";
 import { tools } from "@/tools/registry";
 import WindowControls from "@/shell/WindowControls.vue";
@@ -13,9 +14,16 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const { isMaximized, minimize, toggleMaximize, close } = useWindowControls();
+const updater = useUpdaterStore();
 
 const showSettings = computed(() => route.name !== "settings");
 const showBack = computed(() => route.name !== "home");
+const updateAvailable = computed(() => updater.status === "available");
+const settingsLabel = computed(() =>
+  updateAvailable.value
+    ? t("settings.updateBadge", { version: updater.version })
+    : t("settings.title"),
+);
 
 const backLabel = computed(() => (route.meta.tool ? t("shell.backHome") : t("settings.back")));
 
@@ -71,9 +79,10 @@ function goBack() {
       <AppButton
         v-if="showSettings"
         class="icon-btn"
+        :class="{ 'has-update': updateAvailable }"
         variant="ghost"
         icon
-        :label="t('settings.title')"
+        :label="settingsLabel"
         @click="router.push({ name: 'settings' })"
       >
         <AppIcon name="gear" />
@@ -152,6 +161,18 @@ function goBack() {
 
 .titlebar .icon-btn:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* 有新版本时在齿轮右上角挂一个点，点进设置页才看到细节 */
+.titlebar .icon-btn.has-update::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .leading .icon-btn {

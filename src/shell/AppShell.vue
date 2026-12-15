@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import GlassBackdrop from "@/components/common/GlassBackdrop.vue";
 import AppMessageHost from "@/components/common/AppMessageHost.vue";
 import { useMainCloseGuard } from "@/composables/useMainCloseGuard";
+import { useUpdaterStore } from "@/composables/updaterStore";
 import AppTitleBar from "@/shell/AppTitleBar.vue";
 
 const route = useRoute();
 const router = useRouter();
+const updater = useUpdaterStore();
 
 const {
   open: closeConfirmOpen,
@@ -17,6 +19,11 @@ const {
   confirm: confirmClose,
   cancel: cancelClose,
 } = useMainCloseGuard();
+
+// 启动后查一次更新：结果只落在齿轮角标和设置页，检查失败不弹提示
+onMounted(() => {
+  void updater.check();
+});
 
 // 进出工具舞台都即时切换：终端、编辑器不做淡入淡出。
 // Transition 的离场沿用新一次渲染的 name，所以要同时看来源和目标

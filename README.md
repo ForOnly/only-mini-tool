@@ -96,6 +96,17 @@ node scripts/bump-version.mjs patch --git-tag --push  # 推分支，远端 CI �
 
 推荐流程：`master` CI 绿 → `npm run release:patch` → Release workflow 产出 draft → 冒烟后 publish。细节见 [doc/技术实现文档.md](doc/技术实现文档.md) §7。
 
+### 自动更新与签名钥匙
+
+安装版内置自动更新。发版前要备好签名钥匙：
+
+1. `npm run tauri signer generate -- -w <私钥文件路径>` 生成一对钥匙，`<私钥文件路径>.pub` 的内容填进 [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json) 的 `plugins.updater.pubkey`。门禁里有测试校验它是合法的更新公钥，没填对 `cargo test` 会红
+2. 私钥文件的内容放进仓库 Secret `TAURI_SIGNING_PRIVATE_KEY`；生成时设了口令的话，口令放进 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+
+开了更新签名后，任何 `tauri build`（包括本地）都需要这两个环境变量，否则在打包阶段报错。私钥和口令丢失后无法补发，已装版本也更新不了，请另行备份。
+
+Release 会多出安装器的 zip 包和 `latest.json`；已安装的版本启动后从 `releases/latest/download/latest.json` 检查更新，所以**只有正式发布（非 draft）的 Release 才能被检查到**。便携版不自动更新，只在设置里引导去发布页下载。
+
 ## 目录结构（摘要）
 
 ```

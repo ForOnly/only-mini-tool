@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 
+import AboutSection from "@/settings/sections/AboutSection.vue";
 import AppearanceSection from "@/settings/sections/AppearanceSection.vue";
 import DebugSection from "@/settings/sections/DebugSection.vue";
 
@@ -16,6 +17,7 @@ const { t } = useI18n();
 
       <AppearanceSection />
       <DebugSection />
+      <AboutSection />
     </div>
   </section>
 </template>

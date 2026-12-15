@@ -28,6 +28,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // 可打开的外链在 capabilities 里按域名限定
         .plugin(tauri_plugin_opener::init())
+        // 更新包用 tauri.conf.json 里的公钥验签；签名私钥只在发版流水线里
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // 只记主窗口的位置 / 尺寸 / 最大化：子窗口 label 是动态的，记了也对不上
         .plugin(
             tauri_plugin_window_state::Builder::new()
@@ -99,6 +101,7 @@ pub fn run() {
             commands::get_logs_dir,
             commands::open_logs_dir,
             commands::open_devtools,
+            commands::is_installed_build,
             commands::recognize_image,
             commands::cancel_recognize,
             commands::get_ocr_settings,

@@ -6,6 +6,7 @@
   "permissions": [
     "core:default",
     "dialog:default",
+    "updater:default",
     "core:webview:allow-create-webview-window",
     "core:window:allow-start-dragging",
     "core:window:allow-minimize",
@@ -18,7 +19,11 @@
     "core:window:allow-set-focus",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://console.bce.baidu.com/**" }, { "url": "https://aistudio.baidu.com/**" }]
+      "allow": [
+        { "url": "https://console.bce.baidu.com/**" },
+        { "url": "https://aistudio.baidu.com/**" },
+        { "url": "https://github.com/ForOnly/only-mini-tool/**" }
+      ]
     }
   ]
 }

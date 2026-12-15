@@ -118,16 +118,31 @@ jobs:
             (New-Object System.Text.UTF8Encoding($false))
           )
 
+      - name: Check updater signing key
+        # 公钥写进了 tauri.conf.json，构建一定会给更新包签名；私钥缺失要是在编译完才报错，白等十几分钟
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Error "Repository secret TAURI_SIGNING_PRIVATE_KEY is not set: the update package cannot be signed."
+            exit 1
+          }
+
       - name: Build NSIS installer
         uses: tauri-apps/tauri-action@v0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: --bundles nsis -- --locked
 
-      - name: Package portable zip and checksums
+      - name: Package portable zip, update package and checksums
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $ver = "${{ steps.meta.outputs.tag }}".TrimStart("v")
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = $tag.TrimStart("v")
           $outDir = "release-out"
           $exe = "src-tauri/target/release/only-mini-tool.exe"
           if (-not (Test-Path $exe)) {
@@ -144,14 +159,44 @@ jobs:
           }
           Copy-Item $nsis.FullName -Destination $outDir
 
+          # 更新包是安装器的 zip，签名随构建产出；latest.json 给已装的版本指路
+          $updateName = "only-mini-tool_${ver}_x64-setup.nsis.zip"
+          $updateZip = "src-tauri/target/release/bundle/nsis/$updateName"
+          if (-not (Test-Path $updateZip) -or -not (Test-Path "$updateZip.sig")) {
+            Write-Error "Missing update package or its signature: $updateZip"
+            exit 1
+          }
+          Copy-Item $updateZip -Destination $outDir
+
           $sumPath = Join-Path (Resolve-Path $outDir).Path "SHA256SUMS.txt"
-          $lines = @($nsis.FullName, (Resolve-Path $zipPath).Path) | ForEach-Object {
+          $lines = @($nsis.FullName, (Resolve-Path $zipPath).Path, (Resolve-Path $updateZip).Path) | ForEach-Object {
             $h = (Get-FileHash -Algorithm SHA256 $_).Hash.ToLowerInvariant()
             "$h  $(Split-Path $_ -Leaf)"
           }
           [System.IO.File]::WriteAllText(
             $sumPath,
             ($lines -join "`n") + "`n",
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+
+          # 已装的版本按 windows-x86_64-nsis、再按 windows-x86_64 找更新包，两个键指向同一个文件
+          $outRoot = (Resolve-Path $outDir).Path
+          $platform = [ordered]@{
+            signature = (Get-Content "$updateZip.sig" -Raw).Trim()
+            url = "https://github.com/${{ github.repository }}/releases/download/$tag/$updateName"
+          }
+          $manifest = [ordered]@{
+            version = $ver
+            notes = [System.IO.File]::ReadAllText((Join-Path $outRoot "RELEASE_NOTES.md"), [System.Text.Encoding]::UTF8).Trim()
+            pub_date = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64-nsis" = $platform
+              "windows-x86_64" = $platform
+            }
+          }
+          [System.IO.File]::WriteAllText(
+            (Join-Path $outRoot "latest.json"),
+            ($manifest | ConvertTo-Json -Depth 5) + "`n",
             (New-Object System.Text.UTF8Encoding($false))
           )
 
@@ -162,6 +207,7 @@ jobs:
           path: |
             release-out/*.exe
             release-out/*.zip
+            release-out/latest.json
             release-out/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 1

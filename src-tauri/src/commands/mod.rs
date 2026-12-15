@@ -88,6 +88,13 @@ pub fn open_devtools(app: tauri::AppHandle, state: State<'_, AppState>) -> Resul
     Ok(())
 }
 
+/// 当前运行的是不是 NSIS 安装版：打包器把包类型写进了可执行文件，便携版和开发模式下都是 false。
+/// 只有安装版能原地升级，便携版只能引导去发布页。
+#[tauri::command]
+pub fn is_installed_build() -> bool {
+    tauri::utils::platform::bundle_type() == Some(tauri::utils::config::BundleType::Nsis)
+}
+
 #[tauri::command]
 pub async fn recognize_image(
     state: State<'_, AppState>,
@@ -174,5 +181,32 @@ fn require_debug(state: &State<'_, AppState>) -> Result<(), AppError> {
         Err(AppError::ValidationError {
             message: "debug mode is disabled".into(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use base64::Engine;
+
+    /// 配置出错时构建照样成功：端点写错要到应用启动才炸，公钥写错（占位符、粘贴不全）更是
+    /// 发出去的版本永远验签失败。两样都在门禁里拦。
+    #[test]
+    fn updater_config_is_accepted_and_pubkey_is_valid() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json"))
+            .expect("tauri.conf.json parses");
+        let updater = &config["plugins"]["updater"];
+
+        serde_json::from_value::<tauri_plugin_updater::Config>(updater.clone())
+            .expect("plugins.updater must parse as the updater plugin's Config");
+
+        let pubkey = updater["pubkey"]
+            .as_str()
+            .expect("plugins.updater.pubkey must be set");
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(pubkey)
+            .expect("pubkey must be the base64 text printed by `tauri signer generate`");
+        let text = String::from_utf8(decoded).expect("pubkey must be UTF-8 after decoding");
+        minisign_verify::PublicKey::decode(&text)
+            .expect("pubkey must be a valid updater public key");
     }
 }
