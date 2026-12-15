@@ -363,6 +363,7 @@ fn py_escape(raw: &str) -> String {
 /// 参数值的 Python 表达式（按 schema 类型）：
 /// string/select/path → 字符串字面量（path 包 `Path(...)`）；
 /// number → 整数优先 `int`，否则 `float`，NaN/Inf 特判 `float("nan")` 防 NameError；
+/// number / select 留空 → `None`（没填即未提供）；
 /// boolean → True/False。
 fn py_value_expr(def: &ScriptParamDef, raw: &str) -> String {
     match def.param_type {
@@ -373,6 +374,8 @@ fn py_value_expr(def: &ScriptParamDef, raw: &str) -> String {
                 "False".into()
             }
         }
+        // 字段默认值是 None 的，标注随之写成 Optional（见 py_type_expr）
+        ScriptParamType::Number | ScriptParamType::Select if raw.trim().is_empty() => "None".into(),
         ScriptParamType::Number => {
             let trimmed = raw.trim();
             if trimmed.parse::<i64>().is_ok() {
@@ -400,8 +403,9 @@ fn py_value_expr(def: &ScriptParamDef, raw: &str) -> String {
 }
 
 /// dataclass 字段的 Python 类型标注表达式。
+/// 可选的 number / select 没有默认值时，留空即 `None`，标注加 `Optional`。
 fn py_type_expr(def: &ScriptParamDef) -> String {
-    match def.param_type {
+    let base = match def.param_type {
         ScriptParamType::String | ScriptParamType::Path => {
             if matches!(def.param_type, ScriptParamType::Path) {
                 "Path".to_string()
@@ -415,6 +419,22 @@ fn py_type_expr(def: &ScriptParamDef) -> String {
             let opts: Vec<String> = def.options.iter().map(|o| py_escape(o)).collect();
             format!("Literal[{}]", opts.join(", "))
         }
+    };
+    let blank_is_none = !def.required
+        && matches!(
+            def.param_type,
+            ScriptParamType::Number | ScriptParamType::Select
+        )
+        && def
+            .default_value
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty();
+    if blank_is_none {
+        format!("Optional[{base}]")
+    } else {
+        base
     }
 }
 
@@ -428,7 +448,6 @@ pub fn render_params_module(
     let mut ordered: Vec<&ScriptParamDef> = schema.iter().collect();
     ordered.sort_by_key(|d| !d.required);
 
-    let mut needs_literal = false;
     let mut class_fields = String::new();
     let mut ctor_args = String::new();
 
@@ -439,9 +458,6 @@ pub fn render_params_module(
         } else {
             def.key.clone()
         };
-        if matches!(def.param_type, ScriptParamType::Select) {
-            needs_literal = true;
-        }
         let value = effective.get(&def.key).cloned().unwrap_or_default();
         let value_expr = py_value_expr(def, &value);
 
@@ -458,11 +474,6 @@ pub fn render_params_module(
         ctor_args.push_str(&format!("    {}={},\n", field_name, value_expr));
     }
 
-    let typing_import = if needs_literal {
-        "from typing import Literal, Union"
-    } else {
-        "from typing import Union"
-    };
     // 空 schema 也生成合法模块（空类体需 pass）
     let class_body = if class_fields.is_empty() {
         "    pass".to_string()
@@ -474,7 +485,7 @@ pub fn render_params_module(
         r#"# 由 only-mini-tool 运行时生成，勿手改（参数 schema → dataclass + 本次运行实例）。
 # 用法：from onlytool_params import params
 from dataclasses import dataclass
-{typing_import}
+from typing import Literal, Optional, Union
 from pathlib import Path
 
 
@@ -940,7 +951,53 @@ mod tests {
         // 头部契约与 frozen
         assert!(src.contains("from onlytool_params import params"));
         assert!(src.contains("@dataclass(frozen=True)"));
-        assert!(src.contains("from typing import Literal, Union"));
+        assert!(src.contains("from typing import Literal, Optional, Union"));
+    }
+
+    #[test]
+    fn render_params_module_blank_optional_number_and_select_are_none() {
+        // 可选的 number / select 没有默认值：留空即未提供，值是 None，标注是 Optional
+        let mut mode = def("mode", ScriptParamType::Select, ScriptParamPassAs::Env);
+        mode.options = vec!["a".into(), "b".into()];
+        let schema = vec![
+            def("count", ScriptParamType::Number, ScriptParamPassAs::Env),
+            mode,
+            def("name", ScriptParamType::String, ScriptParamPassAs::Env),
+            def("out", ScriptParamType::Path, ScriptParamPassAs::Env),
+        ];
+        let effective = effective_params(&schema, &HashMap::new());
+        let src = render_params_module(&schema, &effective);
+        assert!(src.contains("    count: Optional[Union[int, float]] = None"));
+        assert!(src.contains("    mode: Optional[Literal[\"a\", \"b\"]] = None"));
+        assert!(src.contains("    count=None,"));
+        assert!(src.contains("    mode=None,"));
+        // string 与 path 不在这次裁定里，保持原样
+        assert!(src.contains("    name: str = \"\""));
+        assert!(src.contains("    out: Path = Path(\"\")"));
+
+        // 有默认值的可选参数：留空回退默认值，标注不加 Optional
+        let mut limit = def("limit", ScriptParamType::Number, ScriptParamPassAs::Env);
+        limit.default_value = Some("10".into());
+        let mut kind = def("kind", ScriptParamType::Select, ScriptParamPassAs::Env);
+        kind.options = vec!["x".into(), "y".into()];
+        kind.default_value = Some("y".into());
+        let schema = vec![limit, kind];
+        let effective = effective_params(&schema, &HashMap::new());
+        let src = render_params_module(&schema, &effective);
+        assert!(src.contains("    limit: Union[int, float] = 10"));
+        assert!(src.contains("    limit=10,"));
+        assert!(src.contains("    kind: Literal[\"x\", \"y\"] = \"y\""));
+        assert!(src.contains("    kind=\"y\","));
+
+        // 必填的 number 由运行前校验保证非空，标注不加 Optional
+        let mut req = def("req", ScriptParamType::Number, ScriptParamPassAs::Env);
+        req.required = true;
+        let src = render_params_module(
+            std::slice::from_ref(&req),
+            &HashMap::from([("req".to_string(), "5".to_string())]),
+        );
+        assert!(src.contains("    req: Union[int, float]\n"));
+        assert!(src.contains("    req=5,"));
     }
 
     #[test]
@@ -949,7 +1006,7 @@ mod tests {
         let src = render_params_module(&[], &HashMap::new());
         assert!(src.contains("class Params:\n    pass\n"));
         assert!(src.contains("params = Params("));
-        assert!(src.contains("from typing import Union"));
+        assert!(src.contains("from typing import Literal, Optional, Union"));
 
         // number NaN/Inf 特判
         let mut n = def("n", ScriptParamType::Number, ScriptParamPassAs::Env);
