@@ -79,7 +79,7 @@ pub async fn capture_once(
     }
 }
 
-/// 进程环境快照，作脚本运行与 venv 创建的 env 底座。
+/// 进程环境快照，作脚本运行、探测的 env 底座。
 /// 不用 `env::vars()`：它遇到非 Unicode 的键值会 panic，且 panic 发生在运行登记之后，
 /// 登记清不掉，之后会一直提示已有脚本在运行。这种键值按有损转换保留并记 warn。
 pub fn process_env() -> HashMap<String, String> {
@@ -94,6 +94,84 @@ fn env_string(raw: OsString) -> String {
         tracing::warn!("[process] env entry is not valid Unicode, converted lossily: {lossy}");
         lossy
     })
+}
+
+/// 不区分大小写的覆盖：命中已有键就换成调用方的写法和新值。
+/// Windows 环境变量名不区分，脚本里的 `PATH` 要顶掉继承的 `Path`；两者并存时 Command
+/// 取哪个取决于遍历顺序，结果随机。
+pub fn set_env(env: &mut HashMap<String, String>, key: &str, value: &str) {
+    let existing = env.keys().find(|k| k.eq_ignore_ascii_case(key)).cloned();
+    if let Some(old) = existing {
+        env.remove(&old);
+    }
+    env.insert(key.to_string(), value.to_string());
+}
+
+/// env 未设 `key`（大小写不敏感）时注入默认值；进程、全局、脚本任一层显式设置则尊重原值。
+/// 大小写不敏感检查避免 Windows env block 产生仅大小写不同的重复键。
+pub fn default_env(env: &mut HashMap<String, String>, key: &str, value: &str) {
+    let unset = !env.keys().any(|k| k.eq_ignore_ascii_case(key));
+    if unset {
+        env.insert(key.to_string(), value.to_string());
+    }
+}
+
+/// 把目录前插到 PATH 最前面。PATH 没设过也能前插，不留多余的分隔符。
+pub fn prepend_path(env: &mut HashMap<String, String>, dir: &std::path::Path) {
+    let path_key = env
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case("PATH"))
+        .cloned()
+        .unwrap_or_else(|| "PATH".to_string());
+    let base = env.get(&path_key).map(String::as_str).unwrap_or("");
+    let dir = dir.to_string_lossy();
+    let path = if base.is_empty() {
+        dir.into_owned()
+    } else {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        format!("{dir}{sep}{base}")
+    };
+    set_env(env, &path_key, &path);
+}
+
+/// 子进程输出解码：UTF-8 优先，非 UTF-8 回退 GB18030（GBK/GB2319 超集，ASCII 透明）。
+///
+/// 中文 Windows 上 Python <3.15 的管道 stdio 编码是 cp936（PEP 686 前的默认），
+/// PowerShell 两个版本写管道也用控制台代码页；GBK 字节经 `from_utf8_lossy` 会变
+/// U+FFFD 混杂偶发有效对的乱码。
+/// 已知限制：混合编码流（GBK 输出混入子进程 UTF-8 原始字节）会被整体按
+/// GB18030 解码，UTF-8 段因此损坏——个人工具不做逐段探测。
+pub fn decode_output(bytes: &[u8]) -> String {
+    match String::from_utf8(bytes.to_vec()) {
+        Ok(text) => text,
+        Err(_) => encoding_rs::GB18030.decode(bytes).0.into_owned(),
+    }
+}
+
+/// PATH 上找到的第一个可执行文件（手工扫描，不 spawn：GUI 进程 spawn 会闪控制台窗）。
+pub fn first_on_path(file: &str) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(file))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Git 自带的 bash.exe：从 git.exe 的位置往上找 Git 安装目录（`cmd\git.exe` 或
+/// `mingw64\bin\git.exe`）。PATH 上的 bash 可能是 WSL 的启动器，进去后看不到 Windows 路径。
+pub fn git_bash() -> Option<std::path::PathBuf> {
+    let mut dir = first_on_path("git.exe")?.parent()?.to_path_buf();
+    for _ in 0..4 {
+        for candidate in [
+            dir.join("bin").join("bash.exe"),
+            dir.join("usr").join("bash.exe"),
+        ] {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        dir = dir.parent()?.to_path_buf();
+    }
+    None
 }
 
 /// 杀进程树：Windows `taskkill /T /F`；Unix SIGKILL（TERM 可被忽略）。
@@ -212,5 +290,24 @@ mod tests {
         .await
         .expect_err("missing program must fail");
         assert!(matches!(err, CaptureError::Spawn(_)));
+    }
+
+    #[test]
+    fn prepend_path_and_default_env_follow_windows_env_rules() {
+        let mut env = HashMap::from([("Path".to_string(), "C:\\Windows".to_string())]);
+        prepend_path(&mut env, std::path::Path::new(r"D:\tools"));
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        assert_eq!(env["Path"], format!(r"D:\tools{sep}C:\Windows"));
+
+        // PATH 没设过也能前插，不留多余的分隔符
+        let mut env = HashMap::new();
+        prepend_path(&mut env, std::path::Path::new(r"D:\tools"));
+        assert_eq!(env["PATH"], r"D:\tools");
+
+        // 任意大小写的显式设置都算设过，默认值不覆盖
+        let mut env = HashMap::from([("virtual_env".to_string(), "custom".to_string())]);
+        default_env(&mut env, "VIRTUAL_ENV", "x");
+        assert_eq!(env.len(), 1);
+        assert_eq!(env["virtual_env"], "custom");
     }
 }

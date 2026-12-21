@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 参数卡：常显标签 + 当前值；展开后编辑定义（key、类型、传参方式、必填、默认值、选项）。 */
+/** 参数卡：常显标签 + 当前值；展开后编辑定义（key、类型、传参方式、必填、默认值、选项、说明）。 */
 
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -21,6 +21,8 @@ const props = defineProps<{
   expanded: boolean;
   value?: string;
   invalid?: boolean;
+  /** 就地显示的校验提示 */
+  issue?: string;
 }>();
 
 const emit = defineEmits<{
@@ -32,19 +34,28 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const PARAM_TYPE_OPTIONS: AppSelectOption<ScriptParamType>[] = [
-  { value: "string", label: "string" },
-  { value: "number", label: "number" },
-  { value: "boolean", label: "boolean" },
-  { value: "select", label: "select" },
-  { value: "path", label: "path" },
+const PARAM_TYPES: ScriptParamType[] = [
+  "string",
+  "number",
+  "boolean",
+  "select",
+  "path",
+  "text",
+  "secret",
 ];
+const PASS_AS: ScriptParamPassAs[] = ["env", "arg", "stdin"];
 
-const PASS_AS_OPTIONS: AppSelectOption<ScriptParamPassAs>[] = [
-  { value: "env", label: "env" },
-  { value: "arg", label: "arg" },
-  { value: "stdin", label: "stdin" },
-];
+const typeOptions = computed<AppSelectOption<ScriptParamType>[]>(() =>
+  PARAM_TYPES.map((value) => ({ value, label: t(`scripts.paramType_${value}`) })),
+);
+
+/** secret 不能走命令行：那一项不给选 */
+const passAsOptions = computed<AppSelectOption<ScriptParamPassAs>[]>(() =>
+  PASS_AS.filter((value) => value !== "arg" || props.def.type !== "secret").map((value) => ({
+    value,
+    label: t(`scripts.passAs_${value}`),
+  })),
+);
 
 const pathModeOptions = computed<AppSelectOption<ScriptPathMode>[]>(() => [
   { value: "file", label: t("scripts.pathFile") },
@@ -52,15 +63,35 @@ const pathModeOptions = computed<AppSelectOption<ScriptPathMode>[]>(() => [
 ]);
 
 const defaultOptions = computed<AppSelectOption[]>(() =>
-  props.def.options.map((opt) => ({ value: opt, label: opt })),
+  props.def.options.filter((opt) => opt.trim()).map((opt) => ({ value: opt, label: opt })),
 );
 
+/** 数字输入框清空时给 undefined；没填完的负号、小数点取到的也是空串 */
+function optionalNumber(raw: string): number | undefined {
+  return raw.trim() === "" ? undefined : Number(raw);
+}
+
+function numberText(value: number | null | undefined): string {
+  return value == null ? "" : String(value);
+}
+
 function onTypeChange(type: ScriptParamType) {
-  emit("update:def", {
+  const patch: Partial<ScriptParamDef> = {
     type,
     options: type === "select" ? props.def.options : [],
     pathMode: type === "path" ? "file" : undefined,
-  });
+  };
+  // 范围只对 number 有意义；secret 不带默认值，也不走命令行
+  if (type !== "number") {
+    patch.min = undefined;
+    patch.max = undefined;
+    patch.step = undefined;
+  }
+  if (type === "secret") {
+    patch.default = undefined;
+    if (props.def.passAs === "arg") patch.passAs = "env";
+  }
+  emit("update:def", patch);
 }
 </script>
 
@@ -70,7 +101,7 @@ function onTypeChange(type: ScriptParamType) {
       <button type="button" class="toggle" :aria-expanded="expanded" @click="emit('toggle')">
         <AppIcon name="chevronRight" :size="14" class="chevron" :class="{ open: expanded }" />
         <span class="label">{{ def.label || def.key || "?" }}</span>
-        <em class="type">{{ def.type }}</em>
+        <em class="type">{{ t(`scripts.paramType_${def.type}`) }}</em>
         <span v-if="def.required" class="req" aria-hidden="true">*</span>
       </button>
       <ScriptParamValue
@@ -78,6 +109,7 @@ function onTypeChange(type: ScriptParamType) {
         :def="def"
         :model-value="value"
         :invalid="invalid"
+        :issue="issue"
         @update:model-value="(v) => emit('update:value', v)"
       />
     </div>
@@ -101,20 +133,31 @@ function onTypeChange(type: ScriptParamType) {
           @update:model-value="emit('update:def', { label: $event })"
         />
       </label>
+      <label class="field">
+        <span class="mini">{{ t("scripts.paramDescription") }}</span>
+        <AppInput
+          :model-value="def.description ?? ''"
+          :placeholder="t('scripts.paramDescriptionHint')"
+          :aria-label="t('scripts.paramDescription')"
+          @update:model-value="emit('update:def', { description: $event || undefined })"
+        />
+      </label>
       <div class="row2">
         <AppSelect
           :model-value="def.type"
-          :options="PARAM_TYPE_OPTIONS"
+          :options="typeOptions"
           :aria-label="t('scripts.paramType')"
           @update:model-value="onTypeChange"
         />
         <AppSelect
           :model-value="def.passAs"
-          :options="PASS_AS_OPTIONS"
+          :options="passAsOptions"
           :aria-label="t('scripts.paramPassAs')"
           @update:model-value="(passAs) => emit('update:def', { passAs })"
         />
       </div>
+      <p class="explain">{{ t(`scripts.paramTypeHint_${def.type}`) }}</p>
+      <p class="explain">{{ t(`scripts.passAsHint_${def.passAs}`) }}</p>
       <label class="check">
         <input
           type="checkbox"
@@ -123,53 +166,101 @@ function onTypeChange(type: ScriptParamType) {
         />
         {{ t("scripts.required") }}
       </label>
-      <!-- default：boolean 勾选、select 下拉（有选项时）、其余文本 -->
-      <label v-if="def.type === 'boolean'" class="check">
-        <input
-          type="checkbox"
-          :checked="def.default === 'true'"
-          @change="
-            emit('update:def', {
-              default: ($event.target as HTMLInputElement).checked ? 'true' : undefined,
-            })
-          "
-        />
-        {{ t("scripts.paramDefault") }}
-      </label>
-      <label v-else class="field">
-        <span class="mini">{{ t("scripts.paramDefault") }}</span>
-        <AppSelect
-          v-if="def.type === 'select' && def.options.length"
-          :model-value="def.default ?? ''"
-          :options="defaultOptions"
-          unset-label="—"
-          :aria-label="t('scripts.paramDefault')"
-          @update:model-value="(value) => emit('update:def', { default: value || undefined })"
-        />
-        <AppInput
-          v-else
-          :model-value="def.default ?? ''"
-          :placeholder="t('scripts.paramDefault')"
-          :aria-label="t('scripts.paramDefault')"
-          @update:model-value="emit('update:def', { default: $event || undefined })"
-        />
-      </label>
-      <label v-if="def.type === 'select'" class="field">
+      <!-- default：secret 没有；boolean 勾选、select 下拉（有选项时）、其余文本 -->
+      <template v-if="def.type !== 'secret'">
+        <label v-if="def.type === 'boolean'" class="check">
+          <input
+            type="checkbox"
+            :checked="def.default === 'true'"
+            @change="
+              emit('update:def', {
+                default: ($event.target as HTMLInputElement).checked ? 'true' : undefined,
+              })
+            "
+          />
+          {{ t("scripts.paramDefault") }}
+        </label>
+        <label v-else class="field">
+          <span class="mini">{{ t("scripts.paramDefault") }}</span>
+          <AppSelect
+            v-if="def.type === 'select' && defaultOptions.length"
+            :model-value="def.default ?? ''"
+            :options="defaultOptions"
+            unset-label="—"
+            :aria-label="t('scripts.paramDefault')"
+            @update:model-value="(value) => emit('update:def', { default: value || undefined })"
+          />
+          <AppInput
+            v-else
+            :multiline="def.type === 'text'"
+            :model-value="def.default ?? ''"
+            :placeholder="t('scripts.paramDefault')"
+            :aria-label="t('scripts.paramDefault')"
+            @update:model-value="emit('update:def', { default: $event || undefined })"
+          />
+        </label>
+      </template>
+      <!-- number 的范围与步长：只影响表单上的输入与校验 -->
+      <div v-if="def.type === 'number'" class="row3">
+        <label class="field">
+          <span class="mini">{{ t("scripts.paramMin") }}</span>
+          <AppInput
+            type="number"
+            :model-value="numberText(def.min)"
+            :aria-label="t('scripts.paramMin')"
+            @update:model-value="emit('update:def', { min: optionalNumber($event) })"
+          />
+        </label>
+        <label class="field">
+          <span class="mini">{{ t("scripts.paramMax") }}</span>
+          <AppInput
+            type="number"
+            :model-value="numberText(def.max)"
+            :aria-label="t('scripts.paramMax')"
+            @update:model-value="emit('update:def', { max: optionalNumber($event) })"
+          />
+        </label>
+        <label class="field">
+          <span class="mini">{{ t("scripts.paramStep") }}</span>
+          <AppInput
+            type="number"
+            :model-value="numberText(def.step)"
+            :aria-label="t('scripts.paramStep')"
+            @update:model-value="emit('update:def', { step: optionalNumber($event) })"
+          />
+        </label>
+      </div>
+      <div v-if="def.type === 'select'" class="options-editor">
         <span class="mini">{{ t("scripts.selectOptionsShort") }}</span>
-        <AppInput
-          :model-value="def.options.join(',')"
-          :placeholder="t('scripts.selectOptions')"
-          :aria-label="t('scripts.selectOptions')"
-          @update:model-value="
-            emit('update:def', {
-              options: $event
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean),
-            })
-          "
-        />
-      </label>
+        <ul class="options">
+          <li v-for="(option, index) in def.options" :key="index">
+            <AppInput
+              :model-value="option"
+              :aria-label="t('scripts.selectOption')"
+              @update:model-value="
+                emit('update:def', {
+                  options: def.options.map((item, i) => (i === index ? $event : item)),
+                })
+              "
+            />
+            <AppButton
+              variant="ghost"
+              class="shrink"
+              :aria-label="t('scripts.remove')"
+              @click="emit('update:def', { options: def.options.filter((_, i) => i !== index) })"
+            >
+              ×
+            </AppButton>
+          </li>
+        </ul>
+        <AppButton
+          variant="ghost"
+          class="add-option"
+          @click="emit('update:def', { options: [...def.options, ''] })"
+        >
+          {{ t("scripts.addOption") }}
+        </AppButton>
+      </div>
       <label v-if="def.type === 'path'" class="field">
         <span class="mini">{{ t("scripts.pathMode") }}</span>
         <AppSelect
@@ -305,6 +396,22 @@ function onTypeChange(type: ScriptParamType) {
   min-width: 0;
 }
 
+.row3 {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.row3 > .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.explain {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs, 12px);
+}
+
 .check {
   display: flex;
   align-items: center;
@@ -313,6 +420,37 @@ function onTypeChange(type: ScriptParamType) {
   font-size: var(--text-sm);
 }
 
+.options-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.options li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.options li > :deep(.app-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.shrink {
+  flex-shrink: 0;
+}
+
+.add-option,
 .remove {
   align-self: flex-end;
 }

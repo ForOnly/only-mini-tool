@@ -74,16 +74,17 @@ pub struct ShellSpawn {
 /// shell 启动命令与参数：编码统一 + venv 徽标提示符经**启动参数**注入
 /// （零 stdin 写入 = 零回显、零 400ms 拼接竞态）。
 /// PowerShell 系用 `-EncodedCommand`（base64 UTF-16LE，彻底绕开引号/花括号
-/// 转义，venv 名特殊字符也安全）；cmd 用 `/k`（命令本身不回显）。
-pub fn spawn_command(kind: &ShellKind, venv_name: Option<&str>) -> ShellSpawn {
+/// 转义）；cmd 用 `/k`（命令本身不回显）。`badge` 是 venv 型运行时的名称，
+/// None 表示不动提示符。
+pub fn spawn_command(kind: &ShellKind, badge: Option<&str>) -> ShellSpawn {
     match kind {
         ShellKind::Pwsh => ShellSpawn {
             program: PathBuf::from("pwsh.exe"),
-            args: ps_args(venv_name),
+            args: ps_args(badge),
         },
         ShellKind::Powershell => ShellSpawn {
             program: PathBuf::from("powershell.exe"),
-            args: ps_args(venv_name),
+            args: ps_args(badge),
         },
         ShellKind::Cmd => ShellSpawn {
             program: PathBuf::from("cmd.exe"),
@@ -96,12 +97,12 @@ pub fn spawn_command(kind: &ShellKind, venv_name: Option<&str>) -> ShellSpawn {
     }
 }
 
-fn ps_args(venv_name: Option<&str>) -> Vec<String> {
+fn ps_args(badge: Option<&str>) -> Vec<String> {
     vec![
         "-NoLogo".into(),
         "-NoExit".into(),
         "-EncodedCommand".into(),
-        encode_ps_bootstrap(venv_name),
+        encode_ps_bootstrap(badge),
     ]
 }
 
@@ -109,57 +110,59 @@ fn ps_args(venv_name: Option<&str>) -> Vec<String> {
 /// InputEncoding 在输入已重定向的场景会抛异常——try/catch 包裹（已知怪癖）。
 /// 已知残余：用户 profile 仍先执行，可能覆盖编码或 PATH（应用层不静改 profile 或 PATH）；
 /// 仅在启动时做一次只读检测，若 `python` 实际未落到当前 venv 则打印提示与按路径装包命令。
-fn ps_bootstrap(venv_name: Option<&str>) -> String {
+fn ps_bootstrap(badge: Option<&str>) -> String {
     let mut script = String::from(
         "[Console]::OutputEncoding=[Text.Encoding]::UTF8\ntry{[Console]::InputEncoding=[Text.Encoding]::UTF8}catch{}",
     );
-    if let Some(name) = venv_name {
-        // venv 徽标提示符（覆盖全局 prompt；写 global: 保证跨作用域生效）
+    if let Some(name) = badge {
+        // 名称先落进单引号字面量（单引号翻倍）：运行时名称是自由文本，
+        // 直接拼进双引号串的话，`$x`、反引号会被当表达式求值
         script.push_str(&format!(
-            "\nfunction global:prompt {{ \"({name}) $($PWD)> \" }}"
+            "\n$badge = '{}'\nfunction global:prompt {{ \"($badge) $($PWD)> \" }}",
+            name.replace('\'', "''")
         ));
         // 子作用域只读检测：不留临时变量、不动 PATH；仅当路径不直接命中时才调解释器确认
         // （区分 mise shim 转发与真实劫持），且跳过 WindowsApps 防弹商店别名。
-        script.push_str(&format!(
+        script.push_str(
             r#"
-& {{
-  if (-not $env:VIRTUAL_ENV) {{ return }}
-  try {{
+& {
+  if (-not $env:VIRTUAL_ENV) { return }
+  try {
     $expected = [IO.Path]::GetFullPath((Join-Path $env:VIRTUAL_ENV 'Scripts\python.exe'))
-    if (-not (Test-Path -LiteralPath $expected)) {{ return }}
+    if (-not (Test-Path -LiteralPath $expected)) { return }
     $cmd = Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1
     $actual = $null
-    if ($null -ne $cmd) {{
-      if ($cmd.CommandType -eq 'Application') {{
+    if ($null -ne $cmd) {
+      if ($cmd.CommandType -eq 'Application') {
         $src = [IO.Path]::GetFullPath($cmd.Source)
-        if ($src -eq $expected) {{ return }}
+        if ($src -eq $expected) { return }
         $actual = $src
-        if ($src -notlike '*\WindowsApps\python.exe') {{
-          try {{
+        if ($src -notlike '*\WindowsApps\python.exe') {
+          try {
             $exe = @($null | & $src -S -c 'import sys; print(sys.executable)' 2>$null) | Select-Object -Last 1
-            if ($exe -and ([IO.Path]::GetFullPath("$exe".Trim()) -eq $expected)) {{ return }}
-          }} catch {{}}
+            if ($exe -and ([IO.Path]::GetFullPath("$exe".Trim()) -eq $expected)) { return }
+          } catch {}
           $global:LASTEXITCODE = 0
-        }}
-      }} elseif ($cmd.CommandType -eq 'Alias') {{
+        }
+      } elseif ($cmd.CommandType -eq 'Alias') {
         $actual = "Alias ($($cmd.Definition))"
-      }} else {{
+      } else {
         $actual = "$($cmd.CommandType) $($cmd.Name)"
-      }}
-    }}
-    $shown = if ($actual) {{ $actual }} else {{ '(未找到)' }}
-    Write-Host "[提示] 当前 python 指向 ${{shown}}，并非虚拟环境 {name}（可能被 PowerShell 配置改写了 PATH）。" -ForegroundColor Yellow
+      }
+    }
+    $shown = if ($actual) { $actual } else { '(未找到)' }
+    Write-Host "[提示] 当前 python 指向 $shown，并非虚拟环境 $badge（可能被 PowerShell 配置改写了 PATH）。" -ForegroundColor Yellow
     Write-Host '当前环境装包：& "$env:VIRTUAL_ENV\Scripts\python.exe" -m pip install <包名>' -ForegroundColor Yellow
-  }} catch {{}}
-}}"#
-        ));
+  } catch {}
+}"#,
+        );
     }
     script
 }
 
 /// UTF-16LE + Base64 编码（-EncodedCommand 载荷格式）。
-pub fn encode_ps_bootstrap(venv_name: Option<&str>) -> String {
-    let script = ps_bootstrap(venv_name);
+pub fn encode_ps_bootstrap(badge: Option<&str>) -> String {
+    let script = ps_bootstrap(badge);
     let mut bytes = Vec::with_capacity(script.len() * 2);
     for unit in script.encode_utf16() {
         bytes.extend_from_slice(&unit.to_le_bytes());
@@ -188,42 +191,34 @@ pub fn build_command(
     cmd
 }
 
-/// venv 激活 env（注入式激活核心）：
-/// `VIRTUAL_ENV` + PATH 前插 Scripts/bin + `PYTHONUTF8=1`；
-/// cmd 侧另用 `PROMPT` 提示符徽标（PowerShell 的徽标由启动参数里的 prompt 函数实现，见 encode_ps_bootstrap）。
-pub fn venv_env(venv_root: &Path, venv_name: &str) -> HashMap<String, String> {
-    let base_path = std::env::var_os("PATH").unwrap_or_default();
-    venv_env_with_path(venv_root, venv_name, &base_path)
-}
-
-/// 纯函数版（可单测）：基于给定 PATH 组装激活 env。
-pub fn venv_env_with_path(
-    venv_root: &Path,
-    venv_name: &str,
+/// 运行时给终端的 env 覆盖项（注入式激活核心）：程序目录前插 PATH；程序在 venv 里时
+/// 再加 `VIRTUAL_ENV`、`PYTHONUTF8=1` 和 cmd 的 `PROMPT` 徽标
+/// （PowerShell 的徽标由启动参数里的 prompt 函数实现，见 encode_ps_bootstrap）。
+/// 这些键直接盖掉载荷里的同名项：venv 要真的生效，不能被载荷里的 VIRTUAL_ENV 带偏。
+/// 纯函数版（可单测）：基于给定 PATH 组装。
+pub fn runtime_env_with_path(
+    program_dir: &Path,
+    venv_root: Option<&Path>,
+    runtime_name: &str,
     base_path: &OsStr,
 ) -> HashMap<String, String> {
-    let scripts = if cfg!(windows) {
-        venv_root.join("Scripts")
-    } else {
-        venv_root.join("bin")
-    };
     let sep = if cfg!(windows) { ";" } else { ":" };
     let path = format!(
-        "{}{}{}",
-        scripts.to_string_lossy(),
-        sep,
+        "{}{sep}{}",
+        program_dir.to_string_lossy(),
         base_path.to_string_lossy()
     );
-    HashMap::from([
-        (
+    let mut env = HashMap::from([("PATH".to_string(), path)]);
+    if let Some(root) = venv_root {
+        env.insert(
             "VIRTUAL_ENV".to_string(),
-            venv_root.to_string_lossy().into_owned(),
-        ),
-        ("PATH".to_string(), path),
-        ("PYTHONUTF8".to_string(), "1".to_string()),
+            root.to_string_lossy().into_owned(),
+        );
+        env.insert("PYTHONUTF8".to_string(), "1".to_string());
         // cmd 启动时读取 PROMPT 环境变量；PowerShell 忽略之（其提示符走 prompt 函数）
-        ("PROMPT".to_string(), format!("({venv_name}) $P$G")),
-    ])
+        env.insert("PROMPT".to_string(), format!("({runtime_name}) $P$G"));
+    }
+    env
 }
 
 #[cfg(test)]
@@ -231,23 +226,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn venv_env_prepends_scripts_to_path() {
+    fn runtime_env_prepends_program_dir_and_activates_venv() {
         let base = OsStr::new(r"C:\Windows\System32;C:\Windows");
-        let env = venv_env_with_path(Path::new(r"D:\ws\.venv"), ".venv", base);
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let env = runtime_env_with_path(
+            Path::new(r"D:\ws\.venv\Scripts"),
+            Some(Path::new(r"D:\ws\.venv")),
+            ".venv",
+            base,
+        );
         assert_eq!(env.get("VIRTUAL_ENV").unwrap(), r"D:\ws\.venv");
-        if cfg!(windows) {
-            assert_eq!(
-                env.get("PATH").unwrap(),
-                r"D:\ws\.venv\Scripts;C:\Windows\System32;C:\Windows"
-            );
-            assert!(env.get("PROMPT").unwrap().starts_with("(.venv) "));
-        } else {
-            assert_eq!(
-                env.get("PATH").unwrap(),
-                "D:\\ws\\.venv/bin:C:\\Windows\\System32;C:\\Windows"
-            );
-        }
+        assert_eq!(
+            env.get("PATH").unwrap().as_str(),
+            format!(r"D:\ws\.venv\Scripts{sep}C:\Windows\System32;C:\Windows")
+        );
+        assert!(env.get("PROMPT").unwrap().starts_with("(.venv) "));
         assert_eq!(env.get("PYTHONUTF8").unwrap(), "1");
+
+        // 不在 venv 里的运行时只前插程序目录：不碰 VIRTUAL_ENV、提示符和编码
+        let plain = runtime_env_with_path(Path::new(r"D:\tools\node"), None, "node", base);
+        assert_eq!(
+            plain.get("PATH").unwrap().as_str(),
+            format!(r"D:\tools\node{sep}C:\Windows\System32;C:\Windows")
+        );
+        assert_eq!(plain.len(), 1);
     }
 
     #[test]
@@ -279,8 +281,14 @@ mod tests {
     #[test]
     fn ps_bootstrap_encoding_roundtrip() {
         use base64::Engine as _;
-        for venv in [None, Some("dev"), Some("a-b_9")] {
-            let encoded = encode_ps_bootstrap(venv);
+        for badge in [
+            None,
+            Some("dev"),
+            Some("a-b_9"),
+            Some("it's"),
+            Some(r#"`x$(y)""#),
+        ] {
+            let encoded = encode_ps_bootstrap(badge);
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&encoded)
                 .expect("valid base64");
@@ -294,15 +302,18 @@ mod tests {
             let script = String::from_utf16(&units).expect("utf-16 roundtrip");
             assert!(script.contains("[Console]::OutputEncoding=[Text.Encoding]::UTF8"));
             assert!(script.contains("[Console]::InputEncoding"));
-            match venv {
+            match badge {
                 Some(name) => {
+                    // 名称只以单引号字面量出现（单引号翻倍），不会被当成表达式求值
+                    let literal = format!("$badge = '{}'", name.replace('\'', "''"));
                     assert!(
-                        script.contains(&format!("({name})")),
-                        "venv badge in prompt: {name}"
+                        script.contains(&format!("{literal}\nfunction global:prompt")),
+                        "badge literal before prompt function: {literal}"
                     );
+                    assert!(script.contains("\"($badge) $($PWD)> \""));
                     assert!(
-                        script.contains(&format!("并非虚拟环境 {name}")),
-                        "venv mismatch notice mentions venv name: {name}"
+                        script.contains("并非虚拟环境 $badge"),
+                        "venv mismatch notice mentions the badge"
                     );
                     assert!(
                         script.contains(r#"$env:VIRTUAL_ENV\Scripts\python.exe"#),

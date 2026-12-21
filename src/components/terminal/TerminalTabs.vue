@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 多会话标签宿主：N 个 TerminalView 常驻（v-show，切标签不销毁）+「+」新建通用 shell。
- *  两种用法：内嵌（设置页展开区，addSession 按 venv 追加标签）/ 子窗口
+ *  两种用法：内嵌（设置页展开区，addSession 按运行时追加标签）/ 子窗口
  *  （attachOnlyIds 附着既有会话，或「+」新建）。标签关闭即销毁该会话（D3）。 */
 
 import { computed, onMounted, ref } from "vue";
@@ -16,7 +16,8 @@ interface TabDef {
   /** TerminalView sessionKey（登记表键）或 attachOnly 专用键 */
   key: string;
   title: string;
-  venv?: string;
+  /** 标签上的角标（运行时名） */
+  badge?: string;
   /** attachOnly 模式：直接附着的会话 id（不经登记表） */
   attachId?: string;
   config?: TerminalCreatePayload;
@@ -45,7 +46,7 @@ const tabItems = computed(() =>
   tabs.value.map((tab) => ({
     value: tab.key,
     label: tab.title,
-    badge: tab.venv,
+    badge: tab.badge,
     closable: true,
   })),
 );
@@ -56,19 +57,19 @@ async function addSession(
   key: string,
   config: TerminalCreatePayload,
   title: string,
-  venv?: string,
+  badge?: string,
 ): Promise<string> {
   const existing = tabs.value.find((tab) => tab.key === key);
   if (existing) {
     activeKey.value = key;
     return key;
   }
-  tabs.value.push({ key, title, venv, config });
+  tabs.value.push({ key, title, badge, config });
   activeKey.value = key;
   return key;
 }
 
-/** 「+」：新建通用 shell 会话（无 venv 激活）。标题用自增 seq（关中间标签不重号）。 */
+/** 「+」：新建通用 shell 会话（不带运行时）。标题用自增 seq（关中间标签不重号）。 */
 async function newTab() {
   seq += 1;
   await addSession(`shell:${seq}-${Date.now()}`, {}, `${t("terminal.tabTitle")} ${seq}`);

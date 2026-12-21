@@ -13,8 +13,8 @@ import ScriptParamCard from "@/tools/scripts/ScriptParamCard.vue";
 const props = defineProps<{
   schema: ScriptParamDef[];
   values: Record<string, string>;
-  /** 运行前校验没过的 key（必填未填） */
-  invalidKeys: Set<string>;
+  /** 点运行时没过校验的参数（必填没填、数值越界）：key → 就地提示 */
+  issues: Map<string, string>;
 }>();
 
 const emit = defineEmits<{
@@ -76,7 +76,8 @@ function removeParam(index: number) {
       :def="def"
       :expanded="expanded.has(index)"
       :value="values[def.key]"
-      :invalid="invalidKeys.has(def.key)"
+      :invalid="issues.has(def.key)"
+      :issue="issues.get(def.key)"
       @toggle="toggleParam(index)"
       @remove="removeParam(index)"
       @update:def="

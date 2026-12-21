@@ -22,6 +22,7 @@ const { PREVIEW_TAIL_CHARS, useScriptRunStore } = await import("./scriptRunStore
 
 function result(overrides: Partial<ScriptRunResult> = {}): ScriptRunResult {
   return {
+    runId: "run-1",
     exitCode: 0,
     status: "completed",
     durationMs: 1200,
@@ -40,31 +41,34 @@ function record(id: number, scriptId: number): ScriptRunRecord {
     durationMs: 1000,
     status: "completed",
     exitCode: 0,
-    venvRef: "dev",
+    runtimeRef: "dev",
     command: "python demo.py",
     params: { limit: "10" },
+    hasOutput: false,
   };
 }
 
-/** 接管 run_script：拿到 Channel 后由测试推送输出，结束时机也由测试决定 */
-function captureRun() {
-  let emit!: (event: ScriptRunEvent) => void;
-  let finish!: (value: ScriptRunResult) => void;
-  let fail!: (reason: unknown) => void;
+interface RunControl {
+  emit: (event: ScriptRunEvent) => void;
+  finish: (value: ScriptRunResult) => void;
+  fail: (reason: unknown) => void;
+}
+
+/** 接管 run_script：每次调用拿到一个 Channel，由测试推送输出，结束时机也由测试决定 */
+function captureRuns() {
+  const controls: RunControl[] = [];
   api.runScript.mockImplementation(
     (_payload: unknown, channel: { onmessage: (event: ScriptRunEvent) => void }) =>
       new Promise<ScriptRunResult>((resolve, reject) => {
-        emit = (event) => channel.onmessage(event);
-        finish = resolve;
-        fail = reject;
+        controls.push({
+          emit: (event) => channel.onmessage(event),
+          finish: resolve,
+          fail: reject,
+        });
       }),
   );
-  // 包一层：captureRun 返回时 run_script 还没被调用，不能直接取值
-  return {
-    emit: (event: ScriptRunEvent) => emit(event),
-    finish: (value: ScriptRunResult) => finish(value),
-    fail: (reason: unknown) => fail(reason),
-  };
+  // run_script 被调用后才能取到，按调用顺序编号
+  return (index: number) => controls[index];
 }
 
 describe("scriptRunStore", () => {
@@ -80,94 +84,141 @@ describe("scriptRunStore", () => {
 
   it("过程输出按帧合并进预览，结束后结果落地、运行态复位", async () => {
     const store = useScriptRunStore();
-    const io = captureRun();
+    const at = captureRuns();
     const running = store.run(1, { limit: "10" });
 
     expect(api.runScript).toHaveBeenCalledWith(
       { scriptId: 1, params: { limit: "10" } },
       expect.anything(),
     );
+    expect(store.isRunning(1)).toBe(true);
     expect(store.running).toBe(true);
+    expect(store.runningIds).toEqual([1]);
 
-    io.emit({ stream: "stdout", data: "a" });
-    io.emit({ stream: "stdout", data: "b" });
-    io.emit({ stream: "stderr", data: "e" });
-    expect(store.liveStdout).toBe(""); // 未到合帧间隔
+    at(0).emit({ stream: "stdout", data: "a" });
+    at(0).emit({ stream: "stdout", data: "b" });
+    at(0).emit({ stream: "stderr", data: "e" });
+    expect(store.stateOf(1).liveStdout).toBe(""); // 未到合帧间隔
     await vi.advanceTimersByTimeAsync(30);
-    expect(store.liveStdout).toBe("ab");
-    expect(store.liveStderr).toBe("e");
+    expect(store.stateOf(1).liveStdout).toBe("ab");
+    expect(store.stateOf(1).liveStderr).toBe("e");
 
     const done = result({ stdout: "ab", stderr: "e" });
-    io.finish(done);
+    at(0).finish(done);
     await expect(running).resolves.toBe(done);
+    expect(store.isRunning(1)).toBe(false);
     expect(store.running).toBe(false);
-    expect(store.lastRun).toEqual({ scriptId: 1, result: done });
+    expect(store.stateOf(1).result).toEqual(done);
+  });
+
+  it("不同脚本可以同时运行，输出各归各的", async () => {
+    const store = useScriptRunStore();
+    const at = captureRuns();
+    const first = store.run(1, {});
+    const second = store.run(2, {});
+    expect(api.runScript).toHaveBeenLastCalledWith({ scriptId: 2, params: {} }, expect.anything());
+    expect(store.runningIds).toEqual([1, 2]);
+
+    at(0).emit({ stream: "stdout", data: "one" });
+    at(1).emit({ stream: "stdout", data: "two" });
+    at(1).emit({ stream: "stderr", data: "err" });
+    await vi.advanceTimersByTimeAsync(30);
+    expect(store.stateOf(1).liveStdout).toBe("one");
+    expect(store.stateOf(1).liveStderr).toBe("");
+    expect(store.stateOf(2).liveStdout).toBe("two");
+    expect(store.stateOf(2).liveStderr).toBe("err");
+
+    // 先结束的那一个不影响另一个的运行态
+    const firstDone = result({ runId: "run-a", stdout: "one" });
+    at(0).finish(firstDone);
+    await expect(first).resolves.toBe(firstDone);
+    expect(store.isRunning(1)).toBe(false);
+    expect(store.isRunning(2)).toBe(true);
+    expect(store.running).toBe(true);
+    expect(store.runningIds).toEqual([2]);
+
+    at(1).finish(result({ runId: "run-b" }));
+    await second;
+    expect(store.running).toBe(false);
+    expect(store.runningIds).toEqual([]);
   });
 
   it("预览每路只留最近一段", async () => {
     const store = useScriptRunStore();
-    const io = captureRun();
+    const at = captureRuns();
     const running = store.run(1, {});
     const size = PREVIEW_TAIL_CHARS + 5000;
-    io.emit({ stream: "stdout", data: "x".repeat(size) });
+    at(0).emit({ stream: "stdout", data: "x".repeat(size) });
     await vi.advanceTimersByTimeAsync(30);
-    expect(store.liveStdout.length).toBe(PREVIEW_TAIL_CHARS);
-    io.finish(result());
+    expect(store.stateOf(1).liveStdout.length).toBe(PREVIEW_TAIL_CHARS);
+    at(0).finish(result());
     await running;
   });
 
   it("结束时还没到合帧间隔的残余输出也会落到预览", async () => {
     const store = useScriptRunStore();
-    const io = captureRun();
+    const at = captureRuns();
     const running = store.run(1, {});
-    io.emit({ stream: "stdout", data: "z" });
-    io.finish(result());
+    at(0).emit({ stream: "stdout", data: "z" });
+    at(0).finish(result());
     await running;
-    expect(store.liveStdout).toBe("z");
+    expect(store.stateOf(1).liveStdout).toBe("z");
   });
 
-  it("运行中按秒计时，结束后清零", async () => {
+  it("运行中按秒计时，结束后清零；没在跑的脚本没有用时", async () => {
     const store = useScriptRunStore();
-    const io = captureRun();
+    expect(store.elapsedOf(7)).toBeNull();
+    const at = captureRuns();
     const running = store.run(1, {});
     await vi.advanceTimersByTimeAsync(2000);
-    expect(store.elapsedSecs).toBe(2);
-    io.finish(result());
+    expect(store.elapsedOf(1)).toBe(2);
+    at(0).finish(result());
     await running;
-    expect(store.elapsedSecs).toBeNull();
+    expect(store.elapsedOf(1)).toBeNull();
   });
 
   it("启动失败（如参数校验）时复位运行态，上一次的结果保留", async () => {
     const store = useScriptRunStore();
-    const first = captureRun();
+    const at = captureRuns();
     const firstRun = store.run(1, {});
-    first.finish(result());
+    at(0).finish(result());
     await firstRun;
 
-    const second = captureRun();
     const secondRun = store.run(1, {});
-    second.fail({ code: "scripts.param_not_number", message: "n" });
+    at(1).fail({ code: "scripts.param_not_number", message: "n" });
     await expect(secondRun).rejects.toMatchObject({ code: "scripts.param_not_number" });
+    expect(store.isRunning(1)).toBe(false);
     expect(store.running).toBe(false);
-    expect(store.lastRun?.result).toEqual(result());
+    expect(store.stateOf(1).result).toEqual(result());
   });
 
   it("清空日志同时清掉预览", async () => {
     const store = useScriptRunStore();
-    const io = captureRun();
+    const at = captureRuns();
     const running = store.run(1, {});
-    io.emit({ stream: "stderr", data: "e" });
-    io.finish(result());
+    at(0).emit({ stream: "stderr", data: "e" });
+    at(0).finish(result());
     await running;
-    store.clearLog();
-    expect(store.lastRun).toBeNull();
-    expect(store.liveStderr).toBe("");
+    store.clearLog(1);
+    expect(store.stateOf(1).result).toBeNull();
+    expect(store.stateOf(1).liveStderr).toBe("");
   });
 
-  it("取消调用取消命令", async () => {
+  it("取消按脚本发命令；全部取消只管在跑的那些", async () => {
     api.cancelScriptRun.mockResolvedValue(undefined);
-    await useScriptRunStore().cancel();
-    expect(api.cancelScriptRun).toHaveBeenCalledTimes(1);
+    const store = useScriptRunStore();
+    await store.cancel(3);
+    expect(api.cancelScriptRun).toHaveBeenCalledWith(3);
+
+    const at = captureRuns();
+    const first = store.run(1, {});
+    const second = store.run(2, {});
+    await store.cancelAll();
+    expect(api.cancelScriptRun).toHaveBeenCalledWith(1);
+    expect(api.cancelScriptRun).toHaveBeenCalledWith(2);
+    at(0).finish(result());
+    at(1).finish(result());
+    await Promise.all([first, second]);
   });
 
   it("历史按脚本加载，迟到的旧脚本响应作废", async () => {

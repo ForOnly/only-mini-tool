@@ -10,12 +10,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use tauri::AppHandle;
-
 use crate::domain::{TerminalCreatePayload, TerminalInfo};
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
-use crate::services::python_env::PythonEnv;
+use crate::services::runtimes::{inspect_program, RuntimeService};
 pub use crate::services::terminal::session::{SessionSpawn, TerminalSession};
 
 /// 全局会话上限（防失控；超限提示用户关闭旧会话）。
@@ -63,18 +61,17 @@ impl TerminalRegistry {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// 创建会话：探测 shell → 解析 cwd/venv → env 组装 → PTY spawn → 注册。
+    /// 创建会话：探测 shell → 解析 cwd/运行时 → env 组装 → PTY spawn → 注册。
     /// `owner` = 创建窗口 label（子窗 attach 后经 attach_owner 移交）。
     pub fn create(
         &self,
-        app: &AppHandle,
         db: &Database,
         payload: TerminalCreatePayload,
         owner: &str,
     ) -> Result<TerminalInfo, AppError> {
         try_reserve(&mut self.lock())?;
 
-        let spawned = self.spawn_session(app, db, &payload);
+        let spawned = self.spawn_session(db, &payload);
         let mut state = self.lock();
         state.reserved = state.reserved.saturating_sub(1);
         match spawned {
@@ -95,7 +92,6 @@ impl TerminalRegistry {
 
     fn spawn_session(
         &self,
-        app: &AppHandle,
         db: &Database,
         payload: &TerminalCreatePayload,
     ) -> Result<Arc<TerminalSession>, AppError> {
@@ -108,30 +104,34 @@ impl TerminalRegistry {
             .unwrap_or_else(shell::detect_shell);
 
         let cwd = resolve_cwd(payload.cwd.as_deref())?;
-        let venv_ref = payload
-            .venv
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let venv_root = match venv_ref {
-            Some(name) => PythonEnv::venv_root_if_exists(app, db, name)?,
+        // 运行时 id 不存在就报错：静默跳过会让终端悄悄落回系统环境
+        let runtime = match payload.runtime_id {
+            Some(id) => Some(RuntimeService::get(db, id)?),
             None => None,
         };
 
-        // env 组装：载荷覆盖项 + venv 激活注入（venv 侧键胜出——VIRTUAL_ENV/PATH/PROMPT/PYTHONUTF8）；
-        // venv 目录不存在时整体跳过激活（含提示符徽标与启动检测，避免误读外部残留的 VIRTUAL_ENV）。
+        // env 组装：载荷覆盖项 + 运行时注入（PATH / VIRTUAL_ENV / PROMPT / PYTHONUTF8 由运行时一侧胜出）。
+        // 只有 venv 型运行时动提示符（徽标与启动检测），其他运行时不碰用户的提示符。
         let mut env_overlay = payload.env.clone().unwrap_or_default();
-        let active_venv = match (&venv_root, venv_ref) {
-            (Some(root), Some(name)) => {
-                for (key, value) in shell::venv_env(root, name) {
-                    env_overlay.insert(key, value);
+        let venv_badge = match &runtime {
+            Some(rt) => {
+                let info = inspect_program(&rt.program);
+                if let Some(dir) = &info.dir {
+                    let base_path = std::env::var_os("PATH").unwrap_or_default();
+                    let overlay = shell::runtime_env_with_path(
+                        dir,
+                        info.venv_root.as_deref(),
+                        &rt.name,
+                        &base_path,
+                    );
+                    env_overlay.extend(overlay);
                 }
-                Some(name)
+                info.venv_root.map(|_| rt.name.as_str())
             }
-            _ => None,
+            None => None,
         };
 
-        let spawn_cfg = shell::spawn_command(&kind, active_venv);
+        let spawn_cfg = shell::spawn_command(&kind, venv_badge);
         // 编码/提示符经启动参数注入（零回显）；init_commands 仅剩用户自定义
         // （会以敲入形式回显——显式 opt-in，文档注明）
         let init_commands = payload.init_commands.clone().unwrap_or_default();
@@ -144,7 +144,7 @@ impl TerminalRegistry {
             cols: payload.cols.unwrap_or(80).clamp(10, 500),
             rows: payload.rows.unwrap_or(24).clamp(4, 200),
             shell_label: kind.label(),
-            venv_label: active_venv.map(str::to_string),
+            runtime_label: runtime.map(|rt| rt.name),
             title: payload.title.clone(),
             init_commands,
         })
@@ -265,7 +265,7 @@ mod tests {
             cols: 20,
             rows: 5,
             shell_label: "test".into(),
-            venv_label: None,
+            runtime_label: None,
             title: None,
             init_commands: vec![],
         })

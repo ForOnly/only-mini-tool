@@ -1,84 +1,65 @@
 <script setup lang="ts">
-/** 左栏「配置」段：名称、描述、workspace、venv 绑定（旁带新建，建好即绑定）。 */
+/** 左栏「配置」段：名称、描述、workspace、语言、运行时绑定、超时覆盖与全局快捷键。
+ *  运行时下拉只列同语言的；不绑就是跟随语言默认，语言没有默认时给一行提示。 */
 
-import { storeToRefs } from "pinia";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppField from "@/components/common/AppField.vue";
-import AppIcon from "@/components/common/AppIcon.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
-import type { ScriptDto, ScriptVenvSummary } from "@/api/types";
-import { useMessageStore } from "@/composables/messageStore";
-import { useScriptsStore } from "@/tools/scripts/scriptsStore";
+import HotkeyRecorder from "@/components/common/HotkeyRecorder.vue";
+import type { LanguageDef, RuntimeDto, ScriptDto } from "@/api/types";
+import { languageLabel } from "@/tools/scripts/languages";
+import { timeoutInputText, timeoutMsFromInput } from "@/tools/scripts/timeout";
 
 const props = defineProps<{
   draft: ScriptDto;
-  /** 可绑定的 venv（含默认 workspace 的 .venv 条目） */
-  venvs: ScriptVenvSummary[];
-  venvsLoaded: boolean;
+  languages: LanguageDef[];
+  runtimes: RuntimeDto[];
 }>();
 
 const emit = defineEmits<{
   "update:draft": [value: ScriptDto];
-  /** 新建的 venv 名称——调用方据此绑定 */
-  created: [name: string];
 }>();
 
 const { t } = useI18n();
-const { success, report } = useMessageStore();
-const { createVenv } = useScriptsStore();
-const { creatingVenv } = storeToRefs(useScriptsStore());
 
-const VENV_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
-
-const adding = ref(false);
-const newName = ref("");
-
-const venvOptions = computed<AppSelectOption[]>(() =>
-  props.venvs.map((v) => {
-    const tag = v.workspace ? ` · ${t("scripts.venvWorkspaceTag")}` : "";
-    return {
-      value: v.name,
-      label: `${v.name}${v.pythonVersion ? ` (${v.pythonVersion})` : ""}${tag}`,
-    };
-  }),
+const languageOptions = computed<AppSelectOption[]>(() =>
+  props.languages.map((def) => ({ value: def.id, label: languageLabel(def, t) })),
 );
 
-/** 绑定的 venv 已不在列表里（被删）：下拉显示为空，用提示行说明。
- *  不做成一个「不存在」选项——Reka 只在选项挂载时登记一次文案，同名 venv 之后建出来，
- *  选项文案变了标签也不会刷新。 */
-const boundVenvMissing = computed(() => {
-  const bound = props.draft.venvName;
-  return !!bound && props.venvsLoaded && !props.venvs.some((v) => v.name === bound);
-});
+const sameLanguage = computed(() =>
+  props.runtimes.filter((rt) => rt.languageId === props.draft.languageId),
+);
+
+const runtimeOptions = computed<AppSelectOption[]>(() =>
+  sameLanguage.value.map((rt) => ({
+    value: String(rt.id),
+    label: rt.isDefault ? `${rt.name} · ${t("scripts.runtimeDefaultTag")}` : rt.name,
+  })),
+);
+
+/** 语言没有默认运行时、脚本也没绑：点运行会报错，配置区先说明 */
+const runtimeMissing = computed(
+  () => props.draft.runtimeId == null && !sameLanguage.value.some((rt) => rt.isDefault),
+);
 
 function patch(partial: Partial<ScriptDto>) {
   emit("update:draft", { ...props.draft, ...partial });
+}
+
+function onLanguageChange(languageId: string) {
+  // 绑定的运行时属于旧语言，带着保存会被拒
+  patch({ languageId, runtimeId: undefined });
 }
 
 async function pickWorkspace() {
   const selected = await open({ directory: true, multiple: false });
   if (typeof selected === "string") {
     patch({ workspacePath: selected });
-  }
-}
-
-async function onCreateVenv() {
-  const name = newName.value.trim();
-  if (!VENV_NAME_RE.test(name) || creatingVenv.value) return;
-  try {
-    await createVenv(name);
-    success(t("scripts.venvCreated"));
-    newName.value = "";
-    adding.value = false;
-    emit("created", name);
-  } catch (err) {
-    // 失败时保留输入，方便改名重试
-    report(err);
   }
 }
 </script>
@@ -106,46 +87,39 @@ async function onCreateVenv() {
         </AppButton>
       </div>
     </AppField>
-    <AppField compact :label="t('scripts.venvBind')" :hint="t('scripts.venvBindHint')">
-      <div class="row">
-        <AppSelect
-          :model-value="draft.venvName ?? ''"
-          :options="venvOptions"
-          :unset-label="t('scripts.venvFollowGlobal')"
-          @update:model-value="(venvName) => patch({ venvName: venvName || undefined })"
-        />
-        <AppButton
-          variant="ghost"
-          icon
-          class="shrink"
-          :label="t('scripts.venvCreateNew')"
-          :aria-expanded="adding"
-          @click="adding = !adding"
-        >
-          <AppIcon name="plus" />
-        </AppButton>
-      </div>
-    </AppField>
-    <p v-if="boundVenvMissing" class="warning">
-      {{ t("scripts.boundVenvMissing", { name: draft.venvName }) }}
-    </p>
-    <div v-if="adding" class="row">
-      <AppInput
-        v-model="newName"
-        :placeholder="t('scripts.venvNamePlaceholder')"
-        :aria-label="t('scripts.venvTitle')"
-        :disabled="creatingVenv"
-        @keydown.enter.prevent="onCreateVenv"
+    <AppField compact :label="t('scripts.language')">
+      <AppSelect
+        :model-value="draft.languageId"
+        :options="languageOptions"
+        @update:model-value="onLanguageChange"
       />
-      <AppButton
-        variant="ghost"
-        class="shrink"
-        :disabled="creatingVenv || !VENV_NAME_RE.test(newName.trim())"
-        @click="onCreateVenv"
-      >
-        {{ creatingVenv ? t("scripts.venvCreating") : t("scripts.venvCreate") }}
-      </AppButton>
-    </div>
+    </AppField>
+    <AppField compact :label="t('scripts.runtimeBind')">
+      <AppSelect
+        :model-value="draft.runtimeId == null ? '' : String(draft.runtimeId)"
+        :options="runtimeOptions"
+        :unset-label="t('scripts.runtimeFollowDefault')"
+        @update:model-value="(id) => patch({ runtimeId: id ? Number(id) : undefined })"
+      />
+    </AppField>
+    <AppField compact :label="t('scripts.timeout')" :hint="t('scripts.timeoutHint')">
+      <AppInput
+        type="number"
+        min="1"
+        max="86400"
+        step="1"
+        :model-value="timeoutInputText(draft.timeoutMs)"
+        :placeholder="t('scripts.timeoutFollowDefault')"
+        @update:model-value="patch({ timeoutMs: timeoutMsFromInput($event) })"
+      />
+    </AppField>
+    <AppField compact :label="t('scripts.hotkey')" :hint="t('scripts.hotkeyHint')">
+      <HotkeyRecorder
+        :model-value="draft.hotkey"
+        @update:model-value="patch({ hotkey: $event || undefined })"
+      />
+    </AppField>
+    <p v-if="runtimeMissing" class="warning">{{ t("scripts.runtimeMissingHint") }}</p>
   </div>
 </template>
 

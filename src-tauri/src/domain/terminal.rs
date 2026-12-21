@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// 终端会话创建载荷。venv 激活策略见 services/terminal/shell.rs（env 注入式）。
+/// 终端会话创建载荷。运行时的 PATH 前插与 venv 激活策略见 services/terminal/shell.rs（env 注入式）。
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, rename_all = "camelCase")]
@@ -30,10 +30,10 @@ pub struct TerminalCreatePayload {
     #[serde(default)]
     #[ts(optional)]
     pub init_commands: Option<Vec<String>>,
-    /// venv 引用（".venv" = 默认 workspace；命名 = venvs/<name>）；
-    /// 缺失则静默跳过激活（解析容错，与运行链一致）
-    #[ts(optional)]
-    pub venv: Option<String>,
+    /// 在这个运行时的环境里开终端：程序所在目录前插 PATH，venv 型运行时再做注入式激活；
+    /// 运行时不存在时报错（界面拿着的 id 已过期）
+    #[ts(optional, type = "number")]
+    pub runtime_id: Option<i64>,
     /// 展示用标题（标签/子窗口）
     #[ts(optional)]
     pub title: Option<String>,
@@ -48,8 +48,9 @@ pub struct TerminalInfo {
     /// 生效 shell 标签（"pwsh"/"powershell"/"cmd"/自定义路径）
     pub shell: String,
     pub cwd: String,
+    /// 生效的运行时名称
     #[ts(optional)]
-    pub venv: Option<String>,
+    pub runtime: Option<String>,
     #[ts(optional)]
     pub title: Option<String>,
     /// 创建时间（UNIX 秒，字符串承载避免 ts-rs i64→bigint）

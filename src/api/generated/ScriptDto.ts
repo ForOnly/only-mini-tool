@@ -3,6 +3,22 @@ import type { ScriptParamDef } from "./ScriptParamDef";
 
 export type ScriptDto = { id: number, name: string, description: string, body: string, workspacePath?: string, 
 /**
- * 绑定的 venv（None = 跟随全局链）。
+ * 所属语言（`languages.id`）
  */
-venvName?: string, env: { [key in string]?: string }, paramsSchema: Array<ScriptParamDef>, createdAt: string, updatedAt: string, };
+languageId: string, 
+/**
+ * 固定到列表最前
+ */
+pinned: boolean, 
+/**
+ * 绑定的全局快捷键（规范写法）；没绑为 None
+ */
+hotkey?: string, 
+/**
+ * 单脚本的超时覆盖（毫秒）；None = 跟随全局默认
+ */
+timeoutMs?: number, 
+/**
+ * 绑定的运行时（None = 跟随语言的默认运行时）
+ */
+runtimeId?: number, env: { [key in string]?: string }, paramsSchema: Array<ScriptParamDef>, createdAt: string, updatedAt: string, };

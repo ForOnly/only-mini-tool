@@ -22,6 +22,8 @@ const dto: ScriptDto = {
   name: "demo",
   description: "",
   body: "print(1)",
+  languageId: "python",
+  pinned: false,
   env: {},
   paramsSchema: [],
   createdAt: "",
@@ -44,7 +46,7 @@ describe("scriptCloseReasons", () => {
     expect(scriptCloseReasons()).toEqual([]);
 
     doc.draft!.body = "print(2)";
-    useScriptRunStore().running = true;
+    useScriptRunStore().stateOf(1).running = true;
     expect(scriptCloseReasons()).toEqual([
       "shell.closeConfirmUnsaved",
       "shell.closeConfirmRunning",

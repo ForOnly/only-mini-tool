@@ -21,14 +21,18 @@ function normalizeEnv(env: ScriptDto["env"] | undefined): { [key in string]?: st
   return out;
 }
 
-/** 脚本内容快照键（跨窗口变更比对用——全字段，比 updatedAt 秒级精度可靠）。 */
+/** 脚本内容快照键（跨窗口变更比对用——全字段，比 updatedAt 秒级精度可靠）。
+ *  固定状态不在里面：它不算内容变更，别处固定了当前脚本不该触发冲突裁决。 */
 export function snapshotKey(dto: ScriptDto): string {
   return JSON.stringify({
     name: dto.name,
     description: dto.description,
     body: dto.body,
     workspacePath: dto.workspacePath ?? "",
-    venvName: dto.venvName ?? "",
+    languageId: dto.languageId,
+    hotkey: dto.hotkey ?? null,
+    timeoutMs: dto.timeoutMs ?? null,
+    runtimeId: dto.runtimeId ?? null,
     env: dto.env,
     paramsSchema: dto.paramsSchema,
   });
@@ -41,7 +45,10 @@ export function toUpdate(d: ScriptDto): ScriptUpdate {
     description: d.description,
     body: d.body,
     workspacePath: d.workspacePath || undefined,
-    venvName: d.venvName || undefined,
+    languageId: d.languageId,
+    hotkey: d.hotkey ?? undefined,
+    timeoutMs: d.timeoutMs ?? undefined,
+    runtimeId: d.runtimeId ?? undefined,
     env: normalizeEnv(d.env),
     paramsSchema: d.paramsSchema,
   };
@@ -165,11 +172,12 @@ export const useScriptDocStore = defineStore("scriptDoc", () => {
     unlistenRemote?.();
   });
 
-  /** 运行期间编辑区要和正在跑的版本一致：这期间到达的远端改动先记账，运行结束后补同步 */
+  /** 当前脚本运行期间编辑区要和正在跑的版本一致：这期间到达的远端改动先记账，运行结束后补同步。
+   *  只看当前这个脚本——别的脚本在跑不影响它。 */
   const run = useScriptRunStore();
   let missedRemote = false;
   watch(
-    () => run.running,
+    () => (current.value ? run.isRunning(current.value.id) : false),
     (isRunning) => {
       if (!isRunning && missedRemote) {
         missedRemote = false;
@@ -184,7 +192,7 @@ export const useScriptDocStore = defineStore("scriptDoc", () => {
     const ownLabel = getCurrentWindow().label;
     void onAppEvent("script-changed", ({ scriptId, origin }) => {
       if (origin === ownLabel || scriptId !== current.value?.id) return;
-      if (run.running) {
+      if (run.isRunning(scriptId)) {
         missedRemote = true;
         return;
       }

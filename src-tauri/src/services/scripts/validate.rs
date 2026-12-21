@@ -6,14 +6,18 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use crate::domain::{ScriptParamDef, ScriptParamType};
+use crate::domain::{
+    ScriptParamDef, ScriptParamPassAs, ScriptParamType, MAX_SCRIPTS_TIMEOUT_MS,
+    MIN_SCRIPTS_TIMEOUT_MS,
+};
 use crate::errors::AppError;
+use crate::services::languages::params::is_python_keyword;
 
 /// param key 长度上限。
 const PARAM_KEY_MAX_LEN: usize = 64;
 
 /// 合法 param key：字母/下划线开头，仅 ASCII 字母数字下划线，长度 ≤64。
-/// 同时满足 env 注入（`PARAM_{大写}`）与 argv 选项（`--key`）的安全。
+/// 同时满足 env 注入（`PARAM_{大写}`）、argv 选项（`--key`）与各语言参数模块里当标识符用的安全。
 fn is_valid_param_key(key: &str) -> bool {
     let mut chars = key.chars();
     match chars.next() {
@@ -61,8 +65,25 @@ pub fn validate_workspace(path: &str) -> Result<String, AppError> {
     Ok(trimmed.to_string())
 }
 
-/// 保存时校验参数 schema：key 字符集/去重、select 必须有 options、default 与类型匹配。
-pub fn validate_params_schema(schema: &[ScriptParamDef]) -> Result<(), AppError> {
+/// 超时校验：1 秒到 24 小时。全局默认与单脚本覆盖共用，返回原值。
+pub fn validate_timeout_ms(timeout_ms: i64) -> Result<i64, AppError> {
+    if (MIN_SCRIPTS_TIMEOUT_MS..=MAX_SCRIPTS_TIMEOUT_MS).contains(&timeout_ms) {
+        Ok(timeout_ms)
+    } else {
+        Err(AppError::coded(
+            "scripts.timeout_invalid",
+            timeout_ms.to_string(),
+        ))
+    }
+}
+
+/// 保存时校验参数 schema：key 字符集/去重、select 必须有选项且没有空选项、default 与类型匹配、
+/// secret 不走命令行也不带默认值、number 的范围与步长自洽。
+/// `python_module`：参数模块是 Python dataclass 时字段名不能是 Python 关键字。
+pub fn validate_params_schema(
+    schema: &[ScriptParamDef],
+    python_module: bool,
+) -> Result<(), AppError> {
     let mut keys = HashSet::new();
     for def in schema {
         let key = def.key.trim();
@@ -72,22 +93,47 @@ pub fn validate_params_schema(schema: &[ScriptParamDef]) -> Result<(), AppError>
         if !is_valid_param_key(key) {
             return Err(AppError::coded("scripts.param_key_invalid", key));
         }
-        // Python 关键字拒绝（参数模块 dataclass 字段名合法性；存量数据防御性 codegen 加 _）
-        if super::prepare::is_python_keyword(key) {
+        if python_module && is_python_keyword(key) {
             return Err(AppError::coded("scripts.param_key_python_keyword", key));
         }
         if !keys.insert(key.to_string()) {
             return Err(AppError::coded("scripts.param_key_duplicate", key));
         }
-        if matches!(def.param_type, ScriptParamType::Select) && def.options.is_empty() {
-            return Err(AppError::coded("scripts.select_needs_options", key));
+        if matches!(def.param_type, ScriptParamType::Select) {
+            if def.options.is_empty() {
+                return Err(AppError::coded("scripts.select_needs_options", key));
+            }
+            if def.options.iter().any(|o| o.trim().is_empty()) {
+                return Err(AppError::coded("scripts.select_option_empty", key));
+            }
+        }
+        if matches!(def.param_type, ScriptParamType::Secret) {
+            // 命令行参数在进程列表里人人可见；默认值会随脚本定义落盘、随脚本包导出
+            if matches!(def.pass_as, ScriptParamPassAs::Arg) {
+                return Err(AppError::coded("scripts.secret_pass_as", key));
+            }
+            if def
+                .default_value
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+            {
+                return Err(AppError::coded("scripts.secret_default", key));
+            }
+        }
+        if matches!(def.param_type, ScriptParamType::Number) {
+            if matches!((def.min, def.max), (Some(min), Some(max)) if min > max) {
+                return Err(AppError::coded("scripts.number_range_invalid", key));
+            }
+            if matches!(def.step, Some(step) if !step.is_finite() || step <= 0.0) {
+                return Err(AppError::coded("scripts.number_step_invalid", key));
+            }
         }
         validate_default(def)?;
     }
     Ok(())
 }
 
-/// default 若存在必须与参数类型匹配（number 可解析、select 必须是选项之一）。
+/// default 若存在必须与参数类型匹配（number 可解析且在范围内、select 必须是选项之一）。
 fn validate_default(def: &ScriptParamDef) -> Result<(), AppError> {
     let Some(default) = def
         .default_value
@@ -98,9 +144,19 @@ fn validate_default(def: &ScriptParamDef) -> Result<(), AppError> {
         return Ok(());
     };
     match def.param_type {
-        ScriptParamType::Number if default.parse::<f64>().is_err() => {
-            return Err(AppError::coded("scripts.default_mismatch", &def.key));
-        }
+        ScriptParamType::Number => match default.parse::<f64>() {
+            Err(_) => {
+                return Err(AppError::coded("scripts.default_mismatch", &def.key));
+            }
+            Ok(value) => {
+                // NaN、无穷同任何比较都不成立，与越界一样对待
+                let inside = def.min.is_none_or(|min| value >= min)
+                    && def.max.is_none_or(|max| value <= max);
+                if !inside {
+                    return Err(AppError::coded("scripts.default_out_of_range", &def.key));
+                }
+            }
+        },
         ScriptParamType::Select if !def.options.iter().any(|o| o == default) => {
             return Err(AppError::coded("scripts.default_mismatch", &def.key));
         }
@@ -138,23 +194,12 @@ pub fn validate_run_params(
     Ok(())
 }
 
-/// 宽容布尔解析（表单值可能是 "true"/"false"，也可能来自 API 的 "1"/"yes"）。
-pub fn is_truthy(raw: &str) -> bool {
-    matches!(
-        raw.trim().to_ascii_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::ScriptParamPassAs;
 
-    fn def(
-        key: &str,
-        param_type: ScriptParamType,
-        pass_as: crate::domain::ScriptParamPassAs,
-    ) -> ScriptParamDef {
+    fn def(key: &str, param_type: ScriptParamType) -> ScriptParamDef {
         ScriptParamDef {
             key: key.into(),
             label: key.into(),
@@ -163,7 +208,11 @@ mod tests {
             default_value: None,
             options: Vec::new(),
             path_mode: None,
-            pass_as,
+            pass_as: ScriptParamPassAs::Env,
+            description: None,
+            min: None,
+            max: None,
+            step: None,
         }
     }
 
@@ -173,6 +222,10 @@ mod tests {
             AppError::Coded { code, .. } => code,
             other => panic!("expected coded error, got {other:?}"),
         }
+    }
+
+    fn check(schema: &[ScriptParamDef]) -> Result<(), AppError> {
+        validate_params_schema(schema, true)
     }
 
     #[test]
@@ -223,138 +276,113 @@ mod tests {
 
     #[test]
     fn param_key_charset_rules() {
-        assert!(validate_params_schema(&[def(
-            "a",
-            ScriptParamType::String,
-            crate::domain::ScriptParamPassAs::Env
-        )])
-        .is_ok());
-        assert!(validate_params_schema(&[def(
-            "_x9",
-            ScriptParamType::String,
-            crate::domain::ScriptParamPassAs::Env
-        )])
-        .is_ok());
+        assert!(check(&[def("a", ScriptParamType::String)]).is_ok());
+        assert!(check(&[def("_x9", ScriptParamType::String)]).is_ok());
         let long_key = "k".repeat(64);
-        assert!(validate_params_schema(&[def(
-            &long_key,
-            ScriptParamType::String,
-            crate::domain::ScriptParamPassAs::Env
-        )])
-        .is_ok());
+        assert!(check(&[def(&long_key, ScriptParamType::String)]).is_ok());
 
         for bad in ["9a", "my-key", "my key", "键", "a$b"] {
             assert_eq!(
-                code_of(validate_params_schema(&[def(
-                    bad,
-                    ScriptParamType::String,
-                    crate::domain::ScriptParamPassAs::Env
-                )])),
+                code_of(check(&[def(bad, ScriptParamType::String)])),
                 "scripts.param_key_invalid",
                 "key {bad:?} should be rejected"
             );
         }
         let over = "k".repeat(65);
         assert_eq!(
-            code_of(validate_params_schema(&[def(
-                &over,
-                ScriptParamType::String,
-                crate::domain::ScriptParamPassAs::Env
-            )])),
+            code_of(check(&[def(&over, ScriptParamType::String)])),
             "scripts.param_key_invalid"
         );
         assert_eq!(
-            code_of(validate_params_schema(&[def(
-                "",
-                ScriptParamType::String,
-                crate::domain::ScriptParamPassAs::Env
-            )])),
+            code_of(check(&[def("", ScriptParamType::String)])),
             "scripts.param_key_required"
         );
+        // Python 关键字只在参数模块是 Python dataclass 时才被拒
         assert_eq!(
-            code_of(validate_params_schema(&[def(
-                "class",
-                ScriptParamType::String,
-                crate::domain::ScriptParamPassAs::Env
-            )])),
+            code_of(check(&[def("class", ScriptParamType::String)])),
             "scripts.param_key_python_keyword"
         );
+        assert!(validate_params_schema(&[def("class", ScriptParamType::String)], false).is_ok());
     }
 
     #[test]
     fn duplicate_and_select_rules() {
-        let d = def(
-            "k",
-            ScriptParamType::String,
-            crate::domain::ScriptParamPassAs::Env,
-        );
+        let d = def("k", ScriptParamType::String);
         assert_eq!(
-            code_of(validate_params_schema(&[d.clone(), d])),
+            code_of(check(&[d.clone(), d])),
             "scripts.param_key_duplicate"
         );
 
-        let mut s = def(
-            "s",
-            ScriptParamType::Select,
-            crate::domain::ScriptParamPassAs::Env,
-        );
-        assert_eq!(
-            code_of(validate_params_schema(&[s.clone()])),
-            "scripts.select_needs_options"
-        );
+        let mut s = def("s", ScriptParamType::Select);
+        assert_eq!(code_of(check(&[s.clone()])), "scripts.select_needs_options");
+        s.options = vec!["a".into(), "  ".into()];
+        assert_eq!(code_of(check(&[s.clone()])), "scripts.select_option_empty");
         s.options = vec!["a".into(), "b".into()];
-        assert!(validate_params_schema(&[s]).is_ok());
+        assert!(check(&[s]).is_ok());
+    }
+
+    #[test]
+    fn secret_rules() {
+        let mut s = def("token", ScriptParamType::Secret);
+        assert!(check(&[s.clone()]).is_ok());
+
+        s.pass_as = ScriptParamPassAs::Arg;
+        assert_eq!(code_of(check(&[s.clone()])), "scripts.secret_pass_as");
+
+        s.pass_as = ScriptParamPassAs::Stdin;
+        s.default_value = Some("x".into());
+        assert_eq!(code_of(check(&[s.clone()])), "scripts.secret_default");
+        // 其它类型走命令行不受影响
+        assert!(check(&[def("name", ScriptParamType::Text)]).is_ok());
+    }
+
+    #[test]
+    fn number_range_and_step_rules() {
+        let mut n = def("n", ScriptParamType::Number);
+        n.min = Some(1.0);
+        n.max = Some(10.0);
+        n.step = Some(0.5);
+        assert!(check(&[n.clone()]).is_ok());
+
+        n.max = Some(0.0);
+        assert_eq!(code_of(check(&[n.clone()])), "scripts.number_range_invalid");
+        n.max = Some(10.0);
+        n.step = Some(0.0);
+        assert_eq!(code_of(check(&[n.clone()])), "scripts.number_step_invalid");
+
+        // 默认值要在范围内；NaN 与任何比较都不成立
+        n.step = None;
+        n.default_value = Some("11".into());
+        assert_eq!(code_of(check(&[n.clone()])), "scripts.default_out_of_range");
+        n.default_value = Some("nan".into());
+        assert_eq!(code_of(check(&[n.clone()])), "scripts.default_out_of_range");
+        n.default_value = Some("10".into());
+        assert!(check(&[n]).is_ok());
     }
 
     #[test]
     fn default_must_match_type() {
-        let mut n = def(
-            "n",
-            ScriptParamType::Number,
-            crate::domain::ScriptParamPassAs::Env,
-        );
+        let mut n = def("n", ScriptParamType::Number);
         n.default_value = Some("abc".into());
-        assert_eq!(
-            code_of(validate_params_schema(&[n.clone()])),
-            "scripts.default_mismatch"
-        );
+        assert_eq!(code_of(check(&[n.clone()])), "scripts.default_mismatch");
         n.default_value = Some("3.14".into());
-        assert!(validate_params_schema(&[n]).is_ok());
+        assert!(check(&[n]).is_ok());
 
-        let mut s = def(
-            "s",
-            ScriptParamType::Select,
-            crate::domain::ScriptParamPassAs::Env,
-        );
+        let mut s = def("s", ScriptParamType::Select);
         s.options = vec!["a".into(), "b".into()];
         s.default_value = Some("c".into());
-        assert_eq!(
-            code_of(validate_params_schema(&[s.clone()])),
-            "scripts.default_mismatch"
-        );
+        assert_eq!(code_of(check(&[s.clone()])), "scripts.default_mismatch");
         s.default_value = Some("b".into());
-        assert!(validate_params_schema(&[s]).is_ok());
+        assert!(check(&[s]).is_ok());
     }
 
     #[test]
     fn run_param_rules() {
-        let mut req = def(
-            "r",
-            ScriptParamType::String,
-            crate::domain::ScriptParamPassAs::Env,
-        );
+        let mut req = def("r", ScriptParamType::String);
         req.required = true;
-        let mut num = def(
-            "n",
-            ScriptParamType::Number,
-            crate::domain::ScriptParamPassAs::Env,
-        );
+        let mut num = def("n", ScriptParamType::Number);
         num.default_value = None;
-        let mut sel = def(
-            "s",
-            ScriptParamType::Select,
-            crate::domain::ScriptParamPassAs::Env,
-        );
+        let mut sel = def("s", ScriptParamType::Select);
         sel.options = vec!["a".into(), "b".into()];
         let schema = vec![req, num, sel];
 
@@ -388,15 +416,5 @@ mod tests {
             code_of(validate_run_params(&schema, &bad_opt)),
             "scripts.param_invalid_option"
         );
-    }
-
-    #[test]
-    fn truthy_values() {
-        for yes in ["1", "true", "TRUE", " yes ", "On"] {
-            assert!(is_truthy(yes));
-        }
-        for no in ["", "0", "false", "no", "off", "2"] {
-            assert!(!is_truthy(no));
-        }
     }
 }

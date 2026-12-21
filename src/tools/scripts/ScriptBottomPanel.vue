@@ -1,38 +1,44 @@
 <script setup lang="ts">
 /** 编辑页底栏：拖高手柄 + 标签头（日志 | 历史）+ 内容区。
- *  fill（运行视图）时占满编辑区：不设高度、不画手柄，「还原」回到编辑器。 */
+ *  fill（运行模式）时占满编辑区：不设高度、不画手柄。 */
 
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
+import type { ScriptRunRecord } from "@/api/types";
+import { getScriptRunOutput } from "@/api/scripts";
 import AppButton from "@/components/common/AppButton.vue";
-import AppIcon from "@/components/common/AppIcon.vue";
 import AppTabs from "@/components/common/AppTabs.vue";
+import { useMessageStore } from "@/composables/messageStore";
 import { usePersistedRef } from "@/composables/usePersistedRef";
 import ScriptLogPanel from "@/tools/scripts/ScriptLogPanel.vue";
 import ScriptRunHistoryPane from "@/tools/scripts/ScriptRunHistoryPane.vue";
 import { runDetailText, runStatusLabel } from "@/tools/scripts/runFormat";
-import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
+import { type RunSnapshot, useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
 
 const props = withDefaults(
   defineProps<{
     scriptId: number;
     running: boolean;
+    /** 占满编辑区（运行模式） */
     fill?: boolean;
+    /** 另存输出时的默认文件名 */
+    fileName?: string;
   }>(),
   {
     fill: false,
+    fileName: undefined,
   },
 );
 
 const emit = defineEmits<{
-  "update:fill": [value: boolean];
   rerun: [params: Record<string, string>];
   fillParams: [params: Record<string, string>];
 }>();
 
 const { t } = useI18n();
+const { report } = useMessageStore();
 
 const STORAGE_KEY = "scripts.logPanelHeight";
 const MIN_HEIGHT = 112;
@@ -55,9 +61,7 @@ const panelTabs = computed(() => [
 const run = useScriptRunStore();
 
 /** 日志头的状态行：运行中显示「运行中」，结束后是状态、退出码、耗时 */
-const lastResult = computed(() =>
-  run.lastRun?.scriptId === props.scriptId ? run.lastRun.result : null,
-);
+const lastResult = computed(() => run.stateOf(props.scriptId).result);
 const statusText = computed(() => {
   if (props.running) return t("scripts.runRunning");
   const result = lastResult.value;
@@ -68,6 +72,35 @@ const statusText = computed(() => {
   ].join(" · ");
 });
 const statusKind = computed(() => (props.running ? "running" : (lastResult.value?.status ?? "")));
+
+/** 从历史里打开的那次输出：显示在日志页签里，新一轮运行开始时自动关掉 */
+const snapshot = ref<RunSnapshot | null>(null);
+
+async function showSnapshot(record: ScriptRunRecord) {
+  if (!record.runId) return;
+  try {
+    const output = await getScriptRunOutput(record.runId);
+    snapshot.value = { record, output };
+    activeTab.value = "log";
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** 活动面板点进来：按 run id 找到那条记录并打开它的输出；记录已经删了就只看最新的 */
+function showRunOutput(runId: string) {
+  const record = run.history.find((row) => row.runId === runId);
+  if (record) void showSnapshot(record);
+}
+
+defineExpose({ showRunOutput });
+
+watch(
+  () => props.running,
+  (isRunning) => {
+    if (isRunning) snapshot.value = null;
+  },
+);
 
 function parentHeight(): number {
   const parent = rootEl.value?.parentElement;
@@ -125,41 +158,31 @@ const {
       <span v-if="statusText" class="status" :class="statusKind">{{ statusText }}</span>
       <div class="tools">
         <AppButton
-          v-if="activeTab === 'log'"
+          v-if="activeTab === 'log' && !snapshot"
           variant="ghost"
           :disabled="running || !lastResult"
-          @click="run.clearLog()"
+          @click="run.clearLog(scriptId)"
         >
           {{ t("scripts.logClear") }}
-        </AppButton>
-        <AppButton
-          v-if="fill"
-          variant="ghost"
-          icon
-          :label="t('scripts.runViewExit')"
-          @click="emit('update:fill', false)"
-        >
-          <AppIcon name="restore" />
-        </AppButton>
-        <AppButton
-          v-else
-          variant="ghost"
-          icon
-          :label="t('scripts.runViewEnter')"
-          @click="emit('update:fill', true)"
-        >
-          <AppIcon name="maximize" />
         </AppButton>
       </div>
     </header>
     <div class="content">
-      <ScriptLogPanel v-show="activeTab === 'log'" :script-id="scriptId" :running="running" />
+      <ScriptLogPanel
+        v-show="activeTab === 'log'"
+        :script-id="scriptId"
+        :running="running"
+        :file-name="fileName"
+        :snapshot="snapshot"
+        @close-snapshot="snapshot = null"
+      />
       <ScriptRunHistoryPane
         v-show="activeTab === 'history'"
         :script-id="scriptId"
         :running="running"
         @rerun="(params) => emit('rerun', params)"
         @fill="(params) => emit('fillParams', params)"
+        @show-output="showSnapshot"
       />
     </div>
   </aside>

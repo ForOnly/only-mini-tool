@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/** 运行历史：每次运行一条（时间、状态、退出码、耗时、生效 venv），展开看命令与参数。
- *  重跑 / 填入参数要经页面（涉及保存与运行）；删除、清空、复制在本组件内完成。 */
+/** 运行历史：每次运行一条（时间、状态、退出码、耗时、生效运行时），展开看命令与参数。
+ *  保存过输出的可以回看那次的输出。重跑 / 填入参数要经页面（涉及保存与运行）；
+ *  删除、清空、复制在本组件内完成。 */
 
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -21,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   rerun: [params: Record<string, string>];
   fill: [params: Record<string, string>];
+  showOutput: [record: ScriptRunRecord];
 }>();
 
 const { t } = useI18n();
@@ -113,9 +115,16 @@ async function clearAll() {
               <span class="meta">
                 {{ runDetailText(record.status, record.exitCode, record.durationMs) }}
               </span>
-              <span v-if="record.venvRef" class="venv">{{ record.venvRef }}</span>
+              <span v-if="record.runtimeRef" class="runtime">{{ record.runtimeRef }}</span>
             </button>
             <div class="actions">
+              <AppButton
+                v-if="record.hasOutput && record.runId"
+                variant="ghost"
+                @click="emit('showOutput', record)"
+              >
+                {{ t("scripts.showOutput") }}
+              </AppButton>
               <AppButton
                 variant="ghost"
                 :disabled="running"
@@ -283,7 +292,7 @@ async function clearAll() {
   white-space: nowrap;
 }
 
-.venv {
+.runtime {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

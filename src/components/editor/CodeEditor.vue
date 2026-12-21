@@ -9,12 +9,13 @@ import { useI18n } from "vue-i18n";
 import type { IDisposable, editor } from "monaco-editor/esm/vs/editor/editor.api";
 
 import { useAppearanceStore } from "@/composables/appearanceStore";
-import { ensureLanguage, loadMonaco } from "@/components/editor/monacoLoader";
+import { ensureLanguage, loadMonaco, type MonacoModule } from "@/components/editor/monacoLoader";
 import { defineOnlyThemes, themeNameFor, watchMonacoTheme } from "@/components/editor/monacoThemes";
 
 const props = withDefaults(
   defineProps<{
     modelValue: string;
+    /** Monaco 语言 id；可以改，组件会跟着切高亮 */
     language: string;
     options?: editor.IStandaloneEditorConstructionOptions;
     /** 开启 Ctrl+Enter → run 事件（会盖掉 Monaco 默认的「下方插入行」） */
@@ -38,6 +39,7 @@ const { appearance } = storeToRefs(useAppearanceStore());
 const host = ref<HTMLDivElement | null>(null);
 const loadError = ref<string | null>(null);
 let codeEditor: editor.IStandaloneCodeEditor | null = null;
+let monacoModule: MonacoModule | null = null;
 let saveAction: IDisposable | null = null;
 let runAction: IDisposable | null = null;
 let stopThemeWatch: (() => void) | null = null;
@@ -74,6 +76,7 @@ onMounted(async () => {
   try {
     const [m] = await Promise.all([loadMonaco(), ensureLanguage(props.language)]);
     defineOnlyThemes(m);
+    monacoModule = m;
     const scheme = appearance.value?.resolved ?? "light";
     codeEditor = m.editor.create(host.value, {
       ...BASE_OPTIONS,
@@ -126,6 +129,23 @@ watch(
         ],
         () => null,
       );
+    }
+  },
+);
+
+watch(
+  () => props.language,
+  async (language) => {
+    const model = codeEditor?.getModel();
+    if (!model || !monacoModule) return;
+    try {
+      await ensureLanguage(language);
+      // 等待语法包期间编辑器可能已销毁
+      if (codeEditor?.getModel() === model) {
+        monacoModule.editor.setModelLanguage(model, language || "plaintext");
+      }
+    } catch (err) {
+      console.error("[monaco] language switch failed:", err);
     }
   },
 );

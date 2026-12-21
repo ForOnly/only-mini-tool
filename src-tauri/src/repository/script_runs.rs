@@ -10,13 +10,19 @@ pub const KEEP_PER_SCRIPT: usize = 100;
 
 /// 新增一条运行记录所需的内容。
 pub struct NewScriptRun {
+    /// 输出快照按它存放；迁移前的旧记录没有
+    pub run_id: Option<String>,
     pub duration_ms: u64,
     pub status: crate::domain::ScriptRunStatus,
     pub exit_code: Option<i32>,
-    pub venv_ref: Option<String>,
+    pub runtime_ref: Option<String>,
     pub command: String,
     pub params: HashMap<String, String>,
 }
+
+const COLUMNS: &str =
+    "id, script_id, run_id, started_at, duration_ms, status, exit_code, runtime_ref,
+                      command, params_json";
 
 pub struct ScriptRunsRepo;
 
@@ -35,15 +41,16 @@ impl ScriptRunsRepo {
         let duration_secs = (run.duration_ms + 500) / 1000;
         conn.execute(
             "INSERT INTO script_runs
-                 (script_id, started_at, duration_ms, status, exit_code, venv_ref, command, params_json)
-             VALUES (?1, datetime('now', printf('-%d seconds', ?2)), ?3, ?4, ?5, ?6, ?7, ?8)",
+                 (script_id, run_id, started_at, duration_ms, status, exit_code, runtime_ref, command, params_json)
+             VALUES (?1, ?2, datetime('now', printf('-%d seconds', ?3)), ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 script_id,
+                run.run_id,
                 i64::try_from(duration_secs).unwrap_or(i64::MAX),
                 i64::try_from(run.duration_ms).unwrap_or(i64::MAX),
                 run.status.as_str(),
                 run.exit_code,
-                run.venv_ref,
+                run.runtime_ref,
                 run.command,
                 params_json,
             ],
@@ -66,14 +73,12 @@ impl ScriptRunsRepo {
         })
     }
 
-    /// 某脚本的运行记录，新的在前。
+    /// 某脚本的运行记录，新的在前。`has_output` 由调用方按快照文件是否存在补上。
     pub fn list(conn: &Connection, script_id: i64) -> Result<Vec<ScriptRunRecord>, AppError> {
         let mut stmt = conn
-            .prepare(
-                "SELECT id, script_id, started_at, duration_ms, status, exit_code, venv_ref,
-                        command, params_json
-                 FROM script_runs WHERE script_id = ?1 ORDER BY id DESC",
-            )
+            .prepare(&format!(
+                "SELECT {COLUMNS} FROM script_runs WHERE script_id = ?1 ORDER BY id DESC"
+            ))
             .map_err(|e| AppError::DbError {
                 message: e.to_string(),
             })?;
@@ -91,12 +96,10 @@ impl ScriptRunsRepo {
         Ok(out)
     }
 
-    fn get(conn: &Connection, id: i64) -> Result<Option<ScriptRunRecord>, AppError> {
+    pub fn get(conn: &Connection, id: i64) -> Result<Option<ScriptRunRecord>, AppError> {
         use rusqlite::OptionalExtension;
         conn.query_row(
-            "SELECT id, script_id, started_at, duration_ms, status, exit_code, venv_ref,
-                    command, params_json
-             FROM script_runs WHERE id = ?1",
+            &format!("SELECT {COLUMNS} FROM script_runs WHERE id = ?1"),
             [id],
             row_to_record,
         )
@@ -106,39 +109,80 @@ impl ScriptRunsRepo {
         })
     }
 
-    /// 删除单条（不存在视为已删除）。
-    pub fn delete(conn: &Connection, id: i64) -> Result<(), AppError> {
+    /// 还有历史记录的运行 id：输出快照的清理靠它判断哪些目录还活着。
+    pub fn run_ids(conn: &Connection) -> Result<Vec<String>, AppError> {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT run_id FROM script_runs WHERE run_id IS NOT NULL")
+            .map_err(|e| AppError::DbError {
+                message: e.to_string(),
+            })?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| AppError::DbError {
+                message: e.to_string(),
+            })?;
+        rows.map(|row| {
+            row.map_err(|e| AppError::DbError {
+                message: e.to_string(),
+            })
+        })
+        .collect()
+    }
+
+    /// 删除单条（不存在视为已删除），返回它的运行 id，调用方据此删输出快照。
+    pub fn delete(conn: &Connection, id: i64) -> Result<Option<String>, AppError> {
+        let run_id = Self::get(conn, id)?.and_then(|record| record.run_id);
         conn.execute("DELETE FROM script_runs WHERE id = ?1", [id])
             .map_err(|e| AppError::DbError {
                 message: e.to_string(),
             })?;
-        Ok(())
+        Ok(run_id)
     }
 
-    pub fn clear(conn: &Connection, script_id: i64) -> Result<(), AppError> {
+    /// 删掉某脚本的全部记录，返回它们的运行 id。
+    pub fn clear(conn: &Connection, script_id: i64) -> Result<Vec<String>, AppError> {
+        let mut stmt = conn
+            .prepare("SELECT run_id FROM script_runs WHERE script_id = ?1 AND run_id IS NOT NULL")
+            .map_err(|e| AppError::DbError {
+                message: e.to_string(),
+            })?;
+        let rows = stmt
+            .query_map([script_id], |row| row.get::<_, String>(0))
+            .map_err(|e| AppError::DbError {
+                message: e.to_string(),
+            })?;
+        let run_ids = rows
+            .map(|row| {
+                row.map_err(|e| AppError::DbError {
+                    message: e.to_string(),
+                })
+            })
+            .collect::<Result<Vec<String>, AppError>>()?;
         conn.execute("DELETE FROM script_runs WHERE script_id = ?1", [script_id])
             .map_err(|e| AppError::DbError {
                 message: e.to_string(),
             })?;
-        Ok(())
+        Ok(run_ids)
     }
 }
 
 fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScriptRunRecord> {
-    let status: String = row.get(4)?;
-    let params_json: String = row.get(8)?;
+    let status: String = row.get(5)?;
+    let params_json: String = row.get(9)?;
     Ok(ScriptRunRecord {
         id: row.get(0)?,
         script_id: row.get(1)?,
-        started_at: row.get(2)?,
-        duration_ms: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+        run_id: row.get(2)?,
+        started_at: row.get(3)?,
+        duration_ms: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
         // 库里的状态串由本模块写入；不认识时按失败处理，不让一条坏记录拖垮整个列表
         status: crate::domain::ScriptRunStatus::parse(&status)
             .unwrap_or(crate::domain::ScriptRunStatus::Failed),
-        exit_code: row.get(5)?,
-        venv_ref: row.get(6)?,
-        command: row.get(7)?,
+        exit_code: row.get(6)?,
+        runtime_ref: row.get(7)?,
+        command: row.get(8)?,
         params: serde_json::from_str(&params_json).unwrap_or_default(),
+        has_output: false,
     })
 }
 
@@ -147,19 +191,21 @@ mod tests {
     use super::*;
     use crate::domain::ScriptRunStatus;
     use crate::infrastructure::database::migrations::run_migrations;
+    use crate::test_support::TempDir;
 
-    fn conn() -> Connection {
+    fn conn(data_dir: &std::path::Path) -> Connection {
         let conn = Connection::open_in_memory().expect("open in-memory db");
-        run_migrations(&conn).expect("run migrations");
+        run_migrations(&conn, data_dir).expect("run migrations");
         conn
     }
 
     fn run(status: ScriptRunStatus) -> NewScriptRun {
         NewScriptRun {
+            run_id: Some(uuid::Uuid::new_v4().to_string()),
             duration_ms: 1500,
             status,
             exit_code: Some(0),
-            venv_ref: Some("dev".into()),
+            runtime_ref: Some("dev".into()),
             command: "python demo.py".into(),
             params: HashMap::from([("limit".to_string(), "10".to_string())]),
         }
@@ -167,7 +213,7 @@ mod tests {
 
     #[test]
     fn insert_list_roundtrip_newest_first() {
-        let conn = conn();
+        let conn = conn(TempDir::new("runs-repo").path());
         let first =
             ScriptRunsRepo::insert(&conn, 1, &run(ScriptRunStatus::Completed)).expect("insert");
         ScriptRunsRepo::insert(&conn, 1, &run(ScriptRunStatus::Failed)).expect("insert");
@@ -179,8 +225,12 @@ mod tests {
         assert_eq!(list[1].id, first.id);
         assert_eq!(list[1].status, ScriptRunStatus::Completed);
         assert_eq!(list[1].duration_ms, 1500);
-        assert_eq!(list[1].venv_ref.as_deref(), Some("dev"));
+        assert_eq!(list[1].runtime_ref.as_deref(), Some("dev"));
         assert_eq!(list[1].params["limit"], "10");
+        // 运行 id 随记录存取；有没有输出快照由调用方补，仓库层一律先置 false
+        assert_eq!(list[1].run_id, first.run_id);
+        assert!(first.run_id.is_some());
+        assert!(!first.has_output);
         // 与 datetime('now') 同格式（UTC），列表排序才能直接比较字符串
         assert_eq!(first.started_at.len(), 19);
         assert!(
@@ -192,7 +242,7 @@ mod tests {
 
     #[test]
     fn keeps_only_latest_per_script() {
-        let conn = conn();
+        let conn = conn(TempDir::new("runs-repo").path());
         for _ in 0..(KEEP_PER_SCRIPT + 5) {
             ScriptRunsRepo::insert(&conn, 7, &run(ScriptRunStatus::Completed)).expect("insert");
         }
@@ -202,17 +252,34 @@ mod tests {
             KEEP_PER_SCRIPT
         );
         assert_eq!(ScriptRunsRepo::list(&conn, 8).expect("list").len(), 1);
+        // 被裁剪掉的记录不再出现在存活清单里，它们的输出快照随之成为孤儿
+        assert_eq!(
+            ScriptRunsRepo::run_ids(&conn).expect("run ids").len(),
+            KEEP_PER_SCRIPT + 1
+        );
     }
 
     #[test]
-    fn delete_and_clear() {
-        let conn = conn();
+    fn delete_and_clear_report_run_ids_for_snapshot_cleanup() {
+        let conn = conn(TempDir::new("runs-repo").path());
         let a = ScriptRunsRepo::insert(&conn, 1, &run(ScriptRunStatus::Completed)).expect("insert");
-        ScriptRunsRepo::insert(&conn, 1, &run(ScriptRunStatus::Completed)).expect("insert");
-        ScriptRunsRepo::delete(&conn, a.id).expect("delete");
+        let b = ScriptRunsRepo::insert(&conn, 1, &run(ScriptRunStatus::Completed)).expect("insert");
+        assert_eq!(
+            ScriptRunsRepo::delete(&conn, a.id).expect("delete"),
+            a.run_id
+        );
+        assert_eq!(
+            ScriptRunsRepo::delete(&conn, 9999).expect("delete missing is idempotent"),
+            None
+        );
         assert_eq!(ScriptRunsRepo::list(&conn, 1).expect("list").len(), 1);
-        ScriptRunsRepo::delete(&conn, 9999).expect("delete missing is idempotent");
-        ScriptRunsRepo::clear(&conn, 1).expect("clear");
+        // 旧记录没有运行 id：删除照常，只是没有快照可清
+        conn.execute("UPDATE script_runs SET run_id = NULL WHERE id = ?1", [b.id])
+            .expect("drop run id");
+        assert_eq!(
+            ScriptRunsRepo::clear(&conn, 1).expect("clear"),
+            Vec::<String>::new()
+        );
         assert!(ScriptRunsRepo::list(&conn, 1).expect("list").is_empty());
     }
 }

@@ -7,4 +7,12 @@ export type ScriptParamDef = { key: string, label: string, type: ScriptParamType
 /**
  * 只决定参数值的浏览按钮选文件还是选目录；后端不读。
  */
-pathMode?: ScriptPathMode, passAs: ScriptParamPassAs, };
+pathMode?: ScriptPathMode, passAs: ScriptParamPassAs, 
+/**
+ * 显示在输入框下方的说明；后端不读。
+ */
+description?: string, 
+/**
+ * number 的最小值、最大值、步长，只在表单侧校验和提示。
+ */
+min?: number, max?: number, step?: number, };

@@ -2,14 +2,18 @@
 import type { ScriptRunStatus } from "./ScriptRunStatus";
 
 /**
- * 运行历史条目。只记「怎么跑的、结果如何」，不存输出正文。
+ * 运行历史条目：记「怎么跑的、结果如何」。输出正文另存快照文件，`has_output` 表示文件还在。
  */
-export type ScriptRunRecord = { id: number, scriptId: number, startedAt: string, durationMs: number, status: ScriptRunStatus, exitCode?: number, 
+export type ScriptRunRecord = { id: number, scriptId: number, 
 /**
- * 实际提供解释器的 venv 引用；None = 全局 python
+ * 迁移前的旧记录没有
  */
-venvRef?: string, command: string, 
+runId?: string, startedAt: string, durationMs: number, status: ScriptRunStatus, exitCode?: number, 
+/**
+ * 实际使用的运行时名称；迁移前的旧记录可能为空
+ */
+runtimeRef?: string, command: string, 
 /**
  * 本次运行的有效参数（默认值兜底后），重跑与「填入参数」用它
  */
-params: { [key in string]?: string }, };
+params: { [key in string]?: string }, hasOutput: boolean, };

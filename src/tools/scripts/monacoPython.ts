@@ -1,6 +1,6 @@
 /** 脚本库领域 Monaco providers（从 ScriptEditor.vue 迁入，作为
  *  registerMonacoProviders 扩展示例）：params 字段补全 + 关键字/内建/片段 +
- *  black 格式化（后端 workspace .venv > 全局链）。 */
+ *  black 格式化（后端按脚本实际生效的运行时执行）。 */
 
 import { formatScriptCode } from "@/api/scripts";
 import type { ScriptParamDef } from "@/api/types";
@@ -13,6 +13,13 @@ let paramsSchemaRef: ScriptParamDef[] = [];
 
 export function setParamsSchema(schema: ScriptParamDef[]) {
   paramsSchemaRef = schema;
+}
+
+/** 当前编辑器关联的脚本 id：格式化用这个脚本实际生效的运行时，切换脚本时要跟着换。 */
+let scriptIdRef: number | null = null;
+
+export function setScriptId(id: number | null) {
+  scriptIdRef = id;
 }
 
 const PY_KEYWORDS = [
@@ -179,9 +186,12 @@ export function registerPythonProviders(m: MonacoModule, onError: ReportError) {
       // 静默 return null 会让用户以为格式化「无效」
       monaco.languages.registerDocumentFormattingEditProvider("python", {
         async provideDocumentFormattingEdits(model) {
+          // 没有关联的脚本就没有运行时可用，不格式化
+          const scriptId = scriptIdRef;
+          if (scriptId == null) return null;
           let formatted: string;
           try {
-            formatted = await formatScriptCode(model.getValue());
+            formatted = await formatScriptCode(scriptId, model.getValue());
           } catch (err) {
             reportError(err);
             return null;

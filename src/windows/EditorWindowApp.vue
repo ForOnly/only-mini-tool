@@ -1,21 +1,27 @@
 <script setup lang="ts">
 /** 脚本编辑器子窗口：按脚本 ID 独立加载/编辑/保存，复用主窗同一个 ScriptEditor
  *  （CodeEditor + python 领域 providers——子窗为独立 JS 上下文，各自注册一次天然幂等）。
+ *  高亮语言取自语言定义，所以这里也要拉语言列表。
  *  文档状态与保存逻辑在 scriptDocStore，与主窗编辑页共用；跨窗同步由 store 内的
  *  script-changed 订阅驱动：别的窗口保存后拉取快照比对，非脏静默刷新、脏则三分支确认。
- *  dirty 关窗三分支确认；主题由入口注册的 appearance-changed 事件跟随。 */
+ *  dirty 关窗三分支确认；主题由入口注册的 appearance-changed 事件跟随。
+ *  dirty 状态上报主窗口（editor-dirty）：退出应用时它要点名哪些脚本没保存。 */
 
+import { emit } from "@tauri-apps/api/event";
 import { storeToRefs } from "pinia";
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useI18n } from "vue-i18n";
 
+import type { EditorDirty } from "@/api/types";
 import AppButton from "@/components/common/AppButton.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 import ScriptEditor from "@/tools/scripts/ScriptEditor.vue";
+import { editorLanguageOf } from "@/tools/scripts/languages";
+import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import ChildWindowTitleBar from "@/windows/ChildWindowTitleBar.vue";
 
 const props = defineProps<{
@@ -26,9 +32,27 @@ const { t } = useI18n();
 const { success, report } = useMessageStore();
 const { current, draft, dirty, saving, pendingRemote } = storeToRefs(useScriptDocStore());
 const { load, save, useRemote, keepLocal, dismissRemote } = useScriptDocStore();
+const { languages } = storeToRefs(useScriptsStore());
+const { refreshLanguages } = useScriptsStore();
 
 const loadError = ref<string | null>(null);
 const closeConfirm = ref(false);
+
+const editorLanguage = computed(() =>
+  editorLanguageOf(languages.value.find((def) => def.id === draft.value?.languageId)),
+);
+
+watch(
+  [() => draft.value?.id, dirty],
+  ([scriptId, isDirty]) => {
+    if (!scriptId) return;
+    const state: EditorDirty = { scriptId, name: current.value?.name ?? "", dirty: isDirty };
+    void emit("editor-dirty", state).catch((err: unknown) => {
+      console.error("[editor-window] dirty state not reported:", err);
+    });
+  },
+  { immediate: true },
+);
 
 let unlistenClose: (() => void) | null = null;
 
@@ -52,6 +76,8 @@ async function onSave(): Promise<boolean> {
 }
 
 onMounted(async () => {
+  // 语言列表拉不到只是没有高亮，不影响编辑
+  void refreshLanguages().catch(report);
   await onLoad();
   const win = getCurrentWindow();
   unlistenClose = await win.onCloseRequested(async (event) => {
@@ -103,6 +129,8 @@ function confirmCloseDiscard() {
       <ScriptEditor
         v-else
         :model-value="draft.body"
+        :language="editorLanguage"
+        :script-id="draft.id"
         :params-schema="draft.paramsSchema"
         @update:model-value="draft.body = $event"
         @save="onSave"

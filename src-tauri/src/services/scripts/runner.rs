@@ -14,9 +14,9 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::domain::{ScriptOutputStream, ScriptRunStatus};
+use crate::domain::{OutputTruncation, ScriptOutputStream, ScriptRunStatus};
 use crate::errors::AppError;
-use crate::infrastructure::process::{kill_tree, no_window};
+use crate::infrastructure::process::{decode_output, kill_tree, no_window};
 use crate::infrastructure::utf8::Utf8Accumulator;
 
 /// 单流 head 区上限（前 768KiB 原样保留）。
@@ -35,13 +35,15 @@ pub type OutputSink = Arc<dyn Fn(ScriptOutputStream, &str) + Send + Sync>;
 
 /// spawn 选项。
 pub struct SpawnOptions {
-    pub interpreter: String,
+    pub program: String,
     pub args: Vec<String>,
+    /// 原样接在命令行末尾、不经 argv 转义的一段（cmd `/c` 用）；仅 Windows 有效
+    pub raw_arg: Option<String>,
     pub cwd: PathBuf,
     pub env: HashMap<String, String>,
     /// 写入子进程 stdin 的 JSON 文档（`passAs=stdin` 参数的类型化投影）。
     pub stdin_json: Value,
-    /// 运行超时（机制参数化；300s 硬编码属 service 层策略）。
+    /// 运行超时（机制参数化；取全局默认还是单脚本覆盖属 service 层策略）。
     pub timeout: Duration,
     /// 流式输出回调；None 时只收集不推送。
     pub on_output: Option<OutputSink>,
@@ -53,16 +55,34 @@ pub struct RunOutcome {
     pub exit_code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
+    /// 输出超过上限、中段被丢弃时各有记录
+    pub stdout_truncation: Option<OutputTruncation>,
+    pub stderr_truncation: Option<OutputTruncation>,
     pub status: ScriptRunStatus,
     /// 进程是否真的启动过：取消先于启动时为 false（这类运行不记进历史）。
     pub spawned: bool,
 }
 
-/// 运行注册表：run_id → 取消令牌。
-/// check+insert 在同一锁临界区内原子完成（单飞语义）；不跨 await 持锁。
+/// 单次运行在登记表里的占用：归属脚本 + 取消令牌。
+struct RegisteredRun {
+    script_id: i64,
+    token: CancellationToken,
+}
+
+/// 登记被拒的原因。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegisterDenied {
+    /// 同一脚本已有运行在进行
+    SameScriptRunning,
+    /// 活动运行数已达上限
+    LimitReached,
+}
+
+/// 运行登记表：run_id → 占用。同一脚本至多一个运行，活动运行总数不超过调用方给的上限。
+/// 检查与登记在同一锁临界区内原子完成；不跨 await 持锁。
 #[derive(Default)]
 pub struct ScriptRunRegistry {
-    runs: Mutex<HashMap<Uuid, CancellationToken>>,
+    runs: Mutex<HashMap<Uuid, RegisteredRun>>,
 }
 
 impl ScriptRunRegistry {
@@ -71,30 +91,56 @@ impl ScriptRunRegistry {
         REGISTRY.get_or_init(ScriptRunRegistry::default)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, CancellationToken>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, RegisteredRun>> {
         // 锁中毒恢复：一次运行中的 panic 不应永久破坏取消能力
         self.runs.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// 原子注册：当前无活动运行则登记并返回该 run 的取消令牌；已有运行返回 None。
-    pub fn try_register(&self, run_id: Uuid) -> Option<CancellationToken> {
-        let token = CancellationToken::new();
+    /// 原子登记：同一脚本没有活动运行、且总数未达 `limit` 时登记并返回该 run 的取消令牌。
+    pub fn try_register(
+        &self,
+        run_id: Uuid,
+        script_id: i64,
+        limit: usize,
+    ) -> Result<CancellationToken, RegisterDenied> {
         let mut runs = self.lock();
-        if !runs.is_empty() {
-            return None;
+        if runs.values().any(|run| run.script_id == script_id) {
+            return Err(RegisterDenied::SameScriptRunning);
         }
-        runs.insert(run_id, token.clone());
-        Some(token)
+        if runs.len() >= limit {
+            return Err(RegisterDenied::LimitReached);
+        }
+        let token = CancellationToken::new();
+        runs.insert(
+            run_id,
+            RegisteredRun {
+                script_id,
+                token: token.clone(),
+            },
+        );
+        Ok(token)
     }
 
     pub fn unregister(&self, run_id: &Uuid) {
         self.lock().remove(run_id);
     }
 
-    /// 取消全部活动运行（单飞语义下至多一个）。
+    /// 取消某脚本的活动运行；没有在跑的返回 false。
+    pub fn cancel_script(&self, script_id: i64) -> bool {
+        let mut cancelled = false;
+        for run in self.lock().values() {
+            if run.script_id == script_id {
+                run.token.cancel();
+                cancelled = true;
+            }
+        }
+        cancelled
+    }
+
+    /// 取消全部活动运行。
     pub fn cancel_all(&self) {
-        for token in self.lock().values() {
-            token.cancel();
+        for run in self.lock().values() {
+            run.token.cancel();
         }
     }
 }
@@ -117,12 +163,14 @@ pub async fn spawn_and_stream(
             exit_code: None,
             stdout: String::new(),
             stderr: String::new(),
+            stdout_truncation: None,
+            stderr_truncation: None,
             status: ScriptRunStatus::Cancelled,
             spawned: false,
         });
     }
 
-    let mut cmd = Command::new(&opts.interpreter);
+    let mut cmd = Command::new(&opts.program);
     cmd.args(&opts.args)
         .current_dir(&opts.cwd)
         .stdin(Stdio::piped())
@@ -133,13 +181,17 @@ pub async fn spawn_and_stream(
     for (k, v) in &opts.env {
         cmd.env(k, v);
     }
+    #[cfg(windows)]
+    if let Some(raw) = &opts.raw_arg {
+        cmd.raw_arg(raw);
+    }
     // GUI 父进程必加：抑制 console 分配（0xC0000142 根因 + 闪窗），见 infrastructure::process
     no_window(&mut cmd);
 
     let mut child = cmd.spawn().map_err(|e| {
         AppError::coded(
-            "scripts.interpreter_spawn_failed",
-            format!("{}: {e}", opts.interpreter),
+            "scripts.runtime_spawn_failed",
+            format!("{}: {e}", opts.program),
         )
     })?;
 
@@ -193,19 +245,21 @@ pub async fn spawn_and_stream(
         }
     };
 
-    let stdout = match stdout_stream {
+    let (stdout, stdout_truncation) = match stdout_stream {
         Some((task, out)) => join_limited(task, out).await,
-        None => String::new(),
+        None => (String::new(), None),
     };
-    let stderr = match stderr_stream {
+    let (stderr, stderr_truncation) = match stderr_stream {
         Some((task, out)) => join_limited(task, out).await,
-        None => String::new(),
+        None => (String::new(), None),
     };
 
     Ok(RunOutcome {
         exit_code: status.code(),
         stdout,
         stderr,
+        stdout_truncation,
+        stderr_truncation,
         status: status_kind,
         spawned: true,
     })
@@ -281,7 +335,10 @@ where
 }
 
 /// 汇合 reader 并取回累积的输出；超时中止或任务异常时已读内容照常保留，只缺还没读到的部分。
-async fn join_limited(task: JoinHandle<()>, out: SharedOutput) -> String {
+async fn join_limited(
+    task: JoinHandle<()>,
+    out: SharedOutput,
+) -> (String, Option<OutputTruncation>) {
     let abort = task.abort_handle();
     let mut task = task;
     let joined = tokio::time::timeout(READER_GRACE, &mut task).await;
@@ -381,7 +438,8 @@ impl LimitedOutput {
     /// 汇出最终文本：head + tail 拼接后经 `decode_output` 解码；
     /// tail 前导残缺字节（UTF-8 多字节字符劈开）先丢弃，接缝处至多一个 U+FFFD
     /// （对 GB18030 字节流，该 skip 可能多丢 ≤3 字节——接缝字符本就在丢弃语义内）。
-    pub fn finish(self) -> String {
+    /// 文本只有进程的输出；中段被丢弃时另返回截断幅度，提示由调用方按界面语言给。
+    pub fn finish(self) -> (String, Option<OutputTruncation>) {
         let mut buf = Vec::with_capacity(self.head.len() + self.tail_len);
         buf.extend_from_slice(&self.head);
         let mut tail: Vec<u8> = Vec::with_capacity(self.tail_len);
@@ -396,28 +454,11 @@ impl LimitedOutput {
         buf.extend_from_slice(&tail[skip..]);
 
         let kept = buf.len();
-        let text = decode_output(&buf);
-        if self.total > kept {
-            format!(
-                "{text}\n\n… [truncated, total {} bytes, kept {kept} bytes]",
-                self.total
-            )
-        } else {
-            text
-        }
-    }
-}
-
-/// 子进程输出解码：UTF-8 优先，非 UTF-8 回退 GB18030（GBK/GB2319 超集，ASCII 透明）。
-///
-/// 中文 Windows 上 Python <3.15 的管道 stdio 编码是 cp936（PEP 686 前的默认），
-/// GBK 字节经 `from_utf8_lossy` 会变 U+FFFD 混杂偶发有效对的乱码。
-/// 已知限制：混合编码流（GBK 输出混入子进程 UTF-8 原始字节）会被整体按
-/// GB18030 解码，UTF-8 段因此损坏——个人工具不做逐段探测。
-fn decode_output(bytes: &[u8]) -> String {
-    match String::from_utf8(bytes.to_vec()) {
-        Ok(text) => text,
-        Err(_) => encoding_rs::GB18030.decode(bytes).0.into_owned(),
+        let truncation = (self.total > kept).then_some(OutputTruncation {
+            total_bytes: self.total as i64,
+            kept_bytes: kept as i64,
+        });
+        (decode_output(&buf), truncation)
     }
 }
 
@@ -429,7 +470,7 @@ mod tests {
     fn limited_output_short_passthrough() {
         let mut o = LimitedOutput::new(100, 50);
         o.push(b"hello");
-        assert_eq!(o.finish(), "hello");
+        assert_eq!(o.finish(), ("hello".to_string(), None));
     }
 
     #[test]
@@ -439,20 +480,31 @@ mod tests {
         o.push(b"0123456789");
         o.push(b"AAAAAAAAAA");
         o.push(b"BBBBBBBBBB");
-        let text = o.finish();
-        assert!(text.starts_with("0123456789"));
-        assert!(text.contains("BBBBBBBBBB"));
-        assert!(!text.contains('A'));
-        assert!(text.contains("[truncated, total 30 bytes, kept 20 bytes]"));
+        let (text, truncation) = o.finish();
+        assert_eq!(text, "0123456789BBBBBBBBBB");
+        // 文本里不留标记：截断幅度单独给出，提示由调用方按界面语言写
+        assert_eq!(
+            truncation,
+            Some(OutputTruncation {
+                total_bytes: 30,
+                kept_bytes: 20,
+            })
+        );
     }
 
     #[test]
     fn limited_output_single_oversize_push_keeps_end() {
         let mut o = LimitedOutput::new(4, 4);
         o.push(b"0123456789"); // head 4B + tail 末 4B
-        let text = o.finish();
-        assert!(text.starts_with("0123"));
-        assert!(text.ends_with("6789\n\n… [truncated, total 10 bytes, kept 8 bytes]"));
+        let (text, truncation) = o.finish();
+        assert_eq!(text, "01236789");
+        assert_eq!(
+            truncation,
+            Some(OutputTruncation {
+                total_bytes: 10,
+                kept_bytes: 8,
+            })
+        );
     }
 
     #[test]
@@ -460,7 +512,7 @@ mod tests {
         // "界" 是 3 字节 (E7 95 8C)；head 5B 劈开它，tail 以完整字符开始
         let mut o = LimitedOutput::new(5, 16);
         o.push("abc\u{754c}defgh".as_bytes()); // abc + 界(3B) + defgh
-        let text = o.finish();
+        let (text, _) = o.finish();
         // 接缝伪影限于单字符：UTF-8 流的 dangling E7 95 在 GB18030 回退下
         // 解成一个 GBK 字符（或 U+FFFD）——均不产生双重 FFFD
         assert!(text.starts_with("abc"), "text was: {text}");
@@ -474,7 +526,7 @@ mod tests {
         let (gbk, _, _) = encoding_rs::GB18030.encode("用户：222\n创建文件：output.txt\n");
         let mut o = LimitedOutput::new(4096, 1024);
         o.push(&gbk);
-        let text = o.finish();
+        let (text, _) = o.finish();
         assert!(text.contains("用户：222"), "text was: {text}");
         assert!(text.contains("创建文件：output.txt"), "text was: {text}");
     }
@@ -483,7 +535,7 @@ mod tests {
     fn limited_output_valid_utf8_passthrough() {
         let mut o = LimitedOutput::new(4096, 1024);
         o.push("用户：222".as_bytes());
-        assert_eq!(o.finish(), "用户：222");
+        assert_eq!(o.finish(), ("用户：222".to_string(), None));
     }
 
     #[test]
@@ -492,33 +544,48 @@ mod tests {
         let (gbk, _, _) = encoding_rs::GB18030.encode(&volume);
         let mut o = LimitedOutput::new(32, 32); // 极小上限触发截断
         o.push(&gbk);
-        let text = o.finish();
-        assert!(
-            text.contains("[truncated, total"),
-            "text tail: {}",
-            &text[text.len().saturating_sub(120)..]
-        );
+        let (text, truncation) = o.finish();
+        let truncation = truncation.expect("volume output must be truncated");
+        assert!(truncation.total_bytes > truncation.kept_bytes);
         // 截断后残余仍是可读中文（接缝至多个别 U+FFFD，不出现 û/ļ 式混杂乱码）
         assert!(text.contains("用户名"), "text was: {text}");
         assert!(!text.contains('û') && !text.contains('ļ'));
     }
 
     #[test]
-    fn registry_single_flight_and_cancel() {
+    fn registry_same_script_rejected_different_scripts_share_limit() {
         let reg = ScriptRunRegistry::default();
         let id1 = Uuid::new_v4();
+        let t1 = reg.try_register(id1, 7, 2).expect("first register");
+        assert_eq!(
+            reg.try_register(Uuid::new_v4(), 7, 2),
+            Err(RegisterDenied::SameScriptRunning),
+            "same script is single-flight"
+        );
+
         let id2 = Uuid::new_v4();
+        let t2 = reg
+            .try_register(id2, 8, 2)
+            .expect("different script may run");
+        assert_eq!(
+            reg.try_register(Uuid::new_v4(), 9, 2),
+            Err(RegisterDenied::LimitReached),
+        );
 
-        let t1 = reg.try_register(id1).expect("first register");
-        assert!(reg.try_register(id2).is_none(), "second register rejected");
-        assert!(!t1.is_cancelled());
-
-        reg.cancel_all();
+        // 取消按脚本：别的脚本的运行不受影响
+        assert!(!reg.cancel_script(99));
+        assert!(reg.cancel_script(7));
         assert!(t1.is_cancelled());
+        assert!(!t2.is_cancelled());
 
         reg.unregister(&id1);
-        let t2 = reg.try_register(id2).expect("register after unregister");
-        assert!(!t2.is_cancelled());
+        let t3 = reg
+            .try_register(Uuid::new_v4(), 7, 2)
+            .expect("register after unregister");
+        assert!(!t3.is_cancelled());
+
+        reg.cancel_all();
+        assert!(t2.is_cancelled() && t3.is_cancelled());
     }
 
     #[tokio::test]
@@ -534,18 +601,22 @@ mod tests {
             Arc::clone(&out),
         ));
 
-        assert_eq!(join_limited(task, out).await, "before hang");
+        assert_eq!(
+            join_limited(task, out).await,
+            ("before hang".to_string(), None)
+        );
     }
 
     // ---- 集成测试（跨平台命令） ----
 
-    fn base_opts(interpreter: &str, args: &[&str], timeout: Duration) -> SpawnOptions {
+    fn base_opts(program: &str, args: &[&str], timeout: Duration) -> SpawnOptions {
         // 继承进程 env（与生产一致：service 侧 env 由进程 env 合并而来）。
         // cmd 解析 ping/findstr 等外部命令依赖 PATH，清空 env 会找不到可执行文件。
         let env: HashMap<String, String> = std::env::vars().collect();
         SpawnOptions {
-            interpreter: interpreter.to_string(),
+            program: program.to_string(),
             args: args.iter().map(|s| s.to_string()).collect(),
+            raw_arg: None,
             cwd: std::env::temp_dir(),
             env,
             stdin_json: serde_json::json!({}),
@@ -620,16 +691,45 @@ mod tests {
             CancellationToken::new(),
         )
         .await
-        .expect_err("missing interpreter must fail");
+        .expect_err("missing program must fail");
         assert!(
             matches!(
                 err,
                 AppError::Coded {
-                    code: "scripts.interpreter_spawn_failed",
+                    code: "scripts.runtime_spawn_failed",
                     ..
                 }
             ),
             "got: {err:?}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn raw_arg_keeps_inner_quotes_for_cmd() {
+        // cmd /c 不认 argv 转义：带空格的路径靠整段原样传，内层引号才保得住
+        let dir = crate::test_support::TempDir::new("runner-raw");
+        let script = dir.join("a b").join("echo args.cmd");
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, b"@echo [%1]\r\n").unwrap();
+
+        let mut opts = base_opts("cmd", &["/d", "/s", "/c"], Duration::from_secs(30));
+        // 与 languages::launch 的拼法一致：原样参数自带开头的分隔空格，接口不会再补
+        opts.raw_arg = Some(format!(" \"\"{}\" \"x  y\"\"", script.display()));
+        let out = spawn_and_stream(opts, CancellationToken::new())
+            .await
+            .expect("run raw arg");
+        assert_eq!(
+            out.status,
+            ScriptRunStatus::Completed,
+            "stdout: {:?} stderr: {:?}",
+            out.stdout,
+            out.stderr
+        );
+        assert!(
+            out.stdout.contains("[\"x  y\"]"),
+            "stdout: {:?}",
+            out.stdout
         );
     }
 
@@ -726,7 +826,7 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn volume_output_is_truncated_not_buffered() {
-        // ~30000 * 41B ≈ 1.2MB：超过 head+tail 的 1MiB，验证截断标记
+        // ~30000 * 41B ≈ 1.2MB：超过 head+tail 的 1MiB，验证截断幅度单独给出、文本不带标记
         let out = spawn_and_stream(
             base_opts(
                 "cmd",
@@ -741,10 +841,16 @@ mod tests {
         .await
         .expect("volume run");
         assert_eq!(out.exit_code, Some(0));
+        let truncation = out
+            .stdout_truncation
+            .expect("volume stdout must be truncated");
+        let cap = (OUTPUT_HEAD_CAP_BYTES + OUTPUT_TAIL_CAP_BYTES) as i64;
+        assert!(truncation.kept_bytes <= cap, "{truncation:?}");
         assert!(
-            out.stdout.contains("[truncated, total"),
-            "stdout tail: {}",
-            &out.stdout[out.stdout.len().saturating_sub(200)..]
+            truncation.total_bytes > truncation.kept_bytes,
+            "{truncation:?}"
         );
+        assert!(!out.stdout.contains("[truncated"));
+        assert_eq!(out.stderr_truncation, None);
     }
 }

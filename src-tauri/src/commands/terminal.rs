@@ -1,7 +1,7 @@
 //! 终端 IPC 薄层（一 command 一函数，业务在 services/terminal）。
 
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::State;
 
 use crate::domain::{TerminalCreatePayload, TerminalEvent, TerminalInfo};
 use crate::errors::AppError;
@@ -10,13 +10,12 @@ use crate::state::AppState;
 
 #[tauri::command]
 pub fn terminal_create(
-    app: AppHandle,
     window: tauri::Window,
     state: State<'_, AppState>,
     payload: TerminalCreatePayload,
 ) -> Result<TerminalInfo, AppError> {
     let started = std::time::Instant::now();
-    let info = TerminalRegistry::global().create(&app, &state.db, payload, window.label());
+    let info = TerminalRegistry::global().create(&state.db, payload, window.label());
     tracing::info!(
         "[timing] terminal_create {}ms",
         started.elapsed().as_millis()

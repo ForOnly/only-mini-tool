@@ -1,32 +1,37 @@
 <script setup lang="ts">
-/** 编辑页顶栏：返回 / 拖出 / 脚本名与状态 / 生效 venv，右侧是终端、配置入口、保存、运行。
- *  取代原先挤在左栏顶部的操作条——操作横贯整行，窄窗下靠脚本名让位。 */
+/** 脚本详情页顶栏：返回 / 模式切换 / 脚本名与状态 / 生效运行时，右侧是终端、保存、运行。
+ *  编辑模式多出拖出编辑器与配置入口；运行模式只留运行相关的东西。 */
 
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppIcon from "@/components/common/AppIcon.vue";
+import AppSegmented from "@/components/common/AppSegmented.vue";
+import type { DetailMode } from "@/tools/scripts/viewMode";
 
 withDefaults(
   defineProps<{
     name: string;
+    mode: DetailMode;
     dirty: boolean;
     saving?: boolean;
     running: boolean;
-    /** 生效的 venv 名；空串 = 全局 Python；不传 = 尚未解析出来（不显示） */
-    venvLabel?: string;
+    /** 生效的运行时名；语言没有默认运行时也没绑时为空串；不传 = 尚未解析出来（不显示） */
+    runtimeLabel?: string;
     /** 「未保存 · 已运行 Ns」 */
     statusText?: string;
   }>(),
   {
     saving: false,
-    venvLabel: undefined,
+    runtimeLabel: undefined,
     statusText: "",
   },
 );
 
 const emit = defineEmits<{
   back: [];
+  "update:mode": [mode: DetailMode];
   popout: [];
   terminal: [];
   config: [];
@@ -36,6 +41,10 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const modeOptions = computed<{ value: DetailMode; label: string }[]>(() => [
+  { value: "run", label: t("scripts.modeRun") },
+  { value: "edit", label: t("scripts.modeEdit") },
+]);
 </script>
 
 <template>
@@ -44,26 +53,40 @@ const { t } = useI18n();
       <AppButton variant="ghost" icon :label="t('scripts.backToList')" @click="emit('back')">
         <AppIcon name="back" />
       </AppButton>
-      <AppButton variant="ghost" icon :label="t('scripts.popOutEditor')" @click="emit('popout')">
+      <AppButton
+        v-if="mode === 'edit'"
+        variant="ghost"
+        icon
+        :label="t('scripts.popOutEditor')"
+        @click="emit('popout')"
+      >
         <AppIcon name="external" />
       </AppButton>
     </div>
+    <AppSegmented
+      :model-value="mode"
+      :options="modeOptions"
+      :label="t('scripts.modeSwitch')"
+      @update:model-value="emit('update:mode', $event)"
+    />
     <span class="name" :title="name">{{ name }}</span>
     <span v-if="statusText" class="status" :class="{ dirty }">
       <i v-if="dirty" class="dot" aria-hidden="true" />
       {{ statusText }}
     </span>
-    <span v-if="venvLabel !== undefined" class="venv" :class="{ global: !venvLabel }">
-      {{ venvLabel || t("scripts.venvGlobal") }}
+    <span v-if="runtimeLabel !== undefined" class="runtime" :class="{ missing: !runtimeLabel }">
+      {{ runtimeLabel || t("scripts.runtimeMissing") }}
     </span>
     <div class="spacer" />
     <AppButton variant="ghost" @click="emit('terminal')">{{ t("terminal.open") }}</AppButton>
-    <AppButton variant="ghost" icon :label="t('scripts.openConfig')" @click="emit('config')">
-      <AppIcon name="gear" />
-    </AppButton>
-    <AppButton variant="ghost" :disabled="saving || !dirty" @click="emit('save')">
-      {{ t("scripts.save") }}
-    </AppButton>
+    <template v-if="mode === 'edit'">
+      <AppButton variant="ghost" icon :label="t('scripts.openConfig')" @click="emit('config')">
+        <AppIcon name="gear" />
+      </AppButton>
+      <AppButton variant="ghost" :disabled="saving || !dirty" @click="emit('save')">
+        {{ t("scripts.save") }}
+      </AppButton>
+    </template>
     <AppButton v-if="!running" variant="primary" :disabled="saving" @click="emit('run')">
       {{ t("scripts.run") }}
     </AppButton>
@@ -123,7 +146,7 @@ const { t } = useI18n();
   background: currentColor;
 }
 
-.venv {
+.runtime {
   flex-shrink: 0;
   max-width: 9em;
   overflow: hidden;
@@ -136,9 +159,9 @@ const { t } = useI18n();
   font-size: var(--text-xs, 12px);
 }
 
-.venv.global {
-  color: var(--text-muted);
-  background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+.runtime.missing {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
 }
 
 .spacer {

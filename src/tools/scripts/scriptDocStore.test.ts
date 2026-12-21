@@ -42,6 +42,8 @@ function makeDto(overrides: Partial<ScriptDto> = {}): ScriptDto {
     name: "demo",
     description: "",
     body: "print(1)",
+    languageId: "python",
+    pinned: false,
     env: {},
     paramsSchema: [],
     createdAt: "",
@@ -64,16 +66,22 @@ describe("snapshotKey", () => {
     expect(snapshotKey(makeDto({ description: "d" }))).not.toBe(base);
   });
 
-  it("未设置的 venv 与空串等价", () => {
-    expect(snapshotKey(makeDto({ venvName: "" }))).toBe(snapshotKey(makeDto()));
+  it("语言、运行时绑定、超时覆盖变化会改变键；固定状态不算内容", () => {
+    const base = snapshotKey(makeDto());
+    expect(snapshotKey(makeDto({ languageId: "bash" }))).not.toBe(base);
+    expect(snapshotKey(makeDto({ runtimeId: 3 }))).not.toBe(base);
+    expect(snapshotKey(makeDto({ timeoutMs: 5_000 }))).not.toBe(base);
+    expect(snapshotKey(makeDto({ pinned: true }))).toBe(base);
   });
 });
 
 describe("toUpdate", () => {
-  it("空串路径视为未设置", () => {
-    const update = toUpdate(makeDto({ workspacePath: "", venvName: "" }));
+  it("空串路径、未绑定的运行时、没设的超时视为未设置；设了的超时原样带上", () => {
+    const update = toUpdate(makeDto({ workspacePath: "" }));
     expect(update.workspacePath).toBeUndefined();
-    expect(update.venvName).toBeUndefined();
+    expect(update.runtimeId).toBeUndefined();
+    expect(update.timeoutMs).toBeUndefined();
+    expect(toUpdate(makeDto({ timeoutMs: 1_500 })).timeoutMs).toBe(1_500);
   });
 
   it("env 归一化：去掉空键，空值写成空串", () => {
@@ -262,14 +270,14 @@ describe("scriptDocStore 远端订阅", () => {
     await doc.load(1);
     const run = useScriptRunStore();
 
-    run.running = true;
+    run.stateOf(1).running = true;
     await nextTick();
     api.getScript.mockClear();
     emitRemote(1, "editor-script-2");
     expect(api.getScript).not.toHaveBeenCalled();
 
     api.getScript.mockResolvedValue(makeDto({ body: "remote" }));
-    run.running = false;
+    run.stateOf(1).running = false;
     await nextTick();
     await vi.waitFor(() => expect(doc.draft?.body).toBe("remote"));
   });

@@ -1,64 +1,61 @@
-//! black 格式化：`python -m black --quiet -`，stdin 进 stdout 出。
+//! black 格式化：按语言的 `formatter` 能力，用脚本实际生效的运行时执行
+//! `程序 -m black --quiet -`，stdin 进 stdout 出。与运行同源：脚本用哪个环境跑，就用哪个环境格式化。
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
+use crate::domain::FormatterKind;
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
-use crate::infrastructure::filesystem::venvs_dir;
+use crate::infrastructure::filesystem::{scripts_fallback_workspace, scripts_run_dir};
 use crate::infrastructure::process::{capture_once, CaptureError};
-use crate::services::python_env::PythonEnv;
 
-use super::{prepare, ScriptsService};
+use super::ScriptsService;
 
 /// spawn + black import 冷启动余量。
 const FORMAT_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl ScriptsService {
-    /// 轻量 spawn（不占 runner 单飞）；解释器链与 Run 刻意不对称：
-    /// **默认 workspace `.venv` > 全局 python**（不读脚本绑定、不读「设为默认」命名 venv）。
+    /// 轻量 spawn（不占 runner 单飞）。语言没有格式化能力，或没有可用运行时，带码报错。
     /// 全链路 tracing（`[scripts.format]` 前缀，设置页日志面板可 grep 诊断）。
     pub async fn format_code(
         app: &AppHandle,
         db: &Database,
+        script_id: i64,
         code: &str,
     ) -> Result<String, AppError> {
         let started = Instant::now();
-        let settings = Self::get_settings(db)?;
-        let ws = settings.default_workspace.trim();
-        let venv_python = if !ws.is_empty() {
-            PythonEnv::venv_python_at(Path::new(ws))
-        } else {
-            None
-        };
-        let chain_source = if venv_python.is_some() {
-            "workspace .venv"
-        } else {
-            "global python"
-        };
-        let interpreter =
-            prepare::resolve_interpreter(venv_python.as_deref(), &settings.python_path);
-        if interpreter.is_empty() {
-            return Err(AppError::coded("scripts.interpreter_empty", ""));
+        let script = Self::get(db, script_id)?;
+        let run_dir = scripts_run_dir(app)?;
+        let target = Self::resolve_run_target(db, &script, scripts_fallback_workspace(app)?)?;
+        if target.language.formatter == FormatterKind::None {
+            return Err(AppError::coded(
+                "scripts.format_unsupported",
+                &target.language.label,
+            ));
         }
+        let runtime = target
+            .runtime
+            .as_ref()
+            .ok_or_else(|| AppError::coded("scripts.runtime_missing", &target.language.label))?;
+        let interpreter = &runtime.program;
         tracing::info!(
-            "[scripts.format] interpreter={} (chain: {}) code_bytes={}",
+            "[scripts.format] interpreter={} runtime=\"{}\" code_bytes={}",
             interpreter,
-            chain_source,
+            runtime.name,
             code.len()
         );
 
-        // cwd 固定 venvs 目录：防 mise/pyenv shim 按进程目录解析（无 cwd 继承 app 目录）
-        let mut cmd = tokio::process::Command::new(&interpreter);
+        // cwd 固定应用缓存目录：中性目录，防 mise/pyenv shim 按目录解析（无 cwd 继承 app 目录）
+        let mut cmd = tokio::process::Command::new(interpreter);
         cmd.args(["-m", "black", "--quiet", "-"])
-            .current_dir(venvs_dir(app)?);
+            .current_dir(&run_dir);
         let out = capture_once(cmd, Some(code.as_bytes().to_vec()), FORMAT_TIMEOUT)
             .await
             .map_err(|e| match e {
                 CaptureError::Spawn(e) => {
-                    AppError::coded("scripts.python_unusable", format!("{interpreter}: {e}"))
+                    AppError::coded("scripts.runtime_unusable", format!("{interpreter}: {e}"))
                 }
                 CaptureError::Wait(e) => {
                     tracing::warn!("[scripts.format] wait failed: {e}");
@@ -98,7 +95,7 @@ impl ScriptsService {
                 kind,
                 stderr_tail
             );
-            // 未装 / 损坏：detail 是解释器路径，用户据此知道该往哪个环境装
+            // 未装 / 损坏：detail 是程序路径，用户据此知道该往哪个环境装
             let (code, detail) = match kind {
                 "missing" => ("scripts.black_missing", interpreter.as_str()),
                 "broken" => ("scripts.black_broken", interpreter.as_str()),

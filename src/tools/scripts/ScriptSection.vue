@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 左栏折叠段：标题行可点开合，折叠时右侧带一行摘要（如绑定的 venv、条数）。
+/** 左栏折叠段：标题行可点开合，折叠时右侧带一行摘要（如绑定的运行时、条数）。
  *  内容用 v-show 保留挂载（内部编辑状态不丢）。 */
 
 import AppIcon from "@/components/common/AppIcon.vue";

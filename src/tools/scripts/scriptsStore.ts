@@ -1,77 +1,57 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { onScopeDispose, ref } from "vue";
+import { computed, onScopeDispose, ref } from "vue";
 import { defineStore } from "pinia";
 
-import type { ScriptDto, ScriptParamDef, ScriptSummary, ScriptVenvSummary } from "@/api/types";
+import type {
+  LanguageDef,
+  RuntimeDto,
+  ScriptDto,
+  ScriptParamDef,
+  ScriptSummary,
+} from "@/api/types";
 import {
   createScript,
-  createScriptVenv,
   deleteScript,
+  duplicateScript,
+  getScript,
+  importScriptFile,
+  listLanguages,
+  listRuntimes,
   listScripts,
-  listScriptVenvs,
   renameScript,
+  setScriptPinned,
 } from "@/api/scripts";
 import { i18n } from "@/i18n";
 import { useMessageStore } from "@/composables/messageStore";
 import { onAppEvent } from "@/platform/events";
+import {
+  exampleFor,
+  languageLabel,
+  templateBody,
+  type ScriptTemplate,
+} from "@/tools/scripts/languages";
+import { formIssues, secretKeys, withSchemaDefaults } from "@/tools/scripts/paramValues";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
-
-/** 新建脚本模板：body 内注释即脚本作者契约（传参方式速查）。 */
-export type ScriptTemplate = "argparse" | "env" | "stdin" | "paramsModule" | "blank";
-
-export const SCRIPT_TEMPLATES: Record<ScriptTemplate, string> = {
-  argparse: `import argparse
-
-# 参数经命令行传入：工具按参数定义拼装 --key value（boolean 仅 true 时传 --key）
-parser = argparse.ArgumentParser()
-parser.add_argument("--limit", type=int, default=10, help="示例参数")
-parser.add_argument("--debug", action="store_true", help="布尔参数示例")
-args = parser.parse_args()
-
-print("limit =", args.limit, "debug =", args.debug)
-`,
-  env: `import os
-
-# 参数经环境变量传入：工具注入 PARAM_<KEY 大写>（boolean 为 "1"/"0"）
-limit = int(os.environ.get("PARAM_LIMIT", "10"))
-debug = os.environ.get("PARAM_DEBUG", "0") == "1"
-
-print("limit =", limit, "debug =", debug)
-`,
-  stdin: `import json
-import sys
-
-# 参数经 stdin 传入：JSON 原生类型（int/float/bool/str），无参数时为 {}
-params = json.load(sys.stdin)
-limit = params.get("limit", 10)
-debug = params.get("flag", False)
-
-print("limit =", limit, "debug =", debug)
-`,
-  paramsModule: `from onlytool_params import params
-
-# 参数模块（推荐）：工具按 schema 生成 dataclass 实例，import 即用——
-# 类型原生（int/float/bool/Path/Literal），免手动取参。
-print("name =", params.name)
-print("types:", type(params.limit), type(params.debug))
-`,
-  blank: 'print("hello from only-mini-tool")\n',
-};
+import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
+import { removeMode, saveMode } from "@/tools/scripts/viewMode";
 
 const PARAMS_STORAGE_PREFIX = "scripts.params.";
 
-/** 脚本库数据：列表、参数值、venv 列表。文档（基准 / 草稿 / 保存）在 scriptDocStore；
+/** 脚本库数据：列表（含搜索）、参数值、语言与运行时列表。文档（基准 / 草稿 / 保存）在 scriptDocStore；
  *  页面切换由路由负责；关闭工具时整店销毁，不逐项重置。 */
 export const useScriptsStore = defineStore("scripts", () => {
   const list = ref<ScriptSummary[]>([]);
   const listLoaded = ref(false);
+  const query = ref("");
   const paramValues = ref<Record<string, string>>({});
-  const venvs = ref<ScriptVenvSummary[]>([]);
-  const venvsLoaded = ref(false);
-  const creatingVenv = ref(false);
+  const languages = ref<LanguageDef[]>([]);
+  const languagesLoaded = ref(false);
+  const runtimes = ref<RuntimeDto[]>([]);
+  const runtimesLoaded = ref(false);
 
-  function loadParamValues(id: number) {
+  /** 上次用的参数值；没存过或读不出来返回 null（读不出来的情况已提示过） */
+  function readStoredParamValues(id: number): Record<string, string> | null {
     let raw: string | null = null;
     try {
       raw = localStorage.getItem(PARAMS_STORAGE_PREFIX + id);
@@ -79,52 +59,46 @@ export const useScriptsStore = defineStore("scripts", () => {
       /* 存储不可用：按没保存过处理 */
     }
     if (!raw) {
-      paramValues.value = {};
-      return;
+      return null;
     }
     try {
       const parsed: unknown = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("not an object");
       }
-      paramValues.value = parsed as Record<string, string>;
+      return parsed as Record<string, string>;
     } catch {
-      paramValues.value = {};
       useMessageStore().warning(i18n.global.t("scripts.paramValuesCorrupted"));
+      return null;
     }
   }
 
+  function loadParamValues(id: number) {
+    paramValues.value = readStoredParamValues(id) ?? {};
+  }
+
+  /** secret 的值只留在内存里，不落盘：重启后要重新填 */
   function persistParamValues(id: number) {
+    const secrets = secretKeys(useScriptDocStore().draft?.paramsSchema ?? []);
+    const stored = Object.fromEntries(
+      Object.entries(paramValues.value).filter(([key]) => !secrets.has(key)),
+    );
     try {
-      localStorage.setItem(PARAMS_STORAGE_PREFIX + id, JSON.stringify(paramValues.value));
+      localStorage.setItem(PARAMS_STORAGE_PREFIX + id, JSON.stringify(stored));
     } catch {
       /* 存储不可用或配额满：本次会话内仍生效 */
     }
   }
 
-  function applyDefaultsFromSchema(schema: ScriptParamDef[]) {
-    const next = { ...paramValues.value };
-    for (const def of schema) {
-      if (next[def.key] === undefined || next[def.key] === "") {
-        if (def.default !== undefined && def.default !== null) {
-          next[def.key] = String(def.default);
-        } else if (def.type === "boolean") {
-          next[def.key] = "false";
-        } else {
-          next[def.key] = next[def.key] ?? "";
-        }
-      }
-    }
-    paramValues.value = next;
-  }
-
-  /** schema 改了就清掉已删参数留下的值，免得日后再加同名参数时带着旧值 */
+  /** schema 改了就清掉已删参数留下的值，免得日后再加同名参数时带着旧值；存储也跟着同步一遍
+   *  （参数改成 secret 后，之前存下的值从这里去掉） */
   function pruneParamValues(schema: ScriptParamDef[]) {
     const keys = new Set(schema.map((def) => def.key));
-    if (Object.keys(paramValues.value).every((key) => keys.has(key))) return;
-    paramValues.value = Object.fromEntries(
-      Object.entries(paramValues.value).filter(([key]) => keys.has(key)),
-    );
+    if (Object.keys(paramValues.value).some((key) => !keys.has(key))) {
+      paramValues.value = Object.fromEntries(
+        Object.entries(paramValues.value).filter(([key]) => keys.has(key)),
+      );
+    }
     const doc = useScriptDocStore();
     if (doc.draft) {
       persistParamValues(doc.draft.id);
@@ -163,37 +137,141 @@ export const useScriptsStore = defineStore("scripts", () => {
     listLoaded.value = true;
   }
 
-  async function refreshVenvs() {
-    venvs.value = await listScriptVenvs();
-    venvsLoaded.value = true;
+  async function refreshLanguages() {
+    languages.value = await listLanguages();
+    languagesLoaded.value = true;
   }
 
-  /** 创建命名 venv 并刷新列表 */
-  async function createVenv(name: string) {
-    creatingVenv.value = true;
-    try {
-      await createScriptVenv(name);
-      await refreshVenvs();
-    } finally {
-      creatingVenv.value = false;
-    }
+  async function refreshRuntimes() {
+    runtimes.value = await listRuntimes();
+    runtimesLoaded.value = true;
   }
+
+  function languageOf(id: string): LanguageDef | undefined {
+    return languages.value.find((def) => def.id === id);
+  }
+
+  /** 搜索命中名称、描述或语言（显示名 / 标识 / 扩展名），不区分大小写 */
+  const filteredList = computed(() => {
+    const needle = query.value.trim().toLowerCase();
+    if (!needle) return list.value;
+    return list.value.filter((item) => {
+      const def = languageOf(item.languageId);
+      const texts = [item.name, item.description];
+      if (def) texts.push(def.id, def.extension, languageLabel(def, i18n.global.t));
+      return texts.some((text) => text.toLowerCase().includes(needle));
+    });
+  });
 
   async function openEditor(id: number) {
-    const dto = await useScriptDocStore().load(id);
-    loadParamValues(dto.id);
-    applyDefaultsFromSchema(dto.paramsSchema);
+    const doc = useScriptDocStore();
+    const same = doc.draft?.id === id;
+    // 正在编辑的就是它、还有没保存的改动：不重新加载，改动留着（丢弃离开时草稿已经还原，不走这里）
+    if (same && doc.dirty) return;
+    const dto = await doc.load(id);
+    // 同一个脚本的参数值不重读：secret 不落盘、只在页面里，重读会把它清掉
+    if (!same) loadParamValues(dto.id);
+    paramValues.value = withSchemaDefaults(paramValues.value, dto.paramsSchema);
   }
 
-  async function createNew(name: string, template: ScriptTemplate = "blank"): Promise<ScriptDto> {
+  async function createNew(
+    name: string,
+    languageId: string,
+    template: ScriptTemplate = "blank",
+  ): Promise<ScriptDto> {
+    // 示例是带着参数定义的小工具：描述照抄示例的，新建后进编辑页改
+    const example = template === "example" ? exampleFor(languageId, i18n.global.t) : undefined;
     const dto = await createScript({
       name,
-      description: "",
-      body: SCRIPT_TEMPLATES[template],
+      description: example ? i18n.global.t(`scripts.example.${example.id}.description`) : "",
+      body: templateBody(languageId, template),
+      languageId,
+      paramsSchema: example?.paramsSchema ?? [],
     });
+    saveMode(dto.id, "edit");
     await refreshList();
     await openEditor(dto.id);
     return dto;
+  }
+
+  async function togglePin(id: number) {
+    const pinned = list.value.find((item) => item.id === id)?.pinned ?? false;
+    await setScriptPinned(id, !pinned);
+    await refreshList();
+  }
+
+  async function duplicate(id: number) {
+    const dto = await duplicateScript(id);
+    await refreshList();
+    return dto;
+  }
+
+  /** `.json` 当脚本包；代码文件按扩展名认语言，认不出时由调用方选好再传 `languageId` */
+  async function importFile(path: string, languageId?: string) {
+    const dto = await importScriptFile(path, languageId);
+    await refreshList();
+    return dto;
+  }
+
+  /** 列表上的「运行」：先加载文档；进编辑页后由那一页取走，带上次参数开跑 */
+  const pendingRunId = ref<number | null>(null);
+  /** 「落到运行模式」请求的序号。编辑页已经开着时路由不动、enter 不会再跑，页面靠它知道又来了请求 */
+  const requestSeq = ref(0);
+
+  async function requestRun(id: number) {
+    await openEditor(id);
+    pendingRunId.value = id;
+    requestSeq.value++;
+  }
+
+  function takeRunRequest(id: number): boolean {
+    if (pendingRunId.value !== id) return false;
+    pendingRunId.value = null;
+    return true;
+  }
+
+  /** 启动器、托盘菜单、脚本快捷键发起的运行：带着上次参数在后台跑，不等它结束。
+   *  返回 false 表示没开跑，调用方去显示主窗口并进入它的运行模式（参数没过校验，或它已经在跑）。
+   *  开跑后才失败（比如运行时不可用）走 `onFailure`，带着失败的原因，由调用方报出来并把主窗口叫回来。 */
+  async function startInBackground(
+    id: number,
+    onFailure: (err: unknown) => void,
+  ): Promise<boolean> {
+    const run = useScriptRunStore();
+    if (!listLoaded.value) await refreshList();
+    if (run.isRunning(id)) return false;
+    const script = await getScript(id);
+    const values = withSchemaDefaults(readStoredParamValues(id) ?? {}, script.paramsSchema);
+    // secret 不落盘，后台带不上：必填的 secret 只能在页面里填了再跑
+    if (formIssues(script.paramsSchema, values, i18n.global.t).size) return false;
+    void run.run(id, values, script.name).catch(onFailure);
+    return true;
+  }
+
+  /** 活动面板、后台没跑起来被叫回来：进编辑页后落到运行模式，不新开一次运行 */
+  const focusRequest = ref<{ id: number; runId: string | null } | null>(null);
+
+  async function requestFocus(id: number, runId: string | null = null) {
+    await openEditor(id);
+    focusRequest.value = { id, runId };
+    requestSeq.value++;
+  }
+
+  /** 取走这个脚本的聚焦请求，没有返回 null；`runId` 为 null 表示只落到运行模式 */
+  function takeFocusRequest(id: number): { runId: string | null } | null {
+    const request = focusRequest.value;
+    if (!request || request.id !== id) return null;
+    focusRequest.value = null;
+    return request;
+  }
+
+  /** 列表页打开后要做的一次性动作（启动器命令「新建脚本」「导入脚本」） */
+  const pendingListAction = ref<"create" | "import" | null>(null);
+
+  function takeListAction() {
+    const action = pendingListAction.value;
+    pendingListAction.value = null;
+    return action;
   }
 
   async function rename(id: number, name: string) {
@@ -212,6 +290,7 @@ export const useScriptsStore = defineStore("scripts", () => {
     } catch {
       /* 存储不可用 */
     }
+    removeMode(id);
     const doc = useScriptDocStore();
     if (doc.draft?.id === id) {
       doc.clear();
@@ -227,9 +306,13 @@ export const useScriptsStore = defineStore("scripts", () => {
     }
   }
 
-  /** 整体回填（历史记录的参数） */
+  /** 整体回填（历史记录的参数）。运行历史不带 secret，输入框里已有的原样留着 */
   function setParamValues(values: Record<string, string>) {
-    paramValues.value = { ...values };
+    const secrets = secretKeys(useScriptDocStore().draft?.paramsSchema ?? []);
+    const kept = Object.fromEntries(
+      Object.entries(paramValues.value).filter(([key]) => secrets.has(key)),
+    );
+    paramValues.value = { ...values, ...kept };
     const doc = useScriptDocStore();
     if (doc.draft) {
       persistParamValues(doc.draft.id);
@@ -239,20 +322,36 @@ export const useScriptsStore = defineStore("scripts", () => {
   return {
     list,
     listLoaded,
+    query,
+    filteredList,
     paramValues,
-    venvs,
-    venvsLoaded,
-    creatingVenv,
+    languages,
+    languagesLoaded,
+    runtimes,
+    runtimesLoaded,
     refreshList,
-    refreshVenvs,
-    createVenv,
+    refreshLanguages,
+    refreshRuntimes,
+    languageOf,
     loadParamValues,
+    readStoredParamValues,
     persistParamValues,
     pruneParamValues,
     setParamValue,
     setParamValues,
     openEditor,
     createNew,
+    requestRun,
+    takeRunRequest,
+    requestSeq,
+    startInBackground,
+    requestFocus,
+    takeFocusRequest,
+    pendingListAction,
+    takeListAction,
+    togglePin,
+    duplicate,
+    importFile,
     rename,
     remove,
   };

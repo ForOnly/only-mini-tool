@@ -42,9 +42,41 @@ export async function loadMonaco(): Promise<MonacoModule> {
   }
 }
 
-/** 语言贡献按需注册（幂等）。basic-languages 之外的内建语言交由 monaco 自身。 */
+/** 语言贡献按需注册（幂等）：Monaco 自带的轻量语法包，一种语言一个懒加载块。
+ *  可选值清单在 tools/scripts/languages.ts 的 EDITOR_LANGUAGES，加语言两边各加一行。 */
 const languageContributions: Record<string, () => Promise<unknown>> = {
+  bat: () => import("monaco-editor/esm/vs/basic-languages/bat/bat.contribution"),
+  cpp: () => import("monaco-editor/esm/vs/basic-languages/cpp/cpp.contribution"),
+  csharp: () => import("monaco-editor/esm/vs/basic-languages/csharp/csharp.contribution"),
+  css: () => import("monaco-editor/esm/vs/basic-languages/css/css.contribution"),
+  dart: () => import("monaco-editor/esm/vs/basic-languages/dart/dart.contribution"),
+  dockerfile: () =>
+    import("monaco-editor/esm/vs/basic-languages/dockerfile/dockerfile.contribution"),
+  go: () => import("monaco-editor/esm/vs/basic-languages/go/go.contribution"),
+  graphql: () => import("monaco-editor/esm/vs/basic-languages/graphql/graphql.contribution"),
+  html: () => import("monaco-editor/esm/vs/basic-languages/html/html.contribution"),
+  ini: () => import("monaco-editor/esm/vs/basic-languages/ini/ini.contribution"),
+  java: () => import("monaco-editor/esm/vs/basic-languages/java/java.contribution"),
+  javascript: () =>
+    import("monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution"),
+  kotlin: () => import("monaco-editor/esm/vs/basic-languages/kotlin/kotlin.contribution"),
+  lua: () => import("monaco-editor/esm/vs/basic-languages/lua/lua.contribution"),
+  markdown: () => import("monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution"),
+  mysql: () => import("monaco-editor/esm/vs/basic-languages/mysql/mysql.contribution"),
+  php: () => import("monaco-editor/esm/vs/basic-languages/php/php.contribution"),
+  powershell: () =>
+    import("monaco-editor/esm/vs/basic-languages/powershell/powershell.contribution"),
   python: () => import("monaco-editor/esm/vs/basic-languages/python/python.contribution"),
+  r: () => import("monaco-editor/esm/vs/basic-languages/r/r.contribution"),
+  ruby: () => import("monaco-editor/esm/vs/basic-languages/ruby/ruby.contribution"),
+  rust: () => import("monaco-editor/esm/vs/basic-languages/rust/rust.contribution"),
+  shell: () => import("monaco-editor/esm/vs/basic-languages/shell/shell.contribution"),
+  sql: () => import("monaco-editor/esm/vs/basic-languages/sql/sql.contribution"),
+  swift: () => import("monaco-editor/esm/vs/basic-languages/swift/swift.contribution"),
+  typescript: () =>
+    import("monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution"),
+  xml: () => import("monaco-editor/esm/vs/basic-languages/xml/xml.contribution"),
+  yaml: () => import("monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution"),
 };
 const loadedLanguages = new Set<string>();
 

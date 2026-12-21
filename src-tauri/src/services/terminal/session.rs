@@ -84,7 +84,7 @@ struct Subscriber {
 struct SessionMeta {
     shell: String,
     cwd: String,
-    venv: Option<String>,
+    runtime: Option<String>,
     title: Option<String>,
     created_at: String,
 }
@@ -114,7 +114,7 @@ pub struct SessionSpawn {
     pub cols: u16,
     pub rows: u16,
     pub shell_label: String,
-    pub venv_label: Option<String>,
+    pub runtime_label: Option<String>,
     pub title: Option<String>,
     pub init_commands: Vec<String>,
 }
@@ -168,7 +168,7 @@ impl TerminalSession {
             meta: SessionMeta {
                 shell: cfg.shell_label,
                 cwd: cfg.cwd.to_string_lossy().into_owned(),
-                venv: cfg.venv_label,
+                runtime: cfg.runtime_label,
                 title: cfg.title,
                 created_at,
             },
@@ -240,10 +240,10 @@ impl TerminalSession {
         }
 
         tracing::info!(
-            "[terminal] session {} spawned: shell={} venv={:?} pid={:?}",
+            "[terminal] session {} spawned: shell={} runtime={:?} pid={:?}",
             session.id,
             session.meta.shell,
-            session.meta.venv,
+            session.meta.runtime,
             session.child_pid
         );
         Ok(session)
@@ -358,7 +358,7 @@ impl TerminalSession {
             id: self.id.clone(),
             shell: self.meta.shell.clone(),
             cwd: self.meta.cwd.clone(),
-            venv: self.meta.venv.clone(),
+            runtime: self.meta.runtime.clone(),
             title: self.meta.title.clone(),
             created_at: self.meta.created_at.clone(),
             exited: self.is_exited(),
@@ -520,7 +520,7 @@ mod tests {
             cols: 20,
             rows: 5,
             shell_label: "test".into(),
-            venv_label: None,
+            runtime_label: None,
             title: None,
             init_commands: vec![],
         })

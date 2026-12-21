@@ -3,6 +3,18 @@ import type { ScriptLastRun } from "./ScriptLastRun";
 
 export type ScriptSummary = { id: number, name: string, description: string, updatedAt: string, 
 /**
+ * 所属语言（`languages.id`）
+ */
+languageId: string, 
+/**
+ * 固定到列表最前
+ */
+pinned: boolean, 
+/**
+ * 绑定的全局快捷键（规范写法）；没绑为 None
+ */
+hotkey?: string, 
+/**
  * 最近一次运行（没跑过为 None）
  */
 lastRun?: ScriptLastRun, };

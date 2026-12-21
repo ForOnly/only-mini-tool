@@ -7,7 +7,11 @@ export type TerminalInfo = { id: string,
 /**
  * 生效 shell 标签（"pwsh"/"powershell"/"cmd"/自定义路径）
  */
-shell: string, cwd: string, venv?: string, title?: string, 
+shell: string, cwd: string, 
+/**
+ * 生效的运行时名称
+ */
+runtime?: string, title?: string, 
 /**
  * 创建时间（UNIX 秒，字符串承载避免 ts-rs i64→bigint）
  */

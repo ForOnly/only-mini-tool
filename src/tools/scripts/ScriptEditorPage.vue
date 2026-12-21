@@ -1,18 +1,10 @@
 <script setup lang="ts">
-/** 脚本编辑页：顶栏 + 左栏（参数 / 配置 / 环境变量）+ 编辑区 + 底栏（日志 / 历史）。
- *  运行视图下底栏占满编辑区，左栏参数留着——改参数重跑不用来回切。 */
+/** 脚本详情页，一页两模式：顶栏 + 左栏 + 底栏（日志 / 历史）。
+ *  运行模式（默认）左栏只有参数表单，输出占满右侧——改参数重跑不用来回切；
+ *  编辑模式是原来的布局：左栏（参数 / 配置 / 环境变量）+ 编辑器 + 底栏。 */
 
 import { storeToRefs } from "pinia";
-import {
-  computed,
-  nextTick,
-  onActivated,
-  onBeforeUnmount,
-  onDeactivated,
-  onMounted,
-  ref,
-  watch,
-} from "vue";
+import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -32,10 +24,13 @@ import ScriptEditor from "@/tools/scripts/ScriptEditor.vue";
 import ScriptEditorHeader from "@/tools/scripts/ScriptEditorHeader.vue";
 import ScriptParamList from "@/tools/scripts/ScriptParamList.vue";
 import ScriptSection from "@/tools/scripts/ScriptSection.vue";
+import { editorLanguageOf } from "@/tools/scripts/languages";
+import { formIssues } from "@/tools/scripts/paramValues";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import { scriptTerminalLabel } from "@/tools/scripts/terminalLabel";
+import { type DetailMode, loadMode, saveMode } from "@/tools/scripts/viewMode";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
 
 const { t } = useI18n();
@@ -88,18 +83,30 @@ watch(mainEl, (el) => {
 const doc = useScriptDocStore();
 const { save, discard, useRemote, keepLocal, dismissRemote } = doc;
 const { draft, dirty, saving, pendingRemote } = storeToRefs(doc);
-const { paramValues, venvs, venvsLoaded } = storeToRefs(useScriptsStore());
+const { paramValues, languages, runtimes, requestSeq } = storeToRefs(useScriptsStore());
 const {
   setParamValue,
   setParamValues,
   persistParamValues,
   pruneParamValues,
   refreshList,
-  refreshVenvs,
+  refreshLanguages,
+  refreshRuntimes,
+  languageOf,
   openEditor,
+  takeRunRequest,
+  takeFocusRequest,
 } = useScriptsStore();
-const { running, elapsedSecs } = storeToRefs(useScriptRunStore());
-const { run, cancel, loadHistory } = useScriptRunStore();
+// 运行状态按脚本取：别的脚本在跑不影响这一页
+const runStore = useScriptRunStore();
+const { run, cancel, loadHistory } = runStore;
+const scriptId = computed(() => draft.value?.id ?? null);
+const running = computed(() =>
+  scriptId.value == null ? false : runStore.isRunning(scriptId.value),
+);
+const elapsedSecs = computed(() =>
+  scriptId.value == null ? null : runStore.elapsedOf(scriptId.value),
+);
 
 const leftDraft = computed({
   get: () => draft.value!,
@@ -114,9 +121,12 @@ function patch(partial: Partial<ScriptDto>) {
   }
 }
 
-/** 进入编辑页：核对路由上的脚本（与已加载的不一致就自己加载），再同步运行环境相关数据。 */
+/** 进入编辑页：核对路由上的脚本（与已加载的不一致就自己加载），再同步运行环境相关数据。
+ *  路由在 setup 里取好：这个函数会在 watcher 的回调和 getter 里被调，那里没有当前实例，inject 拿不到 */
+const route = useRoute();
+
 function routeScriptId(): number | null {
-  const id = Number(useRoute().params.scriptId);
+  const id = Number(route.params.scriptId);
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
@@ -135,9 +145,13 @@ async function loadEffectiveEnv(id: number) {
   }
 }
 
-const venvLabel = computed(() =>
-  effectiveEnv.value === undefined ? undefined : (effectiveEnv.value?.venvName ?? ""),
+/** 顶栏徽标：生效的运行时名；语言没有默认运行时也没绑时为空串 */
+const runtimeLabel = computed(() =>
+  effectiveEnv.value === undefined ? undefined : (effectiveEnv.value?.runtimeName ?? ""),
 );
+
+/** 编辑器高亮语言：取语言定义的 editorLanguage */
+const editorLanguage = computed(() => editorLanguageOf(languageOf(draft.value?.languageId ?? "")));
 
 async function enter() {
   const id = routeScriptId();
@@ -151,9 +165,39 @@ async function enter() {
   }
   const loadedId = doc.draft?.id;
   if (loadedId == null) return;
-  await Promise.all([refreshVenvs(), loadEffectiveEnv(loadedId), loadHistory(loadedId)]).catch(
-    report,
-  );
+  await Promise.all([
+    refreshLanguages(),
+    refreshRuntimes(),
+    loadEffectiveEnv(loadedId),
+    loadHistory(loadedId),
+  ]).catch(report);
+  consumeRequests();
+}
+
+/** 取走进页前登记的请求，都先落到运行模式：
+ *  从列表 / 启动器的「运行」进来，带上次参数开跑（必填没填就只标红聚焦）；
+ *  从活动面板进来，点的那次运行有输出就打开它；
+ *  后台没跑起来被叫回来，不重跑，必填没填就标红聚焦 */
+function consumeRequests() {
+  const loadedId = draft.value?.id;
+  if (loadedId == null) return;
+  if (takeRunRequest(loadedId)) {
+    // 编辑模式下带着未保存的改动切过去，照页面自己的规矩先问怎么处理：问完由人点运行，不替他存。
+    // 已经在运行模式时，和页面上点运行一样，先存再跑
+    const asksFirst = dirty.value && mode.value !== "run";
+    onModeChange("run");
+    // 远端改动还等着裁决时不自动跑：那会绕过确认框把它盖掉
+    if (!asksFirst && !pendingRemote.value) void onRun();
+    return;
+  }
+  const focus = takeFocusRequest(loadedId);
+  if (!focus) return;
+  onModeChange("run");
+  if (focus.runId !== null) {
+    bottomPanel.value?.showRunOutput(focus.runId);
+  } else {
+    markParamIssues();
+  }
 }
 
 /** 环境变量编辑器里重复的 KEY：这些行没进草稿，存下去会悄悄少一行 */
@@ -172,7 +216,7 @@ async function onSave(): Promise<boolean> {
     const updated = await save();
     persistParamValues(updated.id);
     await refreshList();
-    // 保存可能改了 venv 绑定 / workspace
+    // 保存可能改了运行时绑定 / workspace / 语言
     await loadEffectiveEnv(updated.id);
     success(t("scripts.saved"));
     return true;
@@ -216,55 +260,60 @@ onActivated(() => {
 });
 
 onMounted(() => {
-  window.addEventListener("keydown", onGlobalKeydown);
   void enter();
 });
 
-onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onGlobalKeydown);
+// 页面开着的时候启动器、托盘、活动面板又叫了这个脚本：路由不动、enter 不会再跑，靠序号接到请求。
+// 叫的是别的脚本时不在这里接：等路由换过去，由下面按路由参数的那次 enter 处理
+watch(requestSeq, () => {
+  if (pageActive.value && draft.value?.id === routeScriptId()) consumeRequests();
 });
 
-/** 必填未填的参数 key：点运行时就地标红并聚焦，不发请求 */
-const missingRequired = ref<Set<string>>(new Set());
-const pageEl = ref<HTMLElement | null>(null);
+// 页面开着时切到了另一个脚本（启动器、托盘又叫了别的脚本）：实例复用、enter 不会再跑，按路由参数重进一次
+watch(routeScriptId, () => {
+  if (pageActive.value && routeScriptId() != null) void enter();
+});
 
-/** 与后端同一口径：值为空但有默认值不算缺（运行时会用默认值） */
-function missingKeys(): Set<string> {
-  const schema = draft.value?.paramsSchema ?? [];
-  return new Set(
-    schema
-      .filter(
-        (def) =>
-          def.required &&
-          def.type !== "boolean" &&
-          !(paramValues.value[def.key] ?? "").trim() &&
-          !(def.default ?? "").trim(),
-      )
-      .map((def) => def.key),
+/** 点运行时没过校验的参数：key → 就地提示，不发请求 */
+const paramIssues = ref<Map<string, string>>(new Map());
+const pageEl = ref<HTMLElement | null>(null);
+const bottomPanel = ref<InstanceType<typeof ScriptBottomPanel> | null>(null);
+
+/** 必填没填与后端同一口径；数值范围只在表单侧校验 */
+function collectIssues(): Map<string, string> {
+  return formIssues(draft.value?.paramsSchema ?? [], paramValues.value, (key, params) =>
+    t(key, params),
   );
 }
 
 watch(paramValues, () => {
   // 只消不增：改值的过程中不给别的字段追加标红
-  if (missingRequired.value.size) {
-    const still = missingKeys();
-    missingRequired.value = new Set([...missingRequired.value].filter((k) => still.has(k)));
+  if (paramIssues.value.size) {
+    const still = collectIssues();
+    paramIssues.value = new Map([...paramIssues.value].filter(([key]) => still.has(key)));
   }
 });
+
+/** 必填没填就标红并聚焦到第一个，返回有没有问题 */
+function markParamIssues(): boolean {
+  const issues = collectIssues();
+  if (!issues.size) return false;
+  paramIssues.value = issues;
+  void nextTick(() =>
+    pageEl.value
+      ?.querySelector<HTMLElement>(
+        ".param-value.invalid input, .param-value.invalid textarea, .param-value.invalid button",
+      )
+      ?.focus(),
+  );
+  return true;
+}
 
 async function onRun() {
   if (!draft.value || running.value) return;
   if (hasDuplicateEnvKeys()) return;
   try {
-    const missing = missingKeys();
-    if (missing.size) {
-      missingRequired.value = missing;
-      await nextTick();
-      pageEl.value
-        ?.querySelector<HTMLElement>(".param-value.invalid input, .param-value.invalid button")
-        ?.focus();
-      return;
-    }
+    if (markParamIssues()) return;
     if (dirty.value) {
       await save();
     }
@@ -273,7 +322,7 @@ async function onRun() {
     await run(id, { ...paramValues.value });
     // 运行期间返回列表打开了别的脚本：这是旧页面的续体，再回填的就是旧脚本的数据
     if (draft.value?.id !== id) return;
-    // 运行会改变列表排序、新增一条历史；运行前可能保存过新的 venv 绑定，顶栏徽标随之刷新
+    // 运行会改变列表排序、新增一条历史；运行前可能保存过新的运行时绑定，顶栏徽标随之刷新
     await Promise.all([refreshList(), loadHistory(id), loadEffectiveEnv(id)]);
   } catch (err) {
     report(err);
@@ -281,8 +330,9 @@ async function onRun() {
 }
 
 async function onCancel() {
+  if (!draft.value) return;
   try {
-    await cancel();
+    await cancel(draft.value.id);
   } catch (err) {
     report(err);
   }
@@ -290,17 +340,12 @@ async function onCancel() {
 
 function onFillParams(params: Record<string, string>) {
   setParamValues(params);
-  missingRequired.value = new Set();
+  paramIssues.value = new Map();
 }
 
 async function onRerun(params: Record<string, string>) {
   onFillParams(params);
   await onRun();
-}
-
-/** 配置里新建 venv：建好即写进草稿的绑定（未保存），保存或下次运行时落库 */
-function onVenvCreated(name: string) {
-  patch({ venvName: name });
 }
 
 /** 拖出编辑器子窗口：不强制保存（强制保存制造「主窗干净」假象，回补几字
@@ -320,9 +365,9 @@ async function onPopOutEditor() {
   }
 }
 
-/** 顶栏「终端」：在脚本的实际运行环境（cwd + venv）里开一个独立终端窗口。
+/** 顶栏「终端」：在脚本的实际运行环境（cwd + 运行时）里开一个独立终端窗口。
  *  会话直接交给子窗口（关窗即销毁），不进本窗口的登记表——否则窗口关掉后这里会留一个死键。
- *  同一脚本同一环境只开一个窗口，已开着就聚焦。 */
+ *  同一脚本同一运行时只开一个窗口，已开着就聚焦。 */
 const terminalOpening = ref(false);
 
 async function onOpenTerminal() {
@@ -331,17 +376,17 @@ async function onOpenTerminal() {
   terminalOpening.value = true;
   try {
     const conf = await resolveScriptEnv(d.id, true);
-    const label = scriptTerminalLabel(d.id, conf.venvName ?? null);
+    const label = scriptTerminalLabel(d.id, conf.runtimeId ?? null);
     const existing = await WebviewWindow.getByLabel(label);
     if (existing) {
       await existing.setFocus();
       return;
     }
     effectiveEnv.value = conf;
-    const name = conf.venvName ?? t("scripts.venvGlobal");
+    const name = conf.runtimeName ?? t("scripts.runtimeMissing");
     const info = await terminalCreate({
       cwd: conf.cwd,
-      venv: conf.venvName ?? undefined,
+      runtimeId: conf.runtimeId,
       title: `script:${d.id}`,
     });
     const win = await openChildWindow({
@@ -378,7 +423,12 @@ const configOpen = usePersistedRef<boolean>("scripts.section.config", false);
 const envOpen = usePersistedRef<boolean>("scripts.section.env", false);
 const configSection = ref<InstanceType<typeof ScriptSection> | null>(null);
 
-const configSummary = computed(() => draft.value?.venvName || t("scripts.venvFollowGlobal"));
+/** 折叠时的配置摘要：绑定的运行时名，没绑就是「跟随语言默认」 */
+const configSummary = computed(() => {
+  const bound = draft.value?.runtimeId;
+  if (bound == null) return t("scripts.runtimeFollowDefault");
+  return runtimes.value.find((rt) => rt.id === bound)?.name ?? "";
+});
 const envRows = computed<EnvRow[]>(() =>
   Object.entries(draft.value?.env ?? {}).map(([key, value]) => ({ key, value: value ?? "" })),
 );
@@ -405,13 +455,44 @@ function openConfig() {
   void nextTick(() => configSection.value?.$el?.scrollIntoView({ block: "nearest" }));
 }
 
-/** 运行视图：输出占满编辑区。Esc 还原（弹层自己消费掉的 Esc 不算） */
-const runView = ref(false);
+/** 一页两模式：每个脚本记住上次用的模式，没记过进运行模式 */
+const mode = ref<DetailMode>("run");
+const modeConfirmOpen = ref(false);
 
-function onGlobalKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && runView.value && pageActive.value && !event.defaultPrevented) {
-    runView.value = false;
+watch(
+  () => draft.value?.id,
+  (id) => {
+    modeConfirmOpen.value = false;
+    mode.value = id == null ? "run" : loadMode(id);
+  },
+  { immediate: true },
+);
+
+function applyMode(next: DetailMode) {
+  if (!draft.value) return;
+  mode.value = next;
+  saveMode(draft.value.id, next);
+}
+
+function onModeChange(next: DetailMode) {
+  if (next === mode.value || !draft.value) return;
+  // 运行模式里看不到编辑器：带着未保存的改动切过去，先问清怎么处理
+  if (next === "run" && dirty.value) {
+    modeConfirmOpen.value = true;
+    return;
   }
+  applyMode(next);
+}
+
+async function saveAndSwitchMode() {
+  modeConfirmOpen.value = false;
+  if (await onSave()) applyMode("run");
+}
+
+function discardAndSwitchMode() {
+  modeConfirmOpen.value = false;
+  discard();
+  applyMode("run");
 }
 </script>
 
@@ -419,12 +500,14 @@ function onGlobalKeydown(event: KeyboardEvent) {
   <div v-if="draft" ref="pageEl" class="editor-page">
     <ScriptEditorHeader
       :name="draft.name"
+      :mode="mode"
       :dirty="dirty"
       :saving="saving"
       :running="running"
-      :venv-label="venvLabel"
+      :runtime-label="runtimeLabel"
       :status-text="statusText"
       @back="requestBack"
+      @update:mode="onModeChange"
       @popout="onPopOutEditor"
       @terminal="onOpenTerminal"
       @config="openConfig"
@@ -432,44 +515,46 @@ function onGlobalKeydown(event: KeyboardEvent) {
       @run="onRun"
       @cancel="onCancel"
     />
-    <div ref="mainEl" class="main" :class="{ 'run-view': runView }">
+    <div ref="mainEl" class="main" :class="{ 'run-mode': mode === 'run' }">
       <aside class="left glass" :style="{ width: `${leftWidth}px` }">
         <div class="left-scroll" data-scrollbar="thin">
           <ScriptParamList
             :schema="draft.paramsSchema"
             :values="paramValues"
-            :invalid-keys="missingRequired"
+            :issues="paramIssues"
             @update:schema="onSchemaUpdate"
             @change="setParamValue"
           />
-          <ScriptSection
-            ref="configSection"
-            v-model:open="configOpen"
-            :title="t('scripts.configSection')"
-            :summary="configSummary"
-          >
-            <ScriptConfigSection
-              v-model:draft="leftDraft"
-              :venvs="venvs"
-              :venvs-loaded="venvsLoaded"
-              @created="onVenvCreated"
-            />
-          </ScriptSection>
-          <ScriptSection
-            v-model:open="envOpen"
-            :title="t('scripts.envSection')"
-            :summary="envSummary"
-          >
-            <EnvRowsEditor
-              :model-value="envRows"
-              :add-label="t('scripts.addEnv')"
-              :remove-label="t('scripts.remove')"
-              :key-placeholder="t('scripts.envKey')"
-              :value-placeholder="t('scripts.envValue')"
-              @update:model-value="onEnvRows"
-              @update:duplicates="(keys) => (envDuplicateKeys = keys)"
-            />
-          </ScriptSection>
+          <!-- 配置与环境变量是写脚本时才动的：运行模式只留参数表单 -->
+          <template v-if="mode === 'edit'">
+            <ScriptSection
+              ref="configSection"
+              v-model:open="configOpen"
+              :title="t('scripts.configSection')"
+              :summary="configSummary"
+            >
+              <ScriptConfigSection
+                v-model:draft="leftDraft"
+                :languages="languages"
+                :runtimes="runtimes"
+              />
+            </ScriptSection>
+            <ScriptSection
+              v-model:open="envOpen"
+              :title="t('scripts.envSection')"
+              :summary="envSummary"
+            >
+              <EnvRowsEditor
+                :model-value="envRows"
+                :add-label="t('scripts.addEnv')"
+                :remove-label="t('scripts.remove')"
+                :key-placeholder="t('scripts.envKey')"
+                :value-placeholder="t('scripts.envValue')"
+                @update:model-value="onEnvRows"
+                @update:duplicates="(keys) => (envDuplicateKeys = keys)"
+              />
+            </ScriptSection>
+          </template>
         </div>
       </aside>
       <div
@@ -488,6 +573,8 @@ function onGlobalKeydown(event: KeyboardEvent) {
       <section class="center">
         <ScriptEditor
           :model-value="draft.body"
+          :language="editorLanguage"
+          :script-id="draft.id"
           :params-schema="draft.paramsSchema"
           run-shortcut
           @update:model-value="draft.body = $event"
@@ -496,14 +583,28 @@ function onGlobalKeydown(event: KeyboardEvent) {
         />
       </section>
       <ScriptBottomPanel
-        v-model:fill="runView"
+        ref="bottomPanel"
         class="bottom"
         :script-id="draft.id"
         :running="running"
+        :fill="mode === 'run'"
+        :file-name="draft.name"
         @rerun="onRerun"
         @fill-params="onFillParams"
       />
     </div>
+
+    <AppConfirm
+      :open="modeConfirmOpen"
+      :title="t('scripts.unsavedTitle')"
+      :message="t('scripts.unsavedBeforeRunMode')"
+      :confirm-label="t('scripts.save')"
+      :cancel-label="t('common.cancel')"
+      :neutral-label="t('scripts.discard')"
+      @confirm="saveAndSwitchMode"
+      @neutral="discardAndSwitchMode"
+      @cancel="modeConfirmOpen = false"
+    />
 
     <AppConfirm
       :open="leave.open.value"
@@ -605,12 +706,12 @@ function onGlobalKeydown(event: KeyboardEvent) {
   grid-row: 2;
 }
 
-/* 运行视图：编辑区让位，底栏占满右列 */
-.main.run-view .center {
+/* 运行模式：编辑区让位，底栏占满右列 */
+.main.run-mode .center {
   display: none;
 }
 
-.main.run-view .bottom {
+.main.run-mode .bottom {
   grid-row: 1 / 3;
 }
 

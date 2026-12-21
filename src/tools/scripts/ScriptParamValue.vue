@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/** 参数值控件：按参数类型渲染（布尔勾选 / 下拉 / 路径带浏览 / 文本与数字）。
+/** 参数值控件：按参数类型渲染（布尔勾选 / 下拉 / 路径带浏览 / 数字 / 多行文本 / 掩码输入）。
+ *  说明显示在控件下方；校验没过时红框加一句原因。
  *  展开与否都常显——改参数值、重跑是最高频的操作。 */
 
 import { computed } from "vue";
@@ -14,8 +15,10 @@ import type { ScriptParamDef } from "@/api/types";
 const props = defineProps<{
   def: ScriptParamDef;
   modelValue?: string;
-  /** 校验未过（必填未填）：红框 + 就地提示 */
+  /** 校验未过：红框 */
   invalid?: boolean;
+  /** 就地显示的校验提示 */
+  issue?: string;
 }>();
 
 const emit = defineEmits<{
@@ -25,10 +28,14 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const options = computed<AppSelectOption[]>(() =>
-  (props.def.options ?? []).map((opt) => ({ value: opt, label: opt })),
+  (props.def.options ?? []).filter((opt) => opt.trim()).map((opt) => ({ value: opt, label: opt })),
 );
 
 const checked = computed(() => props.modelValue === "true" || props.modelValue === "1");
+
+const inputType = computed(() =>
+  props.def.type === "number" ? "number" : props.def.type === "secret" ? "password" : "text",
+);
 
 async function pickPath() {
   const selected = await open({
@@ -73,14 +80,26 @@ async function pickPath() {
       </AppButton>
     </template>
     <AppInput
-      v-else
-      :type="def.type === 'number' ? 'number' : 'text'"
+      v-else-if="def.type === 'text'"
+      multiline
       :model-value="modelValue ?? ''"
       :aria-label="def.label || def.key"
       :aria-invalid="invalid ? 'true' : undefined"
       @update:model-value="emit('update:modelValue', $event)"
     />
-    <p v-if="invalid" class="error" role="alert">{{ t("scripts.paramRequiredMissing") }}</p>
+    <AppInput
+      v-else
+      :type="inputType"
+      :model-value="modelValue ?? ''"
+      :min="def.min ?? undefined"
+      :max="def.max ?? undefined"
+      :step="def.step ?? undefined"
+      :aria-label="def.label || def.key"
+      :aria-invalid="invalid ? 'true' : undefined"
+      @update:model-value="emit('update:modelValue', $event)"
+    />
+    <p v-if="def.description" class="desc">{{ def.description }}</p>
+    <p v-if="issue" class="error" role="alert">{{ issue }}</p>
   </div>
 </template>
 
@@ -121,10 +140,19 @@ async function pickPath() {
   border-color: var(--danger);
 }
 
+.desc,
 .error {
   flex-basis: 100%;
   margin: 0;
   font-size: var(--text-xs, 12px);
+}
+
+.desc {
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
+.error {
   color: var(--danger);
 }
 </style>
