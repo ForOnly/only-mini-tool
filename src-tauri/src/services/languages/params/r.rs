@@ -42,8 +42,9 @@ fn float_literal(f: f64) -> String {
 }
 
 pub fn render(schema: &[ScriptParamDef], effective: &HashMap<String, String>) -> String {
+    // 逗号放在字段之间：R 的 list() 末尾留逗号是「空参数」，直接报错
     let mut fields = String::new();
-    for def in schema {
+    for (index, def) in schema.iter().enumerate() {
         let value = effective.get(&def.key).cloned().unwrap_or_default();
         let literal = match value_of(def, &value) {
             Value::Bool(b) => if b { "TRUE" } else { "FALSE" }.to_string(),
@@ -52,8 +53,14 @@ pub fn render(schema: &[ScriptParamDef], effective: &HashMap<String, String>) ->
             Value::Text(s) => r_string(&s),
             Value::Null => "NULL".to_string(),
         };
+        if index > 0 {
+            fields.push_str(",\n");
+        }
         // 名字统一加引号：if、function 这类保留字也能当名字
-        fields.push_str(&format!("  \"{}\" = {literal},\n", def.key));
+        fields.push_str(&format!("  \"{}\" = {literal}", def.key));
+    }
+    if !schema.is_empty() {
+        fields.push('\n');
     }
     format!(
         "# 由 only-mini-tool 运行时生成，勿手改。用法：source(Sys.getenv(\"ONLYTOOL_PARAMS\"))；然后使用 params$key\n\
@@ -81,7 +88,7 @@ mod tests {
              \x20 \"debug\" = TRUE,\n\
              \x20 \"choice\" = NULL,\n\
              \x20 \"input\" = \"D:/ws/a.txt\",\n\
-             \x20 \"end\" = \"x\",\n\
+             \x20 \"end\" = \"x\"\n\
              )\n"
         );
     }
