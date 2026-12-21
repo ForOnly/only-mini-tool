@@ -352,6 +352,8 @@ fn io_error(what: &'static str) -> impl Fn(std::io::Error) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use windows_sys::Win32::Globalization::{GetOEMCP, WideCharToMultiByte};
 
     const SCRIPT: i64 = 7;
 
@@ -541,6 +543,39 @@ mod tests {
             .collect()
     }
 
+    /// 这个代码页能不能原样写出这段文字。PowerShell 往标准输出写字符串用的就是系统代码页：
+    /// 中文系统（GBK）写得了中文，英文系统（437）会把它写成 `?`
+    #[cfg(windows)]
+    fn encodes(code_page: u32, text: &str) -> bool {
+        if code_page == 65001 {
+            return true;
+        }
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut out = [0u8; 64];
+        let mut used_default: i32 = 0;
+        let written = unsafe {
+            WideCharToMultiByte(
+                code_page,
+                0,
+                units.as_ptr(),
+                units.len() as i32,
+                out.as_mut_ptr(),
+                out.len() as i32,
+                std::ptr::null(),
+                &mut used_default,
+            )
+        };
+        written > 0 && used_default == 0
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn code_page_encodability_asks_the_system() {
+        assert!(encodes(936, "中文 'q'"));
+        assert!(!encodes(437, "中文 'q'"));
+        assert!(encodes(65001, "中文 'q'"));
+    }
+
     /// 与 run_registered 同一条路：落文件（可带参数模块）、补语言 env、拼命令、交给执行内核。
     /// 脚本目录名带空格和中文，cwd 另放一个目录——和真实运行一样，脚本不在工作目录里。
     async fn real_run(
@@ -715,6 +750,9 @@ cat(class(params$count), "|", params$count, "|", params$ratio, "|", params$debug
             ),
         ];
 
+        // PowerShell 的输出走系统代码页：写不了中文的系统上，字符串样例换成 ASCII，其余断言不变
+        let cjk = encodes(unsafe { GetOEMCP() }, "中文");
+
         for (id, body, expected) in bodies {
             let installed = usable_programs(id);
             if installed.is_empty() {
@@ -722,7 +760,14 @@ cat(class(params$count), "|", params$count, "|", params$ratio, "|", params$debug
                 continue;
             }
             let def = built_in(id);
-            let module = params::render(def.params_module, &schema, &effective, "PARAM_")
+            let name = if id == "powershell" && !cjk {
+                "ascii 'q'"
+            } else {
+                "中文 'q'"
+            };
+            let mut values = effective.clone();
+            values.insert("name".to_string(), name.to_string());
+            let module = params::render(def.params_module, &schema, &values, "PARAM_")
                 .unwrap_or_else(|| panic!("{} has no params module generator", def.id));
             for program in installed {
                 let out = real_run(&def, &program, body, Some(&module), &[]).await;
@@ -733,7 +778,11 @@ cat(class(params$count), "|", params$count, "|", params$ratio, "|", params$debug
                     out.stdout,
                     out.stderr
                 );
-                assert_eq!(out.stdout.trim(), expected, "{id} ({program})");
+                assert_eq!(
+                    out.stdout.trim(),
+                    expected.replace("中文 'q'", name),
+                    "{id} ({program})"
+                );
             }
         }
     }
