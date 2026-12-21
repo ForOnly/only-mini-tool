@@ -3,10 +3,10 @@ import { markRaw } from "vue";
 import type { ToolDefinition } from "@/platform/toolTypes";
 import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
-import { ocrSession } from "@/tools/ocr/session";
+import { ocrActivity, ocrCommands, ocrSession } from "@/tools/ocr/session";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
 import OcrToolIcon from "@/tools/ocr/OcrToolIcon.vue";
-import { scriptsSession } from "@/tools/scripts/session";
+import { scriptsActivity, scriptsCommands, scriptsSession } from "@/tools/scripts/session";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
@@ -28,6 +28,8 @@ export const tools: ToolDefinition[] = [
     settingsSection: () => import("@/tools/ocr/OcrSettingsSection.vue"),
     stores: [useOcrStore, useOcrSettingsStore, useInspectorPrefsStore],
     session: ocrSession,
+    commands: ocrCommands,
+    activity: ocrActivity,
   },
   {
     id: "scripts",
@@ -57,5 +59,7 @@ export const tools: ToolDefinition[] = [
     settingsSection: () => import("@/tools/scripts/ScriptSettingsSection.vue"),
     stores: [useScriptsStore, useScriptRunStore, useScriptDocStore],
     session: scriptsSession,
+    commands: scriptsCommands,
+    activity: scriptsActivity,
   },
 ];

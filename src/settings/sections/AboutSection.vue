@@ -8,11 +8,13 @@ import AppButton from "@/components/common/AppButton.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import { useMessageStore } from "@/composables/messageStore";
 import { RELEASES_URL, useUpdaterStore } from "@/composables/updaterStore";
-import { scriptCloseReasons } from "@/tools/scripts/session";
+import { prepareUpdateInstall } from "@/platform/updatePrepare";
+import { useExitStore } from "@/shell/exitStore";
 import { formatAppError } from "@/utils/error";
 
 const { t } = useI18n();
 const updater = useUpdaterStore();
+const exit = useExitStore();
 const { error } = useMessageStore();
 
 const appVersion = ref("");
@@ -71,10 +73,17 @@ onMounted(() => {
   void updater.refreshInstallable().catch(report);
 });
 
-function askInstall() {
-  // 点下去时才取关闭原因：脚本工具的 store 在工具关闭后会重建，提前取会读到旧实例
+async function askInstall() {
+  // 点下去才取会中断的东西：工具的 store 在关闭后会重建，提前取会读到旧实例
+  let reasons: string[];
+  try {
+    reasons = await exit.reasons();
+  } catch (err) {
+    report(err);
+    return;
+  }
   confirmMessage.value = [
-    ...scriptCloseReasons(),
+    ...reasons,
     t("settings.updateConfirmMessage", { version: updater.version }),
   ].join("\n");
   confirmOpen.value = true;
@@ -82,7 +91,8 @@ function askInstall() {
 
 async function confirmInstall() {
   confirmOpen.value = false;
-  await updater.install();
+  // 收尾排在下载之后：下载失败时，运行中的任务和终端原样保留
+  await updater.install(prepareUpdateInstall);
 }
 
 async function openReleases() {

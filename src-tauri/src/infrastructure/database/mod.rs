@@ -15,7 +15,8 @@ pub struct Database {
 impl Database {
     pub fn new(app: &AppHandle) -> Result<Self, AppError> {
         filesystem::ensure_dirs(app)?;
-        let db_path = filesystem::app_data_dir(app)?.join("data.db");
+        let data_dir = filesystem::app_data_dir(app)?;
+        let db_path = data_dir.join("data.db");
         let conn = Connection::open(db_path).map_err(|error| AppError::DbError {
             message: error.to_string(),
         })?;
@@ -23,7 +24,23 @@ impl Database {
             .map_err(|error| AppError::DbError {
                 message: error.to_string(),
             })?;
-        migrations::run_migrations(&conn)?;
+        migrations::run_migrations(&conn, &data_dir)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    /// 测试用：内存库，走同一套迁移与外键约束。
+    #[cfg(test)]
+    pub fn in_memory(data_dir: &std::path::Path) -> Result<Self, AppError> {
+        let conn = Connection::open_in_memory().map_err(|error| AppError::DbError {
+            message: error.to_string(),
+        })?;
+        conn.execute_batch("PRAGMA foreign_keys=ON;")
+            .map_err(|error| AppError::DbError {
+                message: error.to_string(),
+            })?;
+        migrations::run_migrations(&conn, data_dir)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })

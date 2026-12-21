@@ -19,3 +19,4 @@ bindings/
 mise.local.toml
 .cursor/
 .zcode/
+.local/

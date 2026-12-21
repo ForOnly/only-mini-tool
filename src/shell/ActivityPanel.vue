@@ -1,0 +1,261 @@
+<script setup lang="ts">
+/** 活动面板：进行中的任务（名称、已用时、取消）与最近完成（点开看结果）。贴在标题栏下方。 */
+
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+
+import AppButton from "@/components/common/AppButton.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
+import { useMessageStore } from "@/composables/messageStore";
+import { useActivityStore, type ActivityRow } from "@/platform/activityStore";
+import type { RunningTask } from "@/platform/toolTypes";
+import { runDetailText, runStatusLabel } from "@/tools/scripts/runFormat";
+
+const props = defineProps<{
+  open: boolean;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+}>();
+
+const { t } = useI18n();
+const { report } = useMessageStore();
+const activity = useActivityStore();
+
+const now = ref(Date.now());
+let timer: ReturnType<typeof setInterval> | undefined;
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) {
+      now.value = Date.now();
+      timer ??= setInterval(() => {
+        now.value = Date.now();
+      }, 1000);
+    } else {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(() => clearInterval(timer));
+
+const empty = computed(() => !activity.running.length && !activity.recent.length);
+
+function elapsedOf(row: ActivityRow<RunningTask>): number {
+  const startedAt = row.task.startedAt;
+  return startedAt ? Math.max(0, Math.round((now.value - startedAt) / 1000)) : 0;
+}
+
+async function cancel(row: ActivityRow<RunningTask>) {
+  try {
+    await activity.cancel(row);
+  } catch (err) {
+    report(err);
+  }
+}
+
+async function openRow(row: ActivityRow) {
+  emit("close");
+  try {
+    await activity.open(row);
+  } catch (err) {
+    report(err);
+  }
+}
+</script>
+
+<template>
+  <section
+    v-if="open"
+    class="activity glass glass-strong"
+    role="dialog"
+    :aria-label="t('activity.title')"
+    @keydown.esc="emit('close')"
+  >
+    <header class="head">
+      <h2>{{ t("activity.title") }}</h2>
+      <AppButton variant="ghost" icon :label="t('common.close')" @click="emit('close')">
+        <AppIcon name="close" />
+      </AppButton>
+    </header>
+
+    <div class="scroll" data-scrollbar="thin">
+      <p v-if="empty" class="empty">{{ t("activity.empty") }}</p>
+
+      <template v-if="activity.running.length">
+        <h3>{{ t("activity.running") }}</h3>
+        <ul class="list">
+          <li v-for="row in activity.running" :key="`${row.toolId}:${row.task.id}`" class="row">
+            <span class="title">{{ row.task.title }}</span>
+            <span class="meta live">
+              {{ t("scripts.runTimer", { secs: elapsedOf(row) }) }}
+            </span>
+            <AppButton variant="ghost" @click="cancel(row)">{{ t("common.cancel") }}</AppButton>
+          </li>
+        </ul>
+      </template>
+
+      <template v-if="activity.recent.length">
+        <h3>{{ t("activity.recent") }}</h3>
+        <ul class="list">
+          <li v-for="row in activity.recent" :key="`${row.toolId}:${row.task.id}`">
+            <button type="button" class="row main" @click="openRow(row)">
+              <span class="status" :class="row.task.status">
+                {{ runStatusLabel(row.task.status) }}
+              </span>
+              <span class="title">{{ row.task.title }}</span>
+              <span class="meta">
+                <!-- 有结束语的任务（识别出多少字）显示它，没有的显示退出码与耗时 -->
+                <template v-if="row.task.note">{{ row.task.note }}</template>
+                <template v-else>
+                  {{
+                    runDetailText(
+                      row.task.status,
+                      row.task.exitCode ?? null,
+                      row.task.durationMs ?? 0,
+                    )
+                  }}
+                </template>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </template>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.activity {
+  position: absolute;
+  top: calc(var(--titlebar-height) + 4px);
+  right: var(--space-2);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100% - var(--space-4)));
+  max-height: min(420px, calc(100% - var(--titlebar-height) - var(--space-4)));
+  border: 1px solid var(--glass-control-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel, 0 8px 24px rgb(0 0 0 / 18%));
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-1) var(--space-3);
+}
+
+h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-title);
+}
+
+.scroll {
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+h3 {
+  margin: var(--space-2) 0 var(--space-1);
+  padding-left: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs, 12px);
+  font-weight: var(--font-weight-title);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+button.row {
+  cursor: pointer;
+}
+
+button.row:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+button.row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meta.live {
+  color: var(--accent-text);
+}
+
+.status {
+  flex-shrink: 0;
+  min-width: 3em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status.completed {
+  color: var(--success, #2f8f4e);
+}
+
+.status.failed {
+  color: var(--danger);
+}
+
+.status.timedOut {
+  color: var(--warning, #c47f17);
+}
+
+.status.cancelled {
+  color: var(--text-muted);
+}
+</style>

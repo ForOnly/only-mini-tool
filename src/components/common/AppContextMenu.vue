@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/** 右键菜单：菜单左上角贴着指针。宿主在自己的 contextmenu 里 preventDefault + stopPropagation
- *  后把坐标传进来（stopPropagation 是桌面守卫的既有约定，这里也靠它区分「按在宿主里」和「按在别处」）。 */
+/** 贴着坐标弹出的菜单：右键菜单由宿主传指针位置，按钮菜单传按钮左下角。宿主在自己的 contextmenu 里
+ *  preventDefault + stopPropagation 后把坐标传进来（stopPropagation 是桌面守卫的既有约定，
+ *  这里也靠它区分「按在宿主里」和「按在别处」）。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   DropdownMenuContent,
@@ -83,24 +84,31 @@ watch(
     if (open) {
       restoreTarget = document.activeElement as HTMLElement | null;
       document.addEventListener("contextmenu", closeFromOutsideContextMenu);
+      // 贴着按钮打开时坐标可能没变，光靠坐标的 watch 聚不了焦
+      void focusContent();
     } else {
       document.removeEventListener("contextmenu", closeFromOutsideContextMenu);
     }
   },
 );
 
-// 菜单挪位后把焦点收回来，Esc 和方向键才归菜单
+/** 焦点给菜单本身，Esc 和方向键才归菜单 */
+async function focusContent() {
+  await nextTick();
+  if (!props.open) return;
+  const el = content.value?.$el;
+  if (el instanceof HTMLElement) {
+    el.querySelector<HTMLElement>("[data-reka-menu-content]")?.focus({
+      preventScroll: true,
+    });
+  }
+}
+
+// 菜单挪位后把焦点收回来
 watch(
   () => [props.x, props.y],
-  async () => {
-    if (!props.open) return;
-    await nextTick();
-    const el = content.value?.$el;
-    if (el instanceof HTMLElement) {
-      el.querySelector<HTMLElement>("[data-reka-menu-content]")?.focus({
-        preventScroll: true,
-      });
-    }
+  () => {
+    if (props.open) void focusContent();
   },
 );
 

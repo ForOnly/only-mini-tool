@@ -1,0 +1,207 @@
+<script setup lang="ts">
+/** 通用：关闭行为、开机自启、系统通知、退出应用。 */
+
+import { computed, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
+
+import AppButton from "@/components/common/AppButton.vue";
+import AppField from "@/components/common/AppField.vue";
+import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
+import { useAppSettingsStore, type CloseBehavior } from "@/composables/appSettingsStore";
+import { useMessageStore } from "@/composables/messageStore";
+import { notify } from "@/platform/notifications";
+import { useTrayStore } from "@/platform/trayStore";
+import { useExitStore } from "@/shell/exitStore";
+
+const NOTIFY_ITEMS: { flag: "script" | "ocr" | "update"; key: string }[] = [
+  { flag: "script", key: "settings.notifyScript" },
+  { flag: "ocr", key: "settings.notifyOcr" },
+  { flag: "update", key: "settings.notifyUpdate" },
+];
+
+const { t } = useI18n();
+const settings = useAppSettingsStore();
+const tray = useTrayStore();
+const exit = useExitStore();
+const { report, info } = useMessageStore();
+
+const autostartBusy = ref(false);
+
+const closeOptions = computed<AppSelectOption<CloseBehavior>[]>(() => [
+  { value: "tray", label: t("settings.closeTray") },
+  { value: "quit", label: t("settings.closeQuit") },
+]);
+
+const closeHint = computed(() => {
+  if (settings.closeBehavior === "quit") return t("settings.closeQuitHint");
+  return tray.available ? t("settings.closeHint") : t("settings.closeTrayUnavailable");
+});
+
+/** 自启项和设置对不上时说明原因：启动时写失败，或者被系统、安全软件动过 */
+const autostartText = computed(() => {
+  const status = settings.autostart;
+  if (!status?.supported) return "";
+  if (status.startupError)
+    return t("settings.autostartStartupFailed", { detail: status.startupError });
+  if (status.enabled && status.effective === false) return t("settings.autostartDrift");
+  return "";
+});
+
+onMounted(() => {
+  void settings.refreshAutostart().catch(report);
+});
+
+async function setClose(value: CloseBehavior) {
+  try {
+    await settings.setCloseBehavior(value);
+  } catch (err) {
+    report(err);
+  }
+}
+
+async function onAutostart(event: Event) {
+  autostartBusy.value = true;
+  try {
+    await settings.setAutostartEnabled((event.target as HTMLInputElement).checked);
+  } catch (err) {
+    report(err);
+  } finally {
+    autostartBusy.value = false;
+  }
+}
+
+async function onNotify(flag: "all" | "script" | "ocr" | "update", event: Event) {
+  try {
+    await settings.setNotifyFlag(flag, (event.target as HTMLInputElement).checked);
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** 发一条真的系统通知，不看应用里的开关也不看焦点：这个按钮就是让人当场确认系统给不给显示 */
+function testNotify() {
+  notify(t("settings.notifyTestTitle"), t("settings.notifyTestBody"));
+  info(t("settings.notifyTestSent"));
+}
+
+function quit() {
+  void exit.request().catch(report);
+}
+</script>
+
+<template>
+  <section class="section glass">
+    <h2>{{ t("settings.section.general") }}</h2>
+
+    <div class="group">
+      <AppField :label="t('settings.closeBehavior')" :hint="closeHint">
+        <AppSelect
+          :model-value="settings.closeBehavior"
+          :options="closeOptions"
+          @update:model-value="setClose"
+        />
+      </AppField>
+    </div>
+
+    <div class="group">
+      <template v-if="settings.autostart?.supported">
+        <label class="check">
+          <input
+            type="checkbox"
+            :checked="settings.autostart.enabled"
+            :disabled="autostartBusy"
+            @change="onAutostart"
+          />
+          <span>{{ t("settings.autostartEnable") }}</span>
+        </label>
+        <p v-if="autostartText" class="hint">{{ autostartText }}</p>
+      </template>
+      <p v-else-if="settings.autostart" class="hint">{{ t("settings.autostartUnsupported") }}</p>
+    </div>
+
+    <div class="group">
+      <label class="check">
+        <input type="checkbox" :checked="settings.notify.all" @change="onNotify('all', $event)" />
+        <span>{{ t("settings.notifyAll") }}</span>
+      </label>
+      <div class="checks">
+        <label v-for="item in NOTIFY_ITEMS" :key="item.flag" class="check sub">
+          <input
+            type="checkbox"
+            :checked="settings.notify[item.flag]"
+            :disabled="!settings.notify.all"
+            @change="onNotify(item.flag, $event)"
+          />
+          <span>{{ t(item.key) }}</span>
+        </label>
+      </div>
+      <p class="hint">{{ t("settings.notifyHint") }}</p>
+      <p v-if="!settings.systemNotificationsEnabled" class="hint failure">
+        {{ t("settings.notifySystemOff") }}
+      </p>
+      <div>
+        <AppButton variant="ghost" @click="testNotify">{{ t("settings.notifyTest") }}</AppButton>
+      </div>
+    </div>
+
+    <div class="group">
+      <p class="hint">{{ t("settings.quitHint") }}</p>
+      <div>
+        <AppButton variant="ghost" @click="quit">{{ t("settings.quitApp") }}</AppButton>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
+}
+
+h2 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-title);
+  color: var(--text);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+.check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.check.sub {
+  padding-left: var(--space-5);
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.failure {
+  color: var(--danger);
+}
+</style>

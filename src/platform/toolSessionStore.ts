@@ -44,11 +44,16 @@ export const useToolSessionStore = defineStore("toolSession", () => {
     if (!tool) {
       return;
     }
+    await ensure(id);
+    activeToolId.value = id;
+  }
+
+  /** 只保证会话开着（后台运行要用它的 store），不当作「进入了这个工具」。 */
+  async function ensure(id: string): Promise<void> {
     await waitDispose(id);
     if (!running.value[id]) {
       running.value = { ...running.value, [id]: true };
     }
-    activeToolId.value = id;
   }
 
   /** 回桌面：默认保活；persistOnDeactivate=false 时销毁。 */
@@ -104,6 +109,7 @@ export const useToolSessionStore = defineStore("toolSession", () => {
     isRunning,
     isDisposing,
     open,
+    ensure,
     deactivate,
     dispose,
   };

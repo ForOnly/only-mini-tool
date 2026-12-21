@@ -71,8 +71,9 @@ export const useUpdaterStore = defineStore("updater", () => {
     void previous?.close().catch(() => undefined);
   }
 
-  /** Windows 上安装器一拉起应用就退出，成功时这个函数不会走到头 */
-  async function install() {
+  /** Windows 上安装器一拉起应用就退出，成功时这个函数不会走到头。
+   *  `beforeInstall` 在下载完、交给安装器之前执行：运行中的任务和终端要先收尾。 */
+  async function install(beforeInstall?: () => Promise<void>) {
     if (!update || status.value !== "available") {
       return;
     }
@@ -80,13 +81,15 @@ export const useUpdaterStore = defineStore("updater", () => {
     downloaded.value = 0;
     total.value = null;
     try {
-      await update.downloadAndInstall((event) => {
+      await update.download((event) => {
         if (event.event === "Started") {
           total.value = event.data.contentLength ?? null;
         } else if (event.event === "Progress") {
           downloaded.value += event.data.chunkLength;
         }
       });
+      await beforeInstall?.();
+      await update.install();
     } catch (err) {
       // 更新包的句柄还在，直接重试即可，不必重新检查
       failure.value = { stage: "install", detail: describeFailure(err) };

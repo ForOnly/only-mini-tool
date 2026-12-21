@@ -7,10 +7,30 @@ import AppButton from "@/components/common/AppButton.vue";
 import AppIcon from "@/components/common/AppIcon.vue";
 import { useUpdaterStore } from "@/composables/updaterStore";
 import { useWindowControls } from "@/composables/useWindowControls";
+import { useActivityStore } from "@/platform/activityStore";
 import { tools } from "@/tools/registry";
 import WindowControls from "@/shell/WindowControls.vue";
 
+const props = defineProps<{
+  activityOpen: boolean;
+}>();
+
+const emit = defineEmits<{
+  toggleActivity: [];
+  openLauncher: [];
+}>();
+
 const { t } = useI18n();
+const activity = useActivityStore();
+/** 有任务在跑、本次运行期间有刚结束的、或面板开着，就留着入口；数字徽标只在进行中时显示 */
+const showActivity = computed(
+  () => activity.count > 0 || activity.recent.length > 0 || props.activityOpen,
+);
+const activityLabel = computed(() =>
+  activity.count > 0
+    ? t("activity.titleWithCount", { count: activity.count })
+    : t("activity.title"),
+);
 const route = useRoute();
 const router = useRouter();
 const { isMaximized, minimize, toggleMaximize, close } = useWindowControls();
@@ -76,6 +96,31 @@ function goBack() {
     <h1 class="title" data-tauri-drag-region>{{ titleText }}</h1>
 
     <div class="trailing">
+      <AppButton
+        v-if="showActivity"
+        class="icon-btn activity"
+        :class="{ active: activityOpen }"
+        variant="ghost"
+        icon
+        :label="activityLabel"
+        aria-haspopup="dialog"
+        :aria-expanded="activityOpen"
+        @click="emit('toggleActivity')"
+      >
+        <AppIcon name="play" />
+        <span v-if="activity.count > 0" class="badge">{{ activity.count }}</span>
+      </AppButton>
+
+      <AppButton
+        class="icon-btn"
+        variant="ghost"
+        icon
+        :label="t('launcher.title')"
+        @click="emit('openLauncher')"
+      >
+        <AppIcon name="search" />
+      </AppButton>
+
       <AppButton
         v-if="showSettings"
         class="icon-btn"
@@ -173,6 +218,29 @@ function goBack() {
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+/* 运行徽标：数字挂在按钮右上角 */
+.titlebar .icon-btn.activity.active {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.titlebar .badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 14px;
+  height: 14px;
+  padding-inline: 3px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .leading .icon-btn {

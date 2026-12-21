@@ -11,7 +11,10 @@ withDefaults(
     disabled?: boolean;
     autocomplete?: string;
     min?: number | string;
+    max?: number | string;
     step?: number | string;
+    /** 多行文本：换成 textarea */
+    multiline?: boolean;
     /** 不在 AppField 里时给控件的可访问名称 */
     ariaLabel?: string;
   }>(),
@@ -22,7 +25,9 @@ withDefaults(
     disabled: false,
     autocomplete: "off",
     min: undefined,
+    max: undefined,
     step: undefined,
+    multiline: false,
     ariaLabel: undefined,
   },
 );
@@ -42,7 +47,21 @@ function onInput(event: Event) {
 </script>
 
 <template>
+  <textarea
+    v-if="multiline"
+    :id="id"
+    class="app-input area"
+    rows="3"
+    :value="modelValue"
+    :placeholder="placeholder"
+    :disabled="disabled"
+    :autocomplete="autocomplete"
+    :aria-label="ariaLabel"
+    :aria-describedby="describedBy"
+    @input="onInput"
+  />
   <input
+    v-else
     :id="id"
     class="app-input"
     :type="type"
@@ -51,6 +70,7 @@ function onInput(event: Event) {
     :disabled="disabled"
     :autocomplete="autocomplete"
     :min="min"
+    :max="max"
     :step="step"
     :aria-label="ariaLabel"
     :aria-describedby="describedBy"
@@ -88,5 +108,12 @@ function onInput(event: Event) {
 
 .app-input::placeholder {
   color: var(--text-muted);
+}
+
+.area {
+  display: block;
+  resize: vertical;
+  min-height: 4.5em;
+  line-height: 1.4;
 }
 </style>

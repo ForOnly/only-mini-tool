@@ -2,7 +2,9 @@ import { setActivePinia } from "pinia";
 import { createApp } from "vue";
 
 import { i18n } from "./i18n";
+import { applyLocale } from "./i18n/locale";
 import { pinia } from "./pinia";
+import { useAppSettingsStore } from "./composables/appSettingsStore";
 import { useAppearanceStore } from "./composables/appearanceStore";
 import { useDebugStore } from "./composables/debugStore";
 import { installDesktopGuards } from "./utils/desktopGuards";
@@ -22,6 +24,7 @@ async function bootstrap() {
   setActivePinia(pinia);
   const { refreshDebug } = useDebugStore();
   const { refresh: refreshAppearance, watchRemote: watchAppearance } = useAppearanceStore();
+  const { refresh: refreshAppSettings, watchLocale, locale } = useAppSettingsStore();
   // 先订阅再取当前值：两者之间发生的主题变更不会漏
   await watchAppearance();
   try {
@@ -34,10 +37,21 @@ async function bootstrap() {
   } catch {
     /* 后端未就绪时保持 debug=false */
   }
+  try {
+    await refreshAppSettings();
+    await watchLocale();
+    applyLocale(locale);
+  } catch {
+    /* 后端未就绪时用默认语言 */
+  }
   installDesktopGuards();
-  // 子窗口：同 bundle 查询参数分发裸根组件（终端/编辑器拖出）
+  // 子窗口：同 bundle 查询参数分发裸根组件（终端/编辑器拖出、快速启动器、截图覆盖窗、识别结果浮层）
   const spec = resolveChildWindow(new URLSearchParams(window.location.search));
   if (spec) {
+    // 要透出桌面的窗口连页面底色也不能有
+    if (spec.bare) {
+      document.documentElement.dataset.bare = "true";
+    }
     createApp(ChildWindowRoot, { spec }).use(i18n).use(pinia).mount("#app");
     return;
   }

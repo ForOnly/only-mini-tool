@@ -39,7 +39,8 @@ export function formatAppError(error: unknown, translate?: ErrorTranslate): stri
   return translate?.("errors.unknown", {}) ?? "Unknown error";
 }
 
-function errorMessage(error: unknown): string | null {
+/** 带码错误里后端给的原文（一般是detail）；没有返回 null */
+export function errorMessage(error: unknown): string | null {
   if (error && typeof error === "object" && "message" in error) {
     const message = (error as AppErrorPayload).message;
     if (typeof message === "string" && message.length > 0) {

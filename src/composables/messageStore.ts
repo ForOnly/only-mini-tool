@@ -30,7 +30,7 @@ const DEFAULT_DURATION: Record<MessageType, number> = {
   success: 2800,
   info: 2800,
   warning: 4000,
-  error: 0,
+  error: 8000,
 };
 
 export const useMessageStore = defineStore("message", () => {
@@ -48,10 +48,14 @@ export const useMessageStore = defineStore("message", () => {
 
   function trimQueue() {
     while (messages.value.length > MAX_VISIBLE) {
+      // 刚加入的那条不参与前两轮挑选，否则旧消息都是常驻时被裁掉的会是它自己
+      const older = messages.value.slice(0, -1);
+      const last = messages.value[messages.value.length - 1];
       const drop =
-        messages.value.find((m) => !m.sticky && !m.key) ??
-        messages.value.find((m) => !m.sticky) ??
-        messages.value[0];
+        older.find((m) => !m.sticky && !m.key) ??
+        older.find((m) => !m.sticky) ??
+        // 旧消息都是常驻条：它们要留到人看见，不为一条会自己消失的提示让位
+        (last.sticky ? older[0] : last);
       if (!drop) {
         break;
       }
@@ -85,7 +89,8 @@ export const useMessageStore = defineStore("message", () => {
     messages.value = [...messages.value, { id, type, text, closable, sticky, key }];
     trimQueue();
 
-    if (duration > 0) {
+    // 让位被裁掉的新条不计时
+    if (duration > 0 && messages.value.some((m) => m.id === id)) {
       const timer = window.setTimeout(() => {
         dismiss(id);
       }, duration);

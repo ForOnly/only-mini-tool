@@ -1,7 +1,10 @@
+pub mod autostart;
 pub mod database;
 pub mod events;
 pub mod filesystem;
 pub mod logging;
+pub mod notifications;
 pub mod process;
+pub mod screen;
 pub mod secret_store;
 pub mod utf8;

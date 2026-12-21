@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/** 子窗口裸根：挂对应窗口 App + 全局 toast 宿主（子窗内错误可见）。 */
+/** 子窗口裸根：挂对应窗口 App + 全局 toast 宿主（子窗内错误可见）。
+ *  `bare` 的窗口（截图覆盖窗）要透出桌面，不挂不透明的玻璃底层，也不挂提示宿主。 */
 
 import AppMessageHost from "@/components/common/AppMessageHost.vue";
 import GlassBackdrop from "@/components/common/GlassBackdrop.vue";
@@ -12,11 +13,11 @@ defineProps<{
 
 <template>
   <div class="child-window-root">
-    <GlassBackdrop />
+    <GlassBackdrop v-if="!spec.bare" />
     <div class="content">
       <component :is="spec.component" v-bind="spec.props" />
     </div>
-    <AppMessageHost />
+    <AppMessageHost v-if="!spec.bare" />
   </div>
 </template>
 

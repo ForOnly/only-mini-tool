@@ -86,30 +86,61 @@ pub struct OcrResult {
 }
 
 pub mod events;
+pub mod hotkey;
+pub mod language;
+pub mod ocr_history;
 pub mod ocr_settings;
+pub mod runtime;
 pub mod script;
 pub mod settings;
 pub mod terminal;
 
-pub use events::{AppEvent, ScriptChanged};
+pub use events::{
+    AppEvent, EditorDirty, InterWindowEvent, LauncherCommand, OcrPopoverAction, OcrPopoverContent,
+    ScriptChanged,
+};
+pub use hotkey::normalize_hotkey;
 
+pub use language::{
+    built_in_languages, FormatterKind, LanguageDef, LanguagePackage, LaunchStyle, LineEndings,
+    ModuleKind,
+};
+pub use ocr_history::{
+    OcrHistoryEntry, OcrHistoryQuery, OcrHistorySource, OcrOutcome, ScreenRegion,
+};
 pub use ocr_settings::{
-    OcrEngineFieldInfo, OcrEngineInfo, OcrFieldKind, OcrSettingsBundle, OcrSettingsSave,
+    OcrEngineFieldInfo, OcrEngineInfo, OcrEngineSettingsSave, OcrEngineTestResult, OcrFieldKind,
+    OcrSettingsBundle, OcrSettingsSave,
+};
+pub use runtime::{
+    program_key, same_program, split_args, DetectedProgram, DetectedSave, RuntimeDto, RuntimeSave,
 };
 pub use script::{
-    ScriptCreate, ScriptDto, ScriptLastRun, ScriptOutputStream, ScriptParamDef, ScriptParamPassAs,
-    ScriptParamType, ScriptPathMode, ScriptRunEnv, ScriptRunEvent, ScriptRunRecord,
+    is_truthy, OutputTruncation, PackageLanguage, ScriptCreate, ScriptDto, ScriptLastRun,
+    ScriptOutputStream, ScriptPackage, ScriptParamDef, ScriptParamPassAs, ScriptParamType,
+    ScriptPathMode, ScriptRunEnv, ScriptRunEvent, ScriptRunOutput, ScriptRunRecord,
     ScriptRunRequest, ScriptRunResult, ScriptRunStatus, ScriptSummary, ScriptUpdate,
-    ScriptVenvSummary, ScriptsSettingsBundle, ScriptsSettingsSave,
+    ScriptsSettingsBundle, ScriptsSettingsSave,
+};
+pub use settings::system::{
+    AutostartStatus, CloseBehavior, NotificationState, DEFAULT_APP_HOTKEY_LAUNCHER,
+    DEFAULT_APP_HOTKEY_SCREENSHOT, LOCALES, SETTING_APP_AUTOSTART, SETTING_APP_CLOSE_BEHAVIOR,
+    SETTING_APP_HOTKEY_LAUNCHER, SETTING_APP_HOTKEY_SCREENSHOT, SETTING_APP_NOTIFY_ENABLED,
+    SETTING_APP_NOTIFY_OCR, SETTING_APP_NOTIFY_SCRIPT, SETTING_APP_NOTIFY_UPDATE,
+    SETTING_APP_SHOW_WINDOW_NEXT_START,
 };
 pub use settings::{
     engine_setting_key, parse_inspector_placement, DEFAULT_OCR_ACTIVE_ENGINE,
-    DEFAULT_OCR_INSPECTOR_PLACEMENT, DEFAULT_OCR_TIMEOUT_MS, DEFAULT_SCRIPTS_ENV_JSON,
-    DEFAULT_SCRIPTS_ENV_PREFIX, DEFAULT_SCRIPTS_PYTHON_PATH, OCR_ENGINE_KEY_PREFIX,
+    DEFAULT_OCR_HISTORY_DAYS, DEFAULT_OCR_HISTORY_LIMIT, DEFAULT_OCR_INSPECTOR_PLACEMENT,
+    DEFAULT_OCR_TIMEOUT_MS, DEFAULT_SCRIPTS_ENV_JSON, DEFAULT_SCRIPTS_ENV_PREFIX,
+    DEFAULT_SCRIPTS_SAVE_OUTPUT, DEFAULT_SCRIPTS_TIMEOUT_MS, MAX_OCR_HISTORY_DAYS,
+    MAX_OCR_HISTORY_LIMIT, MAX_SCRIPTS_TIMEOUT_MS, MIN_SCRIPTS_TIMEOUT_MS, OCR_ENGINE_KEY_PREFIX,
     OCR_SETTINGS_VERSION, SETTING_DEBUG_ENABLED, SETTING_OCR_ACTIVE_ENGINE,
-    SETTING_OCR_INSPECTOR_PLACEMENT, SETTING_OCR_SETTINGS_VERSION, SETTING_OCR_TIMEOUT_MS,
-    SETTING_SCRIPTS_DEFAULT_WORKSPACE, SETTING_SCRIPTS_ENV_JSON, SETTING_SCRIPTS_ENV_PREFIX,
-    SETTING_SCRIPTS_PYTHON_PATH, SETTING_SCRIPTS_VENV, SETTING_UI_THEME,
+    SETTING_OCR_HISTORY_DAYS, SETTING_OCR_HISTORY_ENABLED, SETTING_OCR_HISTORY_LIMIT,
+    SETTING_OCR_INSPECTOR_PLACEMENT, SETTING_OCR_SCREENSHOT_COPY, SETTING_OCR_SETTINGS_VERSION,
+    SETTING_OCR_TIMEOUT_MS, SETTING_SCRIPTS_DEFAULT_WORKSPACE, SETTING_SCRIPTS_ENV_JSON,
+    SETTING_SCRIPTS_ENV_PREFIX, SETTING_SCRIPTS_SAVE_OUTPUT, SETTING_SCRIPTS_TIMEOUT_MS,
+    SETTING_UI_LOCALE, SETTING_UI_THEME,
 };
 pub use terminal::{TerminalCreatePayload, TerminalEvent, TerminalEventKind, TerminalInfo};
 
@@ -134,6 +165,12 @@ ts_exports!(
     AppearanceDto,
     AppEvent,
     ScriptChanged,
+    InterWindowEvent,
+    LauncherCommand,
+    EditorDirty,
+    CloseBehavior,
+    AutostartStatus,
+    NotificationState,
     OcrRect,
     OcrWord,
     OcrResult,
@@ -142,6 +179,24 @@ ts_exports!(
     OcrEngineInfo,
     OcrSettingsBundle,
     OcrSettingsSave,
+    OcrEngineSettingsSave,
+    OcrEngineTestResult,
+    OcrHistorySource,
+    ScreenRegion,
+    OcrOutcome,
+    OcrHistoryEntry,
+    OcrHistoryQuery,
+    OcrPopoverContent,
+    OcrPopoverAction,
+    LineEndings,
+    LaunchStyle,
+    ModuleKind,
+    FormatterKind,
+    LanguageDef,
+    RuntimeDto,
+    RuntimeSave,
+    DetectedProgram,
+    DetectedSave,
     ScriptParamType,
     ScriptParamPassAs,
     ScriptPathMode,
@@ -154,12 +209,13 @@ ts_exports!(
     ScriptUpdate,
     ScriptsSettingsBundle,
     ScriptsSettingsSave,
-    ScriptVenvSummary,
     ScriptRunRequest,
     ScriptRunResult,
     ScriptRunRecord,
     ScriptOutputStream,
     ScriptRunEvent,
+    OutputTruncation,
+    ScriptRunOutput,
     ScriptRunEnv,
     TerminalCreatePayload,
     TerminalInfo,

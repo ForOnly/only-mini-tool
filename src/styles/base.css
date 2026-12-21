@@ -14,6 +14,13 @@ body,
   color: var(--text);
 }
 
+/* 透出桌面的子窗口（截图覆盖窗）：窗口本身透明，页面底色也去掉 */
+html[data-bare],
+html[data-bare] body,
+html[data-bare] #app {
+  background: transparent;
+}
+
 button,
 input,
 select {

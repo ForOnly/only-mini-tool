@@ -1,0 +1,302 @@
+import { emitTo, type UnlistenFn } from "@tauri-apps/api/event";
+import { computed, watch } from "vue";
+import { defineStore } from "pinia";
+
+import type { LauncherCommand } from "@/api/types";
+import { useUpdaterStore } from "@/composables/updaterStore";
+import { i18n } from "@/i18n";
+import { useActivityStore } from "@/platform/activityStore";
+import { useAppSettingsStore } from "@/composables/appSettingsStore";
+import { onInterWindowEvent } from "@/platform/events";
+import { hotkeyLabel } from "@/platform/hotkeys";
+import type { LauncherItem } from "@/platform/launcherProtocol";
+import { revealMainWindow } from "@/platform/mainWindow";
+import { useNotificationStore } from "@/platform/notificationStore";
+import {
+  ensureLauncher,
+  getLauncher,
+  LAUNCHER_LABEL,
+  showLauncher,
+} from "@/platform/quickLauncher";
+import { useScriptDirectoryStore } from "@/platform/scriptDirectoryStore";
+import { useToolSessionStore } from "@/platform/toolSessionStore";
+import { router, toolEntryPath } from "@/router";
+import { SETTINGS_SECTIONS, isSettingsSection } from "@/settings/sections";
+import { useMessageStore } from "@/composables/messageStore";
+import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
+import { useScriptsStore } from "@/tools/scripts/scriptsStore";
+import { tools } from "@/tools/registry";
+import { formatAppError } from "@/utils/error";
+
+const { t } = i18n.global;
+
+/** 顶部最多列几条运行中的任务 */
+const RUNNING_LIMIT = 3;
+const SCRIPT_TOOL = "scripts";
+
+/** 快速启动器：条目在这里汇总，启动器窗口选定的指令也在这里执行。
+ *  启动器窗口只管输入与选择，不直接碰任何工具。 */
+export const useLauncherStore = defineStore("launcher", () => {
+  const activity = useActivityStore();
+  const directory = useScriptDirectoryStore();
+  const session = useToolSessionStore();
+  const settings = useAppSettingsStore();
+
+  const items = computed<LauncherItem[]>(() => {
+    const out: LauncherItem[] = [];
+    for (const row of activity.running.slice(0, RUNNING_LIMIT)) {
+      out.push({
+        id: `running:${row.toolId}:${row.task.id}`,
+        group: "running",
+        title: row.task.title,
+        description: t("launcher.openRunning"),
+        command: { kind: "openTask", toolId: row.toolId, taskId: row.task.id },
+      });
+    }
+    const runningScripts = new Set(
+      activity.running.filter((row) => row.toolId === SCRIPT_TOOL).map((row) => row.task.id),
+    );
+    // 清单本身按最近活动排好，固定的在前；这里只是把它摊平
+    for (const script of directory.list) {
+      out.push({
+        id: `script:${script.id}`,
+        group: "script",
+        title: script.name,
+        description: script.description || undefined,
+        keywords: [script.languageId],
+        pinned: script.pinned,
+        hotkey: script.hotkey ? hotkeyLabel(script.hotkey) : undefined,
+        busy: runningScripts.has(`script:${script.id}`),
+        command: { kind: "runScript", scriptId: script.id },
+        alt: { kind: "openScript", scriptId: script.id },
+      });
+    }
+    for (const tool of tools) {
+      out.push({
+        id: `tool:${tool.id}`,
+        group: "tool",
+        title: t(tool.labelKey),
+        description: tool.descriptionKey ? t(tool.descriptionKey) : undefined,
+        command: { kind: "tool", toolId: tool.id },
+      });
+    }
+    out.push(
+      {
+        id: "command:shell:launcher",
+        group: "command",
+        title: t("launcher.title"),
+        hotkey: settings.launcherHotkey ? hotkeyLabel(settings.launcherHotkey) : undefined,
+        command: { kind: "command", toolId: null, commandId: "launcher" },
+      },
+      {
+        id: "command:shell:check-update",
+        group: "command",
+        title: t("launcher.checkUpdate"),
+        command: { kind: "command", toolId: null, commandId: "check-update" },
+      },
+    );
+    for (const tool of tools) {
+      for (const command of tool.commands ?? []) {
+        out.push({
+          id: `command:${tool.id}:${command.id}`,
+          group: "command",
+          title: t(command.labelKey),
+          keywords: command.keywordsKey ? [t(command.keywordsKey)] : undefined,
+          command: { kind: "command", toolId: tool.id, commandId: command.id },
+        });
+      }
+    }
+    for (const section of SETTINGS_SECTIONS) {
+      out.push({
+        id: `settings:${section.id}`,
+        group: "settings",
+        title: t(section.labelKey),
+        command: { kind: "settings", section: section.id },
+      });
+    }
+    return out;
+  });
+
+  /** 带上次参数后台运行。必填没填、它已经在跑、或开跑后失败（比如运行时不可用），
+   *  就显示主窗口并进入它的运行模式，让该处理的东西就在眼前。 */
+  async function runScript(scriptId: number): Promise<void> {
+    if (!directory.list.some((item) => item.id === scriptId)) return;
+    await session.ensure(SCRIPT_TOOL);
+    const started = await useScriptsStore().startInBackground(scriptId, (err: unknown) => {
+      // 开跑就失败（比如运行时不可用）：把人带到它的运行模式，不重跑。
+      // 原因等叫完再报：人没被叫回来的话它也常驻，不然人回来只剩「聚焦失败」，不知道脚本为什么没跑
+      void focusScript(scriptId, false).then(
+        () => useMessageStore().report(err),
+        (focusErr: unknown) => {
+          useMessageStore().report(focusErr, { duration: 0 });
+          useMessageStore().report(err, { duration: 0 });
+        },
+      );
+    });
+    if (!started) await focusScript(scriptId, false);
+  }
+
+  /** 把人带到脚本的编辑页并落到运行模式。`run` 为假只切模式、不重跑：
+   *  后台没跑起来时用——重跑多半还是同一个错，草稿有改动时还会先被保存 */
+  async function focusScript(scriptId: number, run = true): Promise<void> {
+    const doc = useScriptDocStore();
+    const draft = doc.draft;
+    if (doc.dirty && draft && draft.id !== scriptId) {
+      // 编辑页里还压着别的脚本的改动：不能让它被悄悄换掉，先把人带回那一页
+      await revealMainWindow();
+      await session.open(SCRIPT_TOOL);
+      await router.push({ name: "page:scripts.editor", params: { scriptId: draft.id } });
+      useMessageStore().warning(t("launcher.unsavedBlocksOpen", { name: draft.name }));
+      return;
+    }
+    await revealMainWindow();
+    await session.open(SCRIPT_TOOL);
+    const scripts = useScriptsStore();
+    if (run) {
+      await scripts.requestRun(scriptId);
+    } else {
+      await scripts.requestFocus(scriptId);
+    }
+    await router.push({ name: "page:scripts.editor", params: { scriptId } });
+  }
+
+  async function runCommand(toolId: string | null, commandId: string): Promise<void> {
+    // 呼出启动器不用带出主窗口：收在托盘里时也能只开小窗
+    if (commandId === "launcher") {
+      await toggle();
+      return;
+    }
+    const tool = toolId === null ? null : tools.find((item) => item.id === toolId);
+    const command = tool?.commands?.find((item) => item.id === commandId);
+    if (tool && command?.background) {
+      // 后台命令（截图识别这类）不把主窗口拉到前台：人还在别的窗口里
+      await session.ensure(tool.id);
+      try {
+        await command.run();
+      } catch (err) {
+        // 失败时人多半不在主窗口：应用内提示之外补一条通知。
+        // 通知发不出去（开关关着）时提示常驻：它是这次失败唯一的记录
+        // 通知这一步自己抛错也不该吞掉原始错误：按没发出去处理
+        const notified = await useNotificationStore()
+          .push(
+            tool.activity?.notify?.category ?? null,
+            t(tool.labelKey),
+            formatAppError(err, (key, params) => t(key, params)),
+          )
+          .catch(() => false);
+        if (notified) {
+          useMessageStore().report(err);
+        } else {
+          useMessageStore().report(err, { duration: 0 });
+        }
+      }
+      return;
+    }
+    await revealMainWindow();
+    if (toolId === null) {
+      if (commandId === "check-update") {
+        await openSettings("about");
+        void useUpdaterStore().check();
+      }
+      return;
+    }
+    if (!tool || !command) return;
+    await session.open(tool.id);
+    const target = await command.run();
+    if (target) await router.push(target);
+  }
+
+  /** 进系统设置并滚到某一分区；分区不认识就停在页首 */
+  async function openSettings(section: string | null): Promise<void> {
+    await revealMainWindow();
+    await router.push({
+      name: "settings",
+      query: section && isSettingsSection(section) ? { section } : {},
+    });
+  }
+
+  /** 启动器窗口、脚本快捷键、托盘菜单共用一个入口。指令来自别的窗口，先核对再执行。 */
+  async function dispatch(command: LauncherCommand): Promise<void> {
+    try {
+      switch (command.kind) {
+        case "tool": {
+          if (!tools.some((tool) => tool.id === command.toolId)) return;
+          await revealMainWindow();
+          await session.open(command.toolId);
+          await router.push(toolEntryPath(command.toolId));
+          return;
+        }
+        case "runScript":
+          await runScript(command.scriptId);
+          return;
+        case "openScript":
+          await focusScript(command.scriptId);
+          return;
+        case "openTask": {
+          const row = activity.running.find(
+            (item) => item.toolId === command.toolId && item.task.id === command.taskId,
+          );
+          if (row) await activity.open(row);
+          return;
+        }
+        case "command":
+          await runCommand(command.toolId, command.commandId);
+          return;
+        case "settings":
+          await openSettings(command.section);
+          return;
+      }
+    } catch (err) {
+      // 兜住的是叫不回主窗口这类故障，那时窗口多半还收着：常驻到人看见
+      useMessageStore().report(err, { duration: 0 });
+    }
+  }
+
+  // 与启动器窗口的往来：它每次挂载都要一次条目，之后条目一变就整份重发
+  let unlisten: UnlistenFn[] = [];
+  let wired = false;
+
+  async function pushItems(): Promise<void> {
+    if (await getLauncher()) {
+      await emitTo(LAUNCHER_LABEL, "launcher-items", items.value);
+    }
+  }
+
+  /** 呼出或收起。收起后再呼出，输入框是空的。 */
+  async function toggle(): Promise<void> {
+    const window = await getLauncher();
+    if (window && (await window.isVisible())) {
+      await window.hide();
+      return;
+    }
+    await showLauncher();
+    await pushItems();
+  }
+
+  /** 启动时接好往来，并把小窗先建出来加载好：第一次呼出不用等 */
+  async function init(): Promise<void> {
+    if (wired) return;
+    const stops: UnlistenFn[] = [];
+    try {
+      stops.push(await onInterWindowEvent("launcher-ready", () => void pushItems()));
+      stops.push(
+        await onInterWindowEvent("launcher-command", (event) => void dispatch(event.payload)),
+      );
+    } catch (err) {
+      for (const stop of stops) stop();
+      throw err;
+    }
+    unlisten = stops;
+    wired = true;
+    watch(items, () => void pushItems());
+    await ensureLauncher();
+  }
+
+  function dispose() {
+    for (const stop of unlisten) stop();
+    unlisten = [];
+    wired = false;
+  }
+
+  return { items, dispatch, runScript, focusScript, openSettings, toggle, init, dispose };
+});

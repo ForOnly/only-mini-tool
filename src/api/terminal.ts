@@ -31,3 +31,10 @@ export function terminalDispose(id: string): Promise<void> {
 export function terminalList(): Promise<TerminalInfo[]> {
   return invoke<TerminalInfo[]>("terminal_list");
 }
+
+/** 结束后端登记的全部会话，弹出窗口里的也算上：退出应用、安装更新前的收尾。 */
+export async function disposeAllTerminals(): Promise<void> {
+  for (const info of await terminalList()) {
+    await terminalDispose(info.id);
+  }
+}

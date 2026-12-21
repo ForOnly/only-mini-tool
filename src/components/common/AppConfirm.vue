@@ -22,6 +22,8 @@ const props = withDefaults(
     /** 第三动作（如「丢弃」）：渲染在取消钮左侧；不传则不渲染 */
     neutralLabel?: string;
     danger?: boolean;
+    /** 表单类弹窗：放宽宽度，字段排得下两列 */
+    wide?: boolean;
   }>(),
   {
     message: "",
@@ -29,6 +31,7 @@ const props = withDefaults(
     cancelLabel: undefined,
     neutralLabel: "",
     danger: false,
+    wide: false,
   },
 );
 
@@ -43,7 +46,7 @@ const { t } = useI18n();
 const resolvedConfirmLabel = computed(() => props.confirmLabel ?? t("common.confirm"));
 const resolvedCancelLabel = computed(() => props.cancelLabel ?? t("common.cancel"));
 
-/** Esc 与点遮罩都经 Reka 回到 update:open(false)，一律按取消处理 */
+/** Esc 经 Reka 回到 update:open(false)，按取消处理；点遮罩不会关闭（AlertDialog 拦下了） */
 function onOpenChange(open: boolean) {
   if (!open) {
     emit("cancel");
@@ -55,7 +58,7 @@ function onOpenChange(open: boolean) {
   <AlertDialogRoot :open="open" @update:open="onOpenChange">
     <AlertDialogPortal>
       <AlertDialogOverlay class="overlay glass-scrim" />
-      <AlertDialogContent class="dialog glass glass-strong">
+      <AlertDialogContent class="dialog glass glass-strong" :class="{ wide }">
         <AlertDialogTitle class="title">{{ title }}</AlertDialogTitle>
         <AlertDialogDescription v-if="message" class="message">
           {{ message }}
@@ -64,15 +67,17 @@ function onOpenChange(open: boolean) {
           <slot />
         </div>
         <div class="actions">
-          <AppButton v-if="neutralLabel" variant="ghost" class="neutral" @click="emit('neutral')">
-            {{ neutralLabel }}
-          </AppButton>
-          <AppButton variant="ghost" @click="emit('cancel')">
-            {{ resolvedCancelLabel }}
-          </AppButton>
-          <AppButton variant="primary" :class="{ danger }" @click="emit('confirm')">
-            {{ resolvedConfirmLabel }}
-          </AppButton>
+          <slot name="actions">
+            <AppButton v-if="neutralLabel" variant="ghost" class="neutral" @click="emit('neutral')">
+              {{ neutralLabel }}
+            </AppButton>
+            <AppButton variant="ghost" @click="emit('cancel')">
+              {{ resolvedCancelLabel }}
+            </AppButton>
+            <AppButton variant="primary" :class="{ danger }" @click="emit('confirm')">
+              {{ resolvedConfirmLabel }}
+            </AppButton>
+          </slot>
         </div>
       </AlertDialogContent>
     </AlertDialogPortal>
@@ -99,6 +104,8 @@ function onOpenChange(open: boolean) {
   transform: translate(-50%, -50%);
   z-index: calc(var(--z-dialog) + 1);
   width: min(420px, calc(100% - 2 * var(--space-5)));
+  /* 超出视口的高度交给正文滚动，标题和按钮留在原位 */
+  max-height: calc(100% - 2 * var(--space-5));
   padding: var(--space-5);
   border-radius: calc(var(--radius) + 2px);
   box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
@@ -106,6 +113,10 @@ function onOpenChange(open: boolean) {
   flex-direction: column;
   gap: var(--space-3);
   animation: dialog-in var(--motion-fast) both;
+}
+
+.dialog.wide {
+  width: min(640px, calc(100% - 2 * var(--space-5)));
 }
 
 .dialog[data-state="closed"] {
@@ -130,6 +141,11 @@ function onOpenChange(open: boolean) {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-height: 0;
+  overflow: auto;
+  /* 滚动容器会裁掉贴边的外框：四周各让出一个焦点环的宽度，布局净尺寸不变 */
+  margin: calc(var(--space-1) * -1);
+  padding: var(--space-1);
 }
 
 .actions {

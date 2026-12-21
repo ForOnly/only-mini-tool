@@ -13,7 +13,8 @@ const { useUpdaterStore } = await import("./updaterStore");
 /** 更新插件返回的句柄替身：store 只用到这几个成员 */
 type FakeUpdate = Pick<Update, "currentVersion" | "version" | "date" | "body"> & {
   close: Mock<() => Promise<void>>;
-  downloadAndInstall: Mock<(onEvent: (event: DownloadEvent) => void) => Promise<void>>;
+  download: Mock<(onEvent: (event: DownloadEvent) => void) => Promise<void>>;
+  install: Mock<() => Promise<void>>;
 };
 
 function fakeUpdate(): FakeUpdate {
@@ -23,7 +24,8 @@ function fakeUpdate(): FakeUpdate {
     date: "2026-12-16T00:00:00Z",
     body: "### 新功能\n- 自动更新",
     close: vi.fn(async () => undefined),
-    downloadAndInstall: vi.fn(async () => undefined),
+    download: vi.fn(async () => undefined),
+    install: vi.fn(async () => undefined),
   };
 }
 
@@ -86,7 +88,7 @@ describe("updaterStore", () => {
 
   it("安装时累加进度，失败后回到可重试并记下原因", async () => {
     const update = fakeUpdate();
-    update.downloadAndInstall.mockImplementation(async (onEvent) => {
+    update.download.mockImplementation(async (onEvent) => {
       onEvent({ event: "Started", data: { contentLength: 100 } });
       onEvent({ event: "Progress", data: { chunkLength: 40 } });
       throw "signature verification failed";
@@ -101,6 +103,42 @@ describe("updaterStore", () => {
     expect(store.total).toBe(100);
     expect(store.status).toBe("available");
     expect(store.failure).toEqual({ stage: "install", detail: "signature verification failed" });
+  });
+
+  it("下载完成后先收尾再交给安装器", async () => {
+    const order: string[] = [];
+    const update = fakeUpdate();
+    update.download.mockImplementation(async () => {
+      order.push("download");
+    });
+    update.install.mockImplementation(async () => {
+      order.push("install");
+    });
+    plugin.check.mockResolvedValue(update);
+    const store = useUpdaterStore();
+    await store.check();
+
+    await store.install(async () => {
+      order.push("prepare");
+    });
+
+    expect(order).toEqual(["download", "prepare", "install"]);
+    expect(update.install).toHaveBeenCalledTimes(1);
+  });
+
+  it("收尾出错就不交给安装器", async () => {
+    const update = fakeUpdate();
+    plugin.check.mockResolvedValue(update);
+    const store = useUpdaterStore();
+    await store.check();
+
+    await store.install(async () => {
+      throw "terminal still running";
+    });
+
+    expect(update.install).not.toHaveBeenCalled();
+    expect(store.status).toBe("available");
+    expect(store.failure).toEqual({ stage: "install", detail: "terminal still running" });
   });
 
   it("没有可装的更新时安装是空操作", async () => {

@@ -1,7 +1,7 @@
 [package]
 name = "only-mini-tool"
 version = "0.3.5"
-description = "Desktop toolbox for Windows (OCR, Python scripts, terminal)"
+description = "Desktop toolbox for Windows (OCR, multi-language scripts, terminal)"
 authors = ["canglong"]
 edition = "2021"
 default-run = "only-mini-tool"
@@ -14,7 +14,8 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["devtools", "protocol-asset"] }
+# tray-icon：托盘常驻；image-png：托盘图标用前端打包的 PNG 字节
+tauri = { version = "2", features = ["devtools", "protocol-asset", "tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
 # 限定 2.4 线：2.5 起要求 tauri ^2.12，会把整套 tauri / wry / tao 一起升上去
 tauri-plugin-single-instance = "~2.4"
@@ -23,6 +24,9 @@ tauri-plugin-window-state = "~2.4"
 tauri-plugin-updater = "~2.12"
 # 在系统浏览器打开外链（OCR 配置页的密钥获取引导）
 tauri-plugin-opener = "~2.5"
+# 以下两个同样钉在与 tauri 2.11 兼容的版本线（各自再往上一版都要求 tauri ^2.12）
+tauri-plugin-notification = "~2.4"
+tauri-plugin-global-shortcut = "~2.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -53,6 +57,8 @@ minisign-verify = "0.2"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
 clipboard-win = "5"
+# 截图识别的取屏（GDI 按显示器拷物理像素）；这个版本已在依赖树里，不多带包
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
 
 [profile.release]
 codegen-units = 1

@@ -2,18 +2,24 @@ use tauri::{Manager, State};
 
 use crate::appearance::{self, AppearanceHost};
 use crate::domain::{
-    AppearanceDto, OcrResult, OcrSettingsBundle, OcrSettingsSave, SETTING_DEBUG_ENABLED,
-    SETTING_UI_THEME,
+    AppearanceDto, AutostartStatus, NotificationState, SETTING_APP_AUTOSTART,
+    SETTING_DEBUG_ENABLED, SETTING_UI_THEME,
 };
 use crate::errors::AppError;
+use crate::infrastructure::autostart;
 use crate::services::log_service::LogService;
-use crate::services::ocr::OcrService;
 use crate::services::settings_service::SettingsService;
-use crate::state::AppState;
+use crate::state::{AppState, AutostartState};
 
+pub mod languages;
+pub mod ocr;
+pub mod runtimes;
 pub mod scripts;
 pub mod terminal;
 
+pub use languages::*;
+pub use ocr::*;
+pub use runtimes::*;
 pub use scripts::*;
 pub use terminal::*;
 
@@ -95,83 +101,102 @@ pub fn is_installed_build() -> bool {
     tauri::utils::platform::bundle_type() == Some(tauri::utils::config::BundleType::Nsis)
 }
 
-#[tauri::command]
-pub async fn recognize_image(
-    state: State<'_, AppState>,
-    path: String,
-    engine: Option<String>,
-) -> Result<OcrResult, AppError> {
-    OcrService::recognize(&state.db, &path, engine.as_deref()).await
+fn window_error(error: tauri::Error) -> AppError {
+    AppError::coded("app.window_failed", error.to_string())
 }
 
+/// 关闭主窗口 = 收进托盘：只隐藏，界面和运行中的任务都保留。
 #[tauri::command]
-pub fn cancel_recognize() -> Result<(), AppError> {
-    OcrService::cancel_recognize();
+pub fn hide_main_window(window: tauri::WebviewWindow) -> Result<(), AppError> {
+    window.hide().map_err(window_error)
+}
+
+/// 托盘左键：主窗口在屏幕上且在前台就收起，否则显示并聚焦。
+#[tauri::command]
+pub fn toggle_main_window(window: tauri::WebviewWindow) -> Result<(), AppError> {
+    let shown = window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false);
+    if shown {
+        return window.hide().map_err(window_error);
+    }
+    // 还原过再显示：最小化的窗口直接 show 不会回到前台
+    let _ = window.unminimize();
+    window.show().map_err(window_error)?;
+    window.set_focus().map_err(window_error)
+}
+
+/// 退出应用。进程结束前 `RunEvent::Exit` 会取消脚本运行、清掉全部终端会话。
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// 开机自启只有安装版支持：开发与便携构建不往系统里写自启项。
+/// `effective` 是系统里自启项的实际状态，与设置对不上时设置页要提示。
+#[tauri::command]
+pub fn get_autostart(
+    state: State<'_, AppState>,
+    startup: State<'_, AutostartState>,
+) -> Result<AutostartStatus, AppError> {
+    let supported = is_installed_build();
+    let enabled = SettingsService::get_autostart(&state.db)?.unwrap_or(supported);
+    let (effective, lookup_error) = if supported {
+        match autostart::is_enabled(&autostart::current_command()?) {
+            Ok(effective) => (Some(effective), None),
+            Err(error) => (None, Some(error.to_string())),
+        }
+    } else {
+        (None, None)
+    };
+    Ok(AutostartStatus {
+        supported,
+        enabled,
+        effective,
+        startup_error: lookup_error.or_else(|| startup.startup_error()),
+    })
+}
+
+/// 先写系统再记设置：写失败时设置保持原样，设置页的开关不动并显示原因。
+#[tauri::command]
+pub fn set_autostart(
+    state: State<'_, AppState>,
+    startup: State<'_, AutostartState>,
+    enabled: bool,
+) -> Result<(), AppError> {
+    if !is_installed_build() {
+        return Err(AppError::ValidationError {
+            message: "autostart is only available in installed builds".into(),
+        });
+    }
+    let command = autostart::current_command()?;
+    if enabled {
+        autostart::enable(&command)?;
+    } else {
+        autostart::disable()?;
+    }
+    SettingsService::set_raw(
+        &state.db,
+        SETTING_APP_AUTOSTART,
+        if enabled { "true" } else { "false" },
+    )?;
+    startup.clear_startup_error();
     Ok(())
 }
 
+/// 系统层面的通知开关；设置页据此提示「系统里关了本应用的通知」。
 #[tauri::command]
-pub fn get_ocr_settings(state: State<'_, AppState>) -> Result<OcrSettingsBundle, AppError> {
-    OcrService::get_settings(&state.db)
+pub fn get_notification_state(app: tauri::AppHandle) -> NotificationState {
+    NotificationState {
+        system_enabled: crate::infrastructure::notifications::system_enabled(
+            &app.config().identifier,
+        ),
+    }
 }
 
+/// 把文本写到用户在保存对话框里选的路径（输出另存、导出结果）。
 #[tauri::command]
-pub fn save_ocr_settings(
-    state: State<'_, AppState>,
-    payload: OcrSettingsSave,
-) -> Result<(), AppError> {
-    OcrService::save_settings(&state.db, payload)
-}
-
-#[tauri::command]
-pub fn stage_image_file(app: tauri::AppHandle, path: String) -> Result<String, AppError> {
-    let started = std::time::Instant::now();
-    let staged = OcrService::stage_image_file(&app, &path);
-    tracing::info!(
-        "[timing] stage_image_file {}ms",
-        started.elapsed().as_millis()
-    );
-    staged
-}
-
-#[tauri::command]
-pub fn stage_image_bytes(
-    app: tauri::AppHandle,
-    bytes: Vec<u8>,
-    ext: String,
-) -> Result<String, AppError> {
-    OcrService::stage_image_bytes(&app, bytes, ext)
-}
-
-#[tauri::command]
-pub fn save_clipboard_image(app: tauri::AppHandle) -> Result<String, AppError> {
-    let started = std::time::Instant::now();
-    let staged = OcrService::save_clipboard_image(&app);
-    tracing::info!(
-        "[timing] save_clipboard_image {}ms",
-        started.elapsed().as_millis()
-    );
-    staged
-}
-
-#[tauri::command]
-pub fn rotate_image_orientation(
-    app: tauri::AppHandle,
-    path: String,
-    degrees: i32,
-) -> Result<String, AppError> {
-    let started = std::time::Instant::now();
-    let rotated = OcrService::rotate_image_orientation(&app, &path, degrees);
-    tracing::info!(
-        "[timing] rotate_image_orientation {}ms",
-        started.elapsed().as_millis()
-    );
-    rotated
-}
-
-#[tauri::command]
-pub fn clear_ocr_temp(app: tauri::AppHandle) -> Result<(), AppError> {
-    OcrService::clear_ocr_temp(&app)
+pub fn write_text_file(path: String, content: String) -> Result<(), AppError> {
+    std::fs::write(&path, content)
+        .map_err(|e| AppError::coded("file.write_failed", format!("{}: {e}", path)))
 }
 
 fn require_debug(state: &State<'_, AppState>) -> Result<(), AppError> {
