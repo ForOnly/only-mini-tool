@@ -353,7 +353,7 @@ fn io_error(what: &'static str) -> impl Fn(std::io::Error) -> AppError {
 mod tests {
     use super::*;
     #[cfg(windows)]
-    use windows_sys::Win32::Globalization::{GetOEMCP, WideCharToMultiByte};
+    use windows_sys::Win32::Globalization::{GetACP, GetOEMCP, WideCharToMultiByte};
 
     const SCRIPT: i64 = 7;
 
@@ -543,8 +543,14 @@ mod tests {
             .collect()
     }
 
-    /// 这个代码页能不能原样写出这段文字。PowerShell 往标准输出写字符串用的就是系统代码页：
-    /// 中文系统（GBK）写得了中文，英文系统（437）会把它写成 `?`
+    /// 脚本路径里的中文不依赖系统代码页的语言（走 Unicode 接口找文件）
+    const UNICODE_PATH: [&str; 5] = ["python", "powershell", "javascript", "batch", "bash"];
+    /// 输出里的中文不依赖系统代码页的语言（直接输出 UTF-8 字节）
+    const UTF8_OUTPUT: [&str; 4] = ["python", "javascript", "batch", "bash"];
+
+    /// 这个代码页能不能原样写出这段文字。按系统代码页走的程序，写不了的文字要么被换成 `?`
+    /// （PowerShell 输出中文），要么连文件都打不开（Ruby 找中文路径下的脚本）：
+    /// 中文系统（GBK）写得了中文，英文系统（437 / 1252）写不了
     #[cfg(windows)]
     fn encodes(code_page: u32, text: &str) -> bool {
         if code_page == 65001 {
@@ -578,6 +584,7 @@ mod tests {
 
     /// 与 run_registered 同一条路：落文件（可带参数模块）、补语言 env、拼命令、交给执行内核。
     /// 脚本目录名带空格和中文，cwd 另放一个目录——和真实运行一样，脚本不在工作目录里。
+    #[cfg(windows)]
     async fn real_run(
         def: &LanguageDef,
         program: &str,
@@ -586,7 +593,14 @@ mod tests {
         args: &[String],
     ) -> RunOutcome {
         let root = TempDir::new("real-run");
-        let run_dir = root.path().join("run dir 中文");
+        // 按系统代码页找脚本的语言，在编不了中文的系统上打不开中文目录，退回只有空格的目录
+        let ansi_cjk = encodes(unsafe { GetACP() }, "中文");
+        let dir = if ansi_cjk || UNICODE_PATH.contains(&def.id.as_str()) {
+            "run dir 中文"
+        } else {
+            "run dir"
+        };
+        let run_dir = root.path().join(dir);
         let cwd = root.path().join("workspace");
         tokio::fs::create_dir_all(&run_dir)
             .await
@@ -750,7 +764,8 @@ cat(class(params$count), "|", params$count, "|", params$ratio, "|", params$debug
             ),
         ];
 
-        // PowerShell 的输出走系统代码页：写不了中文的系统上，字符串样例换成 ASCII，其余断言不变
+        // 输出要走系统代码页的语言（PowerShell、Ruby），在写不了中文的系统上字符串样例换成 ASCII，
+        // 其余断言不变
         let cjk = encodes(unsafe { GetOEMCP() }, "中文");
 
         for (id, body, expected) in bodies {
@@ -760,10 +775,10 @@ cat(class(params$count), "|", params$count, "|", params$ratio, "|", params$debug
                 continue;
             }
             let def = built_in(id);
-            let name = if id == "powershell" && !cjk {
-                "ascii 'q'"
-            } else {
+            let name = if cjk || UTF8_OUTPUT.contains(&id) {
                 "中文 'q'"
+            } else {
+                "ascii 'q'"
             };
             let mut values = effective.clone();
             values.insert("name".to_string(), name.to_string());
