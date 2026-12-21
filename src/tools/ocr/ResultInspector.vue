@@ -4,9 +4,12 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
+import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import AppPanel from "@/components/common/AppPanel.vue";
 import AppTabs from "@/components/common/AppTabs.vue";
+import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
 import { useMessageStore } from "@/composables/messageStore";
+import { formatElapsed } from "@/tools/ocr/format";
 import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
@@ -21,16 +24,70 @@ const {
   highlightIndex,
   hasImage,
   busy,
+  elapsedMs,
   lastError,
   cancelled,
   revealSeq,
   revealIndex,
   copyLog,
 } = storeToRefs(useOcrStore());
-const { setHighlight, runRecognize, cancelInFlight, copyText: copyAndLog } = useOcrStore();
+const {
+  setHighlight,
+  runRecognize,
+  cancelInFlight,
+  copyText: copyAndLog,
+  exportResult,
+} = useOcrStore();
 const { inspectorPlacement } = storeToRefs(useOcrSettingsStore());
 const { widthPx, heightPx, collapsed, tab: resultTab } = storeToRefs(useInspectorPrefsStore());
-const { setWidth, setHeight } = useInspectorPrefsStore();
+const { setWidth, setHeight, resetSize } = useInspectorPrefsStore();
+
+/** 导出菜单锚在「保存」按钮左下 */
+const saveMenuOpen = ref(false);
+const saveMenuX = ref(0);
+const saveMenuY = ref(0);
+const saveMenuItems = computed<ContextMenuItem[]>(() => [
+  { id: "txt", label: t("ocr.exportTxt"), disabled: !fullText.value },
+  { id: "md", label: t("ocr.exportMd"), disabled: !fullText.value },
+]);
+
+function openSaveMenu(event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  saveMenuX.value = rect.left;
+  saveMenuY.value = rect.bottom + 4;
+  saveMenuOpen.value = true;
+}
+
+async function onExport(id: string) {
+  saveMenuOpen.value = false;
+  await exportResult(id as "txt" | "md");
+}
+
+/** 复制日志里 ↑↓ 在条目之间挪焦点，回车复制 */
+function onLogKeydown(event: KeyboardEvent) {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+    return;
+  }
+  event.preventDefault();
+  const target = (event.currentTarget as HTMLElement).closest("li");
+  const next =
+    event.key === "ArrowDown" ? target?.nextElementSibling : target?.previousElementSibling;
+  (
+    next?.querySelector<HTMLElement>(".log-main button") ??
+    target?.querySelector<HTMLElement>(".log-main button")
+  )?.focus();
+}
+
+async function copyLogEntry(entry: { text: string }, announce = true) {
+  try {
+    await copyAndLog(entry.text);
+    if (announce) {
+      success(t("ocr.copied"));
+    }
+  } catch {
+    error(t("ocr.copyFailed"));
+  }
+}
 
 /** 展开态只是折叠偏好的反面，工作区布局直接读同一个 store */
 const open = computed({
@@ -50,7 +107,7 @@ const rootEl = ref<HTMLElement | null>(null);
 
 const statusText = computed(() => {
   if (busy.value) {
-    return t("ocr.statusBusy");
+    return `${t("ocr.statusBusy")} · ${formatElapsed(elapsedMs.value)}`;
   }
   if (lastError.value) {
     return t("ocr.statusError");
@@ -218,7 +275,9 @@ function onResizePointerDown(event: PointerEvent) {
       role="separator"
       :aria-orientation="inspectorPlacement === 'bottom' ? 'horizontal' : 'vertical'"
       :aria-label="t('ocr.inspectorResize')"
+      :title="t('ocr.inspectorResetSize')"
       @pointerdown="onResizePointerDown"
+      @dblclick="resetSize(workspaceHeight())"
     />
 
     <AppPanel v-show="open" class="panel-fill">
@@ -248,6 +307,15 @@ function onResizePointerDown(event: PointerEvent) {
             <AppButton variant="ghost" :disabled="!fullText" @click="copyText(fullText)">
               {{ t("ocr.copyAll") }}
             </AppButton>
+            <AppButton
+              variant="ghost"
+              :aria-haspopup="'menu'"
+              :aria-expanded="saveMenuOpen"
+              :disabled="!fullText"
+              @click="openSaveMenu"
+            >
+              {{ t("ocr.save") }}
+            </AppButton>
             <AppButton variant="ghost" @click="toggle">
               {{ t("ocr.inspectorCollapse") }}
             </AppButton>
@@ -270,11 +338,18 @@ function onResizePointerDown(event: PointerEvent) {
               <li v-for="entry in copyLog" :key="entry.id">
                 <div class="log-main">
                   <span class="log-time">{{ formatLogTime(entry.at) }}</span>
-                  <button type="button" class="word" @dblclick="copyText(entry.text)">
+                  <button
+                    type="button"
+                    class="word"
+                    @keydown.enter.prevent="copyLogEntry(entry)"
+                    @keydown.down="onLogKeydown($event)"
+                    @keydown.up="onLogKeydown($event)"
+                    @dblclick="copyLogEntry(entry)"
+                  >
                     {{ entry.text }}
                   </button>
                 </div>
-                <AppButton variant="ghost" @click="copyText(entry.text)">
+                <AppButton variant="ghost" @click="copyLogEntry(entry)">
                   {{ t("ocr.copy") }}
                 </AppButton>
               </li>
@@ -310,6 +385,15 @@ function onResizePointerDown(event: PointerEvent) {
         </template>
       </div>
     </AppPanel>
+
+    <AppContextMenu
+      :open="saveMenuOpen"
+      :x="saveMenuX"
+      :y="saveMenuY"
+      :items="saveMenuItems"
+      @close="saveMenuOpen = false"
+      @select="onExport"
+    />
   </aside>
 </template>
 

@@ -6,7 +6,15 @@ import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
 
 export type OcrActionId =
-  "open" | "paste" | "toggleBoxes" | "rotate" | "clear" | "retry" | "cancel";
+  | "open"
+  | "openFolder"
+  | "paste"
+  | "toggleBoxes"
+  | "rotate"
+  | "rotateCCW"
+  | "clear"
+  | "retry"
+  | "cancel";
 
 /** OCR 画布右键 / ⋯ 共用动作表。 */
 export function useOcrActions() {
@@ -14,9 +22,11 @@ export function useOcrActions() {
   const { busy, hasImage, boxesVisible, lastError, cancelled } = storeToRefs(useOcrStore());
   const {
     openFile,
+    openFolder,
     pasteImage,
     toggleBoxes,
     rotateClockwise,
+    rotateCounterClockwise,
     clear,
     runRecognize,
     cancelInFlight,
@@ -25,6 +35,7 @@ export function useOcrActions() {
   const items = computed<ContextMenuItem[]>(() => {
     const list: ContextMenuItem[] = [
       { id: "open", label: t("ocr.open"), disabled: busy.value },
+      { id: "openFolder", label: t("ocr.openFolder"), disabled: busy.value },
       { id: "paste", label: t("ocr.paste"), disabled: busy.value },
       {
         id: "toggleBoxes",
@@ -34,6 +45,11 @@ export function useOcrActions() {
       {
         id: "rotate",
         label: t("ocr.rotate"),
+        disabled: busy.value || !hasImage.value,
+      },
+      {
+        id: "rotateCCW",
+        label: t("ocr.rotateCounterClockwise"),
         disabled: busy.value || !hasImage.value,
       },
       {
@@ -65,6 +81,9 @@ export function useOcrActions() {
       case "open":
         await openFile();
         break;
+      case "openFolder":
+        await openFolder();
+        break;
       case "paste":
         await pasteImage();
         break;
@@ -73,6 +92,9 @@ export function useOcrActions() {
         break;
       case "rotate":
         await rotateClockwise();
+        break;
+      case "rotateCCW":
+        await rotateCounterClockwise();
         break;
       case "clear":
         await clear();

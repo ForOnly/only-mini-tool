@@ -1,10 +1,13 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 
-import { getOcrSettings, saveOcrSettings } from "@/api/ocr";
-import type { OcrEngineInfo, OcrSettingsBundle } from "@/api/types";
+import { getOcrSettings, saveOcrEngineSettings, saveOcrSettings, testOcrEngine } from "@/api/ocr";
+import type { OcrEngineInfo, OcrEngineTestResult, OcrSettingsBundle } from "@/api/types";
+import { i18n } from "@/i18n";
 import {
   DEFAULT_OCR_ACTIVE_ENGINE,
+  DEFAULT_OCR_HISTORY_DAYS,
+  DEFAULT_OCR_HISTORY_LIMIT,
   DEFAULT_OCR_INSPECTOR_PLACEMENT,
   DEFAULT_OCR_TIMEOUT_MS,
   normalizeInspectorPlacement,
@@ -12,33 +15,76 @@ import {
 } from "@/tools/ocr/settings";
 import { formatAppError } from "@/utils/error";
 
+const { t } = i18n.global;
+
+type Form = {
+  activeEngine: string;
+  timeoutMs: string;
+  inspectorPlacement: string;
+  historyEnabled: boolean;
+  historyLimit: string;
+  historyDays: string;
+  screenshotCopy: boolean;
+  values: Record<string, string>;
+};
+
+/** OCR 配置：引擎字段按引擎各存各的，「默认引擎」单独选。 */
 export const useOcrSettingsStore = defineStore("ocrSettings", () => {
   const engines = ref<OcrEngineInfo[]>([]);
+  /** 所有引擎的字段值，按 setting 键 */
   const values = ref<Record<string, string>>({});
   const activeEngine = ref(DEFAULT_OCR_ACTIVE_ENGINE);
   const timeoutMs = ref(DEFAULT_OCR_TIMEOUT_MS);
   const inspectorPlacement = ref<OcrInspectorPlacement>(DEFAULT_OCR_INSPECTOR_PLACEMENT);
+  const historyEnabled = ref(true);
+  const historyLimit = ref(String(DEFAULT_OCR_HISTORY_LIMIT));
+  const historyDays = ref(String(DEFAULT_OCR_HISTORY_DAYS));
+  const screenshotCopy = ref(true);
   const busy = ref(false);
+  /** 加载成功过没有。在这之前表单里只是默认值，存下去会把已有配置盖掉 */
+  const loaded = ref(false);
   const errorMessage = ref<string | null>(null);
 
-  const activeEngineInfo = computed(
-    () => engines.value.find((e) => e.id === activeEngine.value) ?? engines.value[0] ?? null,
-  );
-
-  /** 最近一次加载或保存时的表单快照；与当前表单不一致即有未保存改动。
+  /** 最近一次加载或保存时的表单；与当前表单不一致即有未保存改动。
    *  加载成功前为 null：加载失败时表单里只是默认值，不算用户的改动 */
-  let baseline: string | null = null;
+  let baseline: Form | null = null;
 
-  function snapshot(): string {
-    return JSON.stringify({
+  function form(): Form {
+    return {
       activeEngine: activeEngine.value,
       timeoutMs: timeoutMs.value,
       inspectorPlacement: inspectorPlacement.value,
-      values: values.value,
-    });
+      historyEnabled: historyEnabled.value,
+      historyLimit: historyLimit.value,
+      historyDays: historyDays.value,
+      screenshotCopy: screenshotCopy.value,
+      // 基线要的是快照：直接引用的话它会随表单一起变
+      values: { ...values.value },
+    };
   }
 
-  const dirty = computed(() => baseline !== null && snapshot() !== baseline);
+  const dirty = computed(
+    () => baseline !== null && JSON.stringify(form()) !== JSON.stringify(baseline),
+  );
+
+  function fieldValuesOf(id: string): Record<string, string> {
+    const info = engines.value.find((engine) => engine.id === id);
+    const out: Record<string, string> = {};
+    for (const field of info?.fields ?? []) {
+      out[field.settingKey] = (values.value[field.settingKey] ?? "").trim();
+    }
+    return out;
+  }
+
+  /** 这个引擎的卡片有没有未保存的改动。比的是原值、不带 trim，和整页的 dirty 同一个口径 */
+  function engineDirty(id: string): boolean {
+    if (!baseline) return false;
+    const info = engines.value.find((engine) => engine.id === id);
+    return (info?.fields ?? []).some(
+      (field) =>
+        (values.value[field.settingKey] ?? "") !== (baseline?.values[field.settingKey] ?? ""),
+    );
+  }
 
   async function load(): Promise<void> {
     const bundle: OcrSettingsBundle = await getOcrSettings();
@@ -51,38 +97,89 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     activeEngine.value = bundle.activeEngine || DEFAULT_OCR_ACTIVE_ENGINE;
     timeoutMs.value = bundle.timeoutMs || DEFAULT_OCR_TIMEOUT_MS;
     inspectorPlacement.value = normalizeInspectorPlacement(bundle.inspectorPlacement);
+    historyEnabled.value = bundle.historyEnabled;
+    historyLimit.value = String(bundle.historyLimit);
+    historyDays.value = String(bundle.historyDays);
+    screenshotCopy.value = bundle.screenshotCopy;
     errorMessage.value = null;
-    baseline = snapshot();
+    baseline = form();
+    loaded.value = true;
   }
 
+  /** 条数与天数：非负整数，0 = 不限 */
+  function parseCount(raw: string, invalidKey: string): number {
+    const text = raw.trim();
+    if (!/^\d+$/.test(text)) {
+      throw { code: "validation_error", message: t(invalidKey) };
+    }
+    return Number(text);
+  }
+
+  /** 页面的保存：有改动的引擎字段和与引擎无关的全局设置一起存 */
   async function save(): Promise<void> {
     busy.value = true;
     try {
-      const info = activeEngineInfo.value;
-      const fieldValues: Record<string, string> = {};
-      if (info) {
-        for (const field of info.fields) {
-          fieldValues[field.settingKey] = (values.value[field.settingKey] ?? "").trim();
+      const placement = normalizeInspectorPlacement(inspectorPlacement.value);
+      // 历史关着时那两个输入框不在页面上：沿用上次保存的值，不为看不见的输入框报错
+      const limit = historyEnabled.value
+        ? parseCount(historyLimit.value, "settings.ocrHistoryLimitInvalid")
+        : Number(baseline?.historyLimit ?? DEFAULT_OCR_HISTORY_LIMIT);
+      const days = historyEnabled.value
+        ? parseCount(historyDays.value, "settings.ocrHistoryDaysInvalid")
+        : Number(baseline?.historyDays ?? DEFAULT_OCR_HISTORY_DAYS);
+      for (const engine of engines.value) {
+        if (engineDirty(engine.id)) {
+          await saveEngine(engine.id);
         }
       }
-      const placement = normalizeInspectorPlacement(inspectorPlacement.value);
-      await saveOcrSettings({
-        activeEngine: activeEngine.value || DEFAULT_OCR_ACTIVE_ENGINE,
-        timeoutMs: timeoutMs.value.trim() || DEFAULT_OCR_TIMEOUT_MS,
+      // 全局项在发请求之前定下来
+      const sent = {
+        activeEngine: activeEngine.value,
+        timeoutMs: timeoutMs.value,
         inspectorPlacement: placement,
-        values: fieldValues,
-      });
+        historyEnabled: historyEnabled.value,
+        historyLimit: String(limit),
+        historyDays: String(days),
+        screenshotCopy: screenshotCopy.value,
+      };
+      // 先把表单归一化成发出去的样子再去等响应：等响应期间敲进来的改动留在表单里，仍算未保存
       inspectorPlacement.value = placement;
-      // 合并回本地 values，便于切引擎后仍看到已保存值
-      values.value = { ...values.value, ...fieldValues };
+      historyLimit.value = sent.historyLimit;
+      historyDays.value = sent.historyDays;
+      await saveOcrSettings({
+        ...sent,
+        activeEngine: sent.activeEngine || DEFAULT_OCR_ACTIVE_ENGINE,
+        timeoutMs: sent.timeoutMs.trim() || DEFAULT_OCR_TIMEOUT_MS,
+        historyLimit: limit,
+        historyDays: days,
+      });
       errorMessage.value = null;
-      baseline = snapshot();
+      // 基线记发出去的这一份
+      baseline = { ...(baseline ?? form()), ...sent };
     } catch (error) {
       errorMessage.value = formatAppError(error);
       throw error;
     } finally {
       busy.value = false;
     }
+  }
+
+  /** 保存一个引擎的字段，默认引擎不跟着变 */
+  async function saveEngine(id: string): Promise<void> {
+    const saved = fieldValuesOf(id);
+    await saveOcrEngineSettings({ engine: id, values: saved });
+    for (const [key, value] of Object.entries(saved)) {
+      // 等响应期间又被改过的字段不回写，留给人接着改；基线是存下去的值，它算未保存
+      if ((values.value[key] ?? "").trim() === value) values.value[key] = value;
+    }
+    if (baseline) {
+      Object.assign(baseline.values, saved);
+    }
+  }
+
+  /** 用表单里的当前值拿内置样图真识别一次，不必先保存 */
+  function testEngine(id: string): Promise<OcrEngineTestResult> {
+    return testOcrEngine({ engine: id, values: fieldValuesOf(id) });
   }
 
   function fieldLabelKey(name: string): string {
@@ -108,14 +205,21 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     engines,
     values,
     activeEngine,
-    activeEngineInfo,
     timeoutMs,
     inspectorPlacement,
+    historyEnabled,
+    historyLimit,
+    historyDays,
+    screenshotCopy,
     busy,
+    loaded,
     errorMessage,
     dirty,
     load,
     save,
+    saveEngine,
+    engineDirty,
+    testEngine,
     fieldLabelKey,
     engineLabelKey,
     engineConfigured,

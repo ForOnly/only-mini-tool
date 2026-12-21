@@ -6,6 +6,9 @@ export const OCR_INSPECTOR_PLACEMENT = "ocr.inspector_placement" as const;
 export const DEFAULT_OCR_TIMEOUT_MS = "60000";
 export const DEFAULT_OCR_ACTIVE_ENGINE = "baidu";
 export const DEFAULT_OCR_INSPECTOR_PLACEMENT = "right" as const;
+/** 历史保留条数与天数的默认上限；0 = 不限 */
+export const DEFAULT_OCR_HISTORY_LIMIT = 200;
+export const DEFAULT_OCR_HISTORY_DAYS = 30;
 
 export type OcrInspectorPlacement = "left" | "right" | "bottom";
 

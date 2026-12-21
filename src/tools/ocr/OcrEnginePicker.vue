@@ -45,6 +45,10 @@ const temporary = computed(
   () => engineOverride.value != null && engineOverride.value !== activeEngine.value,
 );
 const tempHint = computed(() => t("ocr.engineTempHint", { name: nameOf(activeEngine.value) }));
+/** 「去配置」落到当前引擎那张卡片；配置页按 query.engine 滚过去 */
+function goConfigure() {
+  void router.push({ path: "/tool-config/ocr", query: { engine: effectiveEngine.value } });
+}
 </script>
 
 <template>
@@ -63,12 +67,7 @@ const tempHint = computed(() => t("ocr.engineTempHint", { name: nameOf(activeEng
         {{ t("ocr.engineTempTag") }}
       </span>
     </div>
-    <button
-      v-if="notConfigured"
-      type="button"
-      class="hint glass glass-strong"
-      @click="router.push('/tool-config/ocr')"
-    >
+    <button v-if="notConfigured" type="button" class="hint glass glass-strong" @click="goConfigure">
       {{ t("ocr.engineNotConfiguredHint") }} · {{ t("ocr.engineGoConfig") }}
     </button>
   </div>

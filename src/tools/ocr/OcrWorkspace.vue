@@ -3,6 +3,7 @@ import { storeToRefs } from "pinia";
 import { computed, onActivated, onMounted, ref } from "vue";
 
 import ImageCanvas from "@/tools/ocr/ImageCanvas.vue";
+import OcrHistoryPanel from "@/tools/ocr/OcrHistoryPanel.vue";
 import ResultInspector from "@/tools/ocr/ResultInspector.vue";
 import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
@@ -11,7 +12,12 @@ defineOptions({ name: "OcrWorkspace" });
 
 const { inspectorPlacement } = storeToRefs(useOcrSettingsStore());
 const { load } = useOcrSettingsStore();
-const { widthPx, heightPx, collapsed: inspectorCollapsed } = storeToRefs(useInspectorPrefsStore());
+const {
+  widthPx,
+  heightPx,
+  collapsed: inspectorCollapsed,
+  historyOpen,
+} = storeToRefs(useInspectorPrefsStore());
 const { ensureHeight } = useInspectorPrefsStore();
 const workspaceEl = ref<HTMLElement | null>(null);
 
@@ -56,6 +62,7 @@ onActivated(() => {
   >
     <ImageCanvas class="canvas-slot" />
     <ResultInspector class="inspector-slot" :style="slotStyle" />
+    <OcrHistoryPanel :open="historyOpen" @close="historyOpen = false" />
   </div>
 </template>
 

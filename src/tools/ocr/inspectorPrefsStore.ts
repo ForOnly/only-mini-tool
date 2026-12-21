@@ -58,6 +58,8 @@ export const useInspectorPrefsStore = defineStore("inspectorPrefs", () => {
   if (!["words", "full", "log"].includes(tab.value)) {
     tab.value = "words";
   }
+  /** 识别历史面板开着；关掉工具就收起，不记 */
+  const historyOpen = ref(false);
 
   function setWidth(px: number) {
     const next = clamp(Math.round(px), INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX);
@@ -88,13 +90,24 @@ export const useInspectorPrefsStore = defineStore("inspectorPrefs", () => {
     setHeight(workspaceH * INSPECTOR_HEIGHT_DEFAULT_RATIO, workspaceH);
   }
 
+  /** 宽高回到默认；`workspaceH` 是当前工作区高度，默认高度按它的比例算。 */
+  function resetSize(workspaceH: number) {
+    widthPx.value = INSPECTOR_WIDTH_DEFAULT;
+    writeStoredPx(LS_INSPECTOR_WIDTH, INSPECTOR_WIDTH_DEFAULT);
+    if (workspaceH > 0) {
+      setHeight(workspaceH * INSPECTOR_HEIGHT_DEFAULT_RATIO, workspaceH);
+    }
+  }
+
   return {
     widthPx,
     heightPx,
     collapsed,
+    historyOpen,
     tab,
     setWidth,
     setHeight,
     ensureHeight,
+    resetSize,
   };
 });

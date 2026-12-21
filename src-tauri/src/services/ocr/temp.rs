@@ -212,3 +212,54 @@ pub fn read_image_bytes(path: &str) -> Result<Vec<u8>, AppError> {
         message: format!("failed to read image: {error}"),
     })
 }
+
+/// 目录下能直接入库的图片（不递归），按文件名排序。拖入文件夹、选整个文件夹时用。
+pub fn list_image_files(dir: &str) -> Result<Vec<String>, AppError> {
+    let root = PathBuf::from(dir);
+    if !root.is_dir() {
+        return Err(AppError::OcrBadImage {
+            message: format!("not a directory: {dir}"),
+        });
+    }
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&root).map_err(|error| AppError::InternalError {
+        message: format!("failed to list directory: {error}"),
+    })? {
+        let path = entry
+            .map_err(|error| AppError::InternalError {
+                message: format!("failed to list directory: {error}"),
+            })?
+            .path();
+        if path.is_file() && normalize_ext(&path).is_ok() {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files
+        .into_iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+
+    #[test]
+    fn listing_keeps_images_sorted_and_skips_others() {
+        let dir = TempDir::new("ocr-list-images");
+        let root = dir.path().join("folder");
+        std::fs::create_dir_all(root.join("sub")).expect("sub dir");
+        for name in ["b.PNG", "notes.txt", "a.jpg", "sub/c.png"] {
+            std::fs::write(root.join(name), b"x").expect("write");
+        }
+
+        let listed = list_image_files(root.to_string_lossy().as_ref()).expect("list");
+        assert_eq!(listed.len(), 2);
+        assert!(listed[0].ends_with("a.jpg"), "{}", listed[0]);
+        assert!(listed[1].ends_with("b.PNG"), "{}", listed[1]);
+
+        assert!(list_image_files(root.join("notes.txt").to_string_lossy().as_ref()).is_err());
+    }
+}

@@ -5,6 +5,15 @@ pub const SETTING_OCR_ACTIVE_ENGINE: &str = "ocr.active_engine";
 pub const SETTING_OCR_TIMEOUT_MS: &str = "ocr.timeout_ms";
 pub const SETTING_OCR_INSPECTOR_PLACEMENT: &str = "ocr.inspector_placement";
 
+/// 识别历史库：`"true"` / `"false"`。
+pub const SETTING_OCR_HISTORY_ENABLED: &str = "ocr.history_enabled";
+/// 历史保留条数上限；0 = 不限条数
+pub const SETTING_OCR_HISTORY_LIMIT: &str = "ocr.history_limit";
+/// 历史保留天数上限；0 = 不限天数
+pub const SETTING_OCR_HISTORY_DAYS: &str = "ocr.history_days";
+/// 截图识别后自动把全文复制进剪贴板：`"true"` / `"false"`。
+pub const SETTING_OCR_SCREENSHOT_COPY: &str = "ocr.screenshot_copy";
+
 /// 引擎字段键前缀：`ocr.engine.<id>.<field>`。
 pub const OCR_ENGINE_KEY_PREFIX: &str = "ocr.engine.";
 
@@ -12,6 +21,10 @@ pub const OCR_SETTINGS_VERSION: u32 = 2;
 pub const DEFAULT_OCR_TIMEOUT_MS: u64 = 60_000;
 pub const DEFAULT_OCR_ACTIVE_ENGINE: &str = "baidu";
 pub const DEFAULT_OCR_INSPECTOR_PLACEMENT: &str = "right";
+pub const DEFAULT_OCR_HISTORY_LIMIT: u32 = 200;
+pub const DEFAULT_OCR_HISTORY_DAYS: u32 = 30;
+pub const MAX_OCR_HISTORY_LIMIT: u32 = 10_000;
+pub const MAX_OCR_HISTORY_DAYS: u32 = 3650;
 
 pub fn engine_setting_key(engine_id: &str, field: &str) -> String {
     format!("{OCR_ENGINE_KEY_PREFIX}{engine_id}.{field}")

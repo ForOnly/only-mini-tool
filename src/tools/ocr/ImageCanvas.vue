@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { nextTick, ref } from "vue";
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import AppEmpty from "@/components/common/AppEmpty.vue";
+import { useAppSettingsStore } from "@/composables/appSettingsStore";
 import { useMessageStore } from "@/composables/messageStore";
+import { hotkeyLabel } from "@/platform/hotkeys";
 import OcrBox from "@/tools/ocr/OcrBox.vue";
 import OcrEnginePicker from "@/tools/ocr/OcrEnginePicker.vue";
+import { formatElapsed } from "@/tools/ocr/format";
+import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
+import { startScreenshot } from "@/tools/ocr/screenshotFlow";
 import { useOcrActions } from "@/tools/ocr/useOcrActions";
 
 defineOptions({ name: "ImageCanvas" });
@@ -22,6 +27,8 @@ const menuOpen = ref(false);
 const menuX = ref(0);
 const menuY = ref(0);
 
+const { historyOpen } = storeToRefs(useInspectorPrefsStore());
+
 const {
   hasImage,
   imageUrl,
@@ -32,6 +39,7 @@ const {
   panX,
   panY,
   busy,
+  elapsedMs,
   imageNaturalWidth,
   imageNaturalHeight,
 } = storeToRefs(useOcrStore());
@@ -44,12 +52,25 @@ const {
   fitToView,
   panBy,
   setImageSize,
+  resetView,
   openFile,
+  openFolder,
   pasteImage,
   copyText,
 } = useOcrStore();
 
 const { items: actionItems, run: runAction } = useOcrActions();
+
+const appSettings = useAppSettingsStore();
+const screenshotHotkeyLabel = computed(() => hotkeyLabel(appSettings.screenshotHotkey));
+
+/** 页面里发起的截图：选完直接进画布识别，不弹结果浮层 */
+function screenshot() {
+  void startScreenshot({ intoPage: true });
+}
+
+/** 缩放读数：整数百分比，极小值不四舍五入成 0% */
+const zoomReadout = computed(() => `${Math.max(1, Math.round(zoom.value * 100))}%`);
 
 function openMenuAt(x: number, y: number) {
   menuX.value = x;
@@ -161,6 +182,50 @@ async function copyWord(index: number) {
     error(t("ocr.copyFailed"));
   }
 }
+
+/** Ctrl+0 适应窗口、Ctrl+1 原尺寸；输入框里的组合键不抢 */
+function onKeydown(event: KeyboardEvent) {
+  if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) {
+    return;
+  }
+  const target = event.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+  ) {
+    return;
+  }
+  if (event.key === "0" && hasImage.value) {
+    event.preventDefault();
+    onFitClick();
+  } else if (event.key === "1" && hasImage.value) {
+    event.preventDefault();
+    resetView();
+  }
+}
+
+let keysBound = false;
+
+function bindKeys() {
+  if (keysBound) {
+    return;
+  }
+  keysBound = true;
+  window.addEventListener("keydown", onKeydown, true);
+}
+
+function unbindKeys() {
+  if (!keysBound) {
+    return;
+  }
+  keysBound = false;
+  window.removeEventListener("keydown", onKeydown, true);
+}
+
+onMounted(bindKeys);
+onActivated(bindKeys);
+onUnmounted(unbindKeys);
+onDeactivated(unbindKeys);
 </script>
 
 <template>
@@ -184,6 +249,9 @@ async function copyWord(index: number) {
         >
           −
         </button>
+        <span class="zoom-readout glass glass-strong" :title="t('ocr.zoomLevel')">
+          {{ zoomReadout }}
+        </span>
         <button
           type="button"
           class="zoom-btn glass glass-strong"
@@ -196,11 +264,55 @@ async function copyWord(index: number) {
         <button
           type="button"
           class="zoom-btn fit glass glass-strong"
-          :title="t('ocr.zoomFit')"
+          :title="`${t('ocr.zoomFit')} (Ctrl+0)`"
           :aria-label="t('ocr.zoomFit')"
           @click="onFitClick"
         >
           {{ t("ocr.zoomFit") }}
+        </button>
+        <button
+          type="button"
+          class="zoom-btn fit glass glass-strong"
+          :title="`${t('ocr.zoomActual')} (Ctrl+1)`"
+          :aria-label="t('ocr.zoomActual')"
+          @click="resetView"
+        >
+          {{ t("ocr.zoomActual") }}
+        </button>
+      </div>
+      <div class="bar-actions">
+        <button
+          type="button"
+          class="zoom-btn glass glass-strong"
+          :title="
+            appSettings.screenshotHotkey
+              ? `${t('ocr.screenshot')} (${screenshotHotkeyLabel})`
+              : t('ocr.screenshot')
+          "
+          :aria-label="t('ocr.screenshot')"
+          @click="screenshot"
+        >
+          {{ t("ocr.screenshot") }}
+        </button>
+        <button
+          type="button"
+          class="zoom-btn glass glass-strong"
+          :title="t('ocr.openFolder')"
+          :aria-label="t('ocr.openFolder')"
+          :disabled="busy"
+          @click="openFolder"
+        >
+          {{ t("ocr.openFolder") }}
+        </button>
+        <button
+          type="button"
+          class="zoom-btn glass glass-strong"
+          :title="t('ocr.historyTitle')"
+          :aria-label="t('ocr.historyTitle')"
+          :aria-pressed="historyOpen"
+          @click="historyOpen = !historyOpen"
+        >
+          {{ t("ocr.historyTitle") }}
         </button>
       </div>
     </div>
@@ -215,6 +327,9 @@ async function copyWord(index: number) {
       </AppButton>
       <AppButton variant="ghost" :disabled="busy" @click="pasteImage">
         {{ t("ocr.paste") }}
+      </AppButton>
+      <AppButton variant="ghost" :disabled="busy" @click="screenshot">
+        {{ t("ocr.screenshot") }}
       </AppButton>
     </AppEmpty>
 
@@ -253,7 +368,9 @@ async function copyWord(index: number) {
 
     <div v-if="hasImage && busy" class="busy-layer" aria-live="polite" aria-busy="true">
       <span class="busy-spinner" aria-hidden="true" />
-      <span class="busy-label glass glass-strong">{{ t("ocr.statusBusy") }}</span>
+      <span class="busy-label glass glass-strong">
+        {{ t("ocr.statusBusy") }} · {{ formatElapsed(elapsedMs) }}
+      </span>
     </div>
 
     <AppContextMenu
@@ -316,6 +433,32 @@ async function copyWord(index: number) {
   display: flex;
   flex-shrink: 0;
   gap: var(--space-1);
+}
+
+.bar-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+}
+
+.zoom-readout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .zoom-btn {
