@@ -105,7 +105,7 @@ node scripts/bump-version.mjs patch --git-tag --push  # 推分支，远端 CI �
 
 开了更新签名后，任何 `tauri build`（包括本地）都需要这两个环境变量，否则在打包阶段报错。私钥和口令丢失后无法补发，已装版本也更新不了，请另行备份。
 
-Release 会多出安装器的 zip 包和 `latest.json`；已安装的版本启动后从 `releases/latest/download/latest.json` 检查更新，所以**只有正式发布（非 draft）的 Release 才能被检查到**。便携版不自动更新，只在设置里引导去发布页下载。
+Release 里安装器本身就是更新包，另有 `latest.json`（更新签名写在里面）；已安装的版本启动后从 `releases/latest/download/latest.json` 检查更新，所以**只有正式发布（非 draft）的 Release 才能被检查到**。便携版不自动更新，只在设置里引导去发布页下载。
 
 ## 目录结构（摘要）
 
