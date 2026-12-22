@@ -24,6 +24,7 @@ export interface MessageShowOptions {
   key?: string;
 }
 
+/** 同屏条数的上限。唯一的例外：旧消息全是常驻条时，新来的临时条照常显示，短暂多出一条 */
 const MAX_VISIBLE = 3;
 
 const DEFAULT_DURATION: Record<MessageType, number> = {
@@ -48,14 +49,16 @@ export const useMessageStore = defineStore("message", () => {
 
   function trimQueue() {
     while (messages.value.length > MAX_VISIBLE) {
-      // 刚加入的那条不参与前两轮挑选，否则旧消息都是常驻时被裁掉的会是它自己
+      // 刚加入的那条不参与挑选：被裁的只会是旧消息
       const older = messages.value.slice(0, -1);
       const last = messages.value[messages.value.length - 1];
       const drop =
         older.find((m) => !m.sticky && !m.key) ??
         older.find((m) => !m.sticky) ??
-        // 旧消息都是常驻条：它们要留到人看见，不为一条会自己消失的提示让位
-        (last.sticky ? older[0] : last);
+        // 旧消息都是常驻条：常驻条要留到人看见，但守 3 条上限，新来的常驻条挤掉最旧的；
+        // 新来的临时条不裁——它自己会消失，下一条临时条再顶替它。不然常驻错误占满时，
+        // 之后出错的提示（比如运行失败）全都看不见
+        (last.sticky ? older[0] : undefined);
       if (!drop) {
         break;
       }
@@ -89,8 +92,8 @@ export const useMessageStore = defineStore("message", () => {
     messages.value = [...messages.value, { id, type, text, closable, sticky, key }];
     trimQueue();
 
-    // 让位被裁掉的新条不计时
-    if (duration > 0 && messages.value.some((m) => m.id === id)) {
+    // 新加入的那条不会被裁，临时条到点就消失
+    if (duration > 0) {
       const timer = window.setTimeout(() => {
         dismiss(id);
       }, duration);

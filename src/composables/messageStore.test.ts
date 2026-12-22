@@ -57,19 +57,27 @@ describe("messageStore", () => {
     expect(texts(store)).toEqual(["e2", "e3", "e4"]);
   });
 
-  it("旧消息全是常驻条时，新来的普通条不入队", () => {
+  it("旧消息全是常驻条时，新来的普通条照样显示，临时条之间互相顶替", () => {
     const store = useMessageStore();
     for (const text of ["e1", "e2", "e3"]) {
       store.show({ type: "error", text, duration: 0 });
     }
 
     store.success("saved");
+    expect(texts(store)).toEqual(["e1", "e2", "e3", "saved"]);
+
+    // 多出来的那条照常到点消失
+    vi.advanceTimersByTime(2800);
     expect(texts(store)).toEqual(["e1", "e2", "e3"]);
 
-    // 腾出位置后普通条照常进
-    store.dismiss(store.messages[0].id);
     store.success("saved again");
-    expect(texts(store)).toEqual(["e2", "e3", "saved again"]);
+    store.success("saved thrice");
+    // 新的临时条顶替上一条，不会越积越多
+    expect(texts(store)).toEqual(["e1", "e2", "e3", "saved thrice"]);
+
+    // 常驻条来时先裁临时条，再挤掉最旧的常驻条，守 3 条上限
+    store.show({ type: "error", text: "e4", duration: 0 });
+    expect(texts(store)).toEqual(["e2", "e3", "e4"]);
   });
 
   it("同 key 的重发顶替旧条，dismissByKey 一次撤掉", () => {
