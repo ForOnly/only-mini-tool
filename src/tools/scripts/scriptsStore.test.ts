@@ -444,6 +444,36 @@ describe("scriptsStore", () => {
     expect(store.requestSeq).toBe(2);
   });
 
+  it("打开请求排队处理：后一个等前一个加载完再开始，文档跟着最后一次请求走", async () => {
+    let finish!: (dto: ScriptDto) => void;
+    api.getScript.mockResolvedValue(dto({ id: 8 }));
+    api.getScript.mockImplementationOnce(() => new Promise<ScriptDto>((r) => (finish = r)));
+    const store = useScriptsStore();
+    const first = store.requestRun(7);
+    const second = store.requestFocus(8, "run-1");
+    await vi.waitFor(() => expect(api.getScript).toHaveBeenCalledTimes(1));
+    // 第一个还没回来，第二个不去加载
+    expect(api.getScript).toHaveBeenCalledTimes(1);
+
+    finish(dto({ id: 7 }));
+    await first;
+    // 前一个登记完，后一个才开始加载
+    expect(store.takeRunRequest(7)).toBe(true);
+    expect(api.getScript).toHaveBeenLastCalledWith(8);
+    await second;
+    expect(store.takeFocusRequest(8)).toMatchObject({ runId: "run-1" });
+    expect(useScriptDocStore().draft?.id).toBe(8);
+  });
+
+  it("上一个打开失败不卡住后面的请求", async () => {
+    api.getScript.mockResolvedValue(dto({ id: 8 }));
+    api.getScript.mockRejectedValueOnce(new Error("boom"));
+    const store = useScriptsStore();
+    await expect(store.openEditor(7)).rejects.toThrow("boom");
+    await expect(store.openEditor(8)).resolves.toBeUndefined();
+    expect(useScriptDocStore().draft?.id).toBe(8);
+  });
+
   it("删除脚本时清掉它的参数值与记住的模式", async () => {
     api.getScript.mockResolvedValue(dto({ id: 7 }));
     const store = useScriptsStore();

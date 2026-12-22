@@ -163,15 +163,27 @@ export const useScriptsStore = defineStore("scripts", () => {
     });
   });
 
-  async function openEditor(id: number) {
-    const doc = useScriptDocStore();
-    const same = doc.draft?.id === id;
-    // 正在编辑的就是它、还有没保存的改动：不重新加载，改动留着（丢弃离开时草稿已经还原，不走这里）
-    if (same && doc.dirty) return;
-    const dto = await doc.load(id);
-    // 同一个脚本的参数值不重读：secret 不落盘、只在页面里，重读会把它清掉
-    if (!same) loadParamValues(dto.id);
-    paramValues.value = withSchemaDefaults(paramValues.value, dto.paramsSchema);
+  /** 打开请求排队处理，后一个等前一个加载完再开始：两次加载交错时先发的响应后到，
+   *  会把文档换回前一个脚本，登记的请求也跟着错位。
+   *  没有超时：一次加载不返回，后面的打开会一直等着（快捷键登记的队列同样如此） */
+  let opening: Promise<unknown> = Promise.resolve();
+
+  function openEditor(id: number): Promise<void> {
+    const next = opening
+      // 上一个加载失败不卡住后面的
+      .catch(() => undefined)
+      .then(async () => {
+        const doc = useScriptDocStore();
+        const same = doc.draft?.id === id;
+        // 正在编辑的就是它、还有没保存的改动：不重新加载，改动留着（丢弃离开时草稿已经还原，不走这里）
+        if (same && doc.dirty) return;
+        const dto = await doc.load(id);
+        // 同一个脚本的参数值不重读：secret 不落盘、只在页面里，重读会把它清掉
+        if (!same) loadParamValues(dto.id);
+        paramValues.value = withSchemaDefaults(paramValues.value, dto.paramsSchema);
+      });
+    opening = next;
+    return next;
   }
 
   async function createNew(
