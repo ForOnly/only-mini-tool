@@ -93,7 +93,12 @@ async function clearAll() {
     <div class="scroll" data-scrollbar="thin">
       <p v-if="!records.length" class="empty">{{ t("scripts.historyEmpty") }}</p>
       <ul v-else class="list">
-        <li v-for="record in records" :key="record.id" class="item">
+        <li
+          v-for="record in records"
+          :key="record.id"
+          class="item"
+          :class="{ expanded: expanded.has(record.id) }"
+        >
           <div class="row">
             <button
               type="button"
@@ -117,14 +122,8 @@ async function clearAll() {
               </span>
               <span v-if="record.runtimeRef" class="runtime">{{ record.runtimeRef }}</span>
             </button>
+            <!-- 重跑是主操作留文字，其余是图标（提示在 title 里）；整组悬浮 / 聚焦时才清晰 -->
             <div class="actions">
-              <AppButton
-                v-if="record.hasOutput && record.runId"
-                variant="ghost"
-                @click="emit('showOutput', record)"
-              >
-                {{ t("scripts.showOutput") }}
-              </AppButton>
               <AppButton
                 variant="ghost"
                 :disabled="running"
@@ -132,14 +131,39 @@ async function clearAll() {
               >
                 {{ t("scripts.rerun") }}
               </AppButton>
-              <AppButton variant="ghost" @click="emit('fill', paramsOf(record))">
-                {{ t("scripts.fillParams") }}
+              <AppButton
+                v-if="record.hasOutput && record.runId"
+                variant="ghost"
+                icon
+                :label="t('scripts.showOutput')"
+                @click="emit('showOutput', record)"
+              >
+                <AppIcon name="eye" :size="14" />
               </AppButton>
-              <AppButton variant="ghost" @click="copyCommand(record)">
-                {{ t("scripts.copy") }}
+              <AppButton
+                variant="ghost"
+                icon
+                :label="t('scripts.fillParams')"
+                @click="emit('fill', paramsOf(record))"
+              >
+                <AppIcon name="import" :size="14" />
               </AppButton>
-              <AppButton variant="ghost" @click="remove(record)">
-                {{ t("scripts.delete") }}
+              <AppButton
+                variant="ghost"
+                icon
+                :label="t('scripts.copyCommand')"
+                @click="copyCommand(record)"
+              >
+                <AppIcon name="copy" :size="14" />
+              </AppButton>
+              <AppButton
+                variant="ghost"
+                icon
+                class="danger"
+                :label="t('scripts.delete')"
+                @click="remove(record)"
+              >
+                <AppIcon name="trash" :size="14" />
               </AppButton>
             </div>
           </div>
@@ -305,12 +329,28 @@ async function clearAll() {
   display: flex;
   gap: 2px;
   margin-left: auto;
+  /* 平时淡化，鼠标悬浮、键盘聚焦或这一行展开时才清晰 */
+  opacity: 0.55;
+  transition: opacity var(--motion-fast);
+}
+
+.row:hover .actions,
+.row:focus-within .actions,
+.item.expanded .actions {
+  opacity: 1;
 }
 
 .actions :deep(.btn) {
   min-height: 26px;
   padding: 2px var(--space-2);
   font-size: var(--text-sm);
+}
+
+/* 删除钮悬浮红底白字，和主窗口窗控一致 */
+.actions :deep(.btn.danger:hover) {
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
+  color: #fff;
 }
 
 .detail {

@@ -16,12 +16,13 @@ export function useUnsavedLeaveGuard(options: {
 }) {
   const router = useRouter();
   const open = ref(false);
-  let target: string | null = null;
+  /** 确认框打开时要去的地址；调用方据此换文案（返回列表还是切到别的脚本） */
+  const target = ref<string | null>(null);
   let discardChosen = false;
 
   function takeTarget(): string | null {
-    const next = target;
-    target = null;
+    const next = target.value;
+    target.value = null;
     open.value = false;
     return next;
   }
@@ -34,10 +35,17 @@ export function useUnsavedLeaveGuard(options: {
     if (!options.isDirty() || (options.shouldConfirm && !options.shouldConfirm(to))) {
       return true;
     }
-    target = to.fullPath;
+    target.value = to.fullPath;
     open.value = true;
     return false;
   });
+
+  /** 不经路由守卫、由页面自己发起的离开（如切到别的脚本——同一路由换参数，守卫拦不到）：
+   *  弹同一个确认框，确认后去给定地址 */
+  function confirmTo(fullPath: string) {
+    target.value = fullPath;
+    open.value = true;
+  }
 
   async function saveAndLeave() {
     const next = takeTarget();
@@ -45,7 +53,7 @@ export function useUnsavedLeaveGuard(options: {
       // 没存下去就把确认框请回来：不然只剩一条会消失的提示，下次离开又被拦，像在原地打转。
       // 存不下去的原因由页面的 save 提示
       open.value = true;
-      target = next;
+      target.value = next;
       return;
     }
     if (next) await router.push(next);
@@ -59,9 +67,9 @@ export function useUnsavedLeaveGuard(options: {
   }
 
   function close() {
-    target = null;
+    target.value = null;
     open.value = false;
   }
 
-  return { open, saveAndLeave, discardAndLeave, close };
+  return { open, target, confirmTo, saveAndLeave, discardAndLeave, close };
 }

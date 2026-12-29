@@ -65,4 +65,25 @@ describe("useUnsavedLeaveGuard", () => {
     await leave.discardAndLeave();
     expect(router.push).toHaveBeenCalledWith(target.fullPath);
   });
+
+  it("页面自己发起的离开（切到别的脚本）：confirmTo 打开确认框，确认后去给定地址", async () => {
+    const { leave } = setup(true, async () => true);
+
+    leave.confirmTo("/tool/scripts/8");
+    expect(leave.open.value).toBe(true);
+    expect(leave.target.value).toBe("/tool/scripts/8");
+
+    await leave.discardAndLeave();
+    expect(router.push).toHaveBeenCalledWith("/tool/scripts/8");
+    expect(leave.target.value).toBeNull();
+  });
+
+  it("target 跟着路由守卫记下的目标走，取消后清空", () => {
+    const { leave, guard } = setup(true, async () => true);
+    guard(target);
+    expect(leave.target.value).toBe(target.fullPath);
+
+    leave.close();
+    expect(leave.target.value).toBeNull();
+  });
 });

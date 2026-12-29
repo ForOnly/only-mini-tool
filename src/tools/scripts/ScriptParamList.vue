@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 左栏「参数」段：参数卡列表 + 添加。
- *  展开态按索引记在本组件：离开编辑页即复位，回来时全部折叠（只看值）。 */
+ *  展开态按索引记在本组件：离开编辑页即复位，回来时全部折叠（只看值）。
+ *  editable=false（运行模式）时只能填值：没有「添加参数」，卡片也不能展开。 */
 
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -10,12 +11,17 @@ import AppIcon from "@/components/common/AppIcon.vue";
 import type { ScriptParamDef } from "@/api/types";
 import ScriptParamCard from "@/tools/scripts/ScriptParamCard.vue";
 
-const props = defineProps<{
-  schema: ScriptParamDef[];
-  values: Record<string, string>;
-  /** 点运行时没过校验的参数（必填没填、数值越界）：key → 就地提示 */
-  issues: Map<string, string>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    schema: ScriptParamDef[];
+    values: Record<string, string>;
+    /** 点运行时没过校验的参数（必填没填、数值越界）：key → 就地提示 */
+    issues: Map<string, string>;
+    /** 能不能改定义；运行模式只填值 */
+    editable?: boolean;
+  }>(),
+  { editable: true },
+);
 
 const emit = defineEmits<{
   "update:schema": [schema: ScriptParamDef[]];
@@ -64,7 +70,7 @@ function removeParam(index: number) {
   <div class="params">
     <div class="head">
       <h3>{{ t("scripts.paramsTitle") }}</h3>
-      <AppButton variant="ghost" class="add" @click="addParam">
+      <AppButton v-if="editable" variant="ghost" class="add" @click="addParam">
         <AppIcon name="plus" :size="14" />
         {{ t("scripts.addParam") }}
       </AppButton>
@@ -75,6 +81,7 @@ function removeParam(index: number) {
       :key="index"
       :def="def"
       :expanded="expanded.has(index)"
+      :editable="editable"
       :value="values[def.key]"
       :invalid="issues.has(def.key)"
       :issue="issues.get(def.key)"

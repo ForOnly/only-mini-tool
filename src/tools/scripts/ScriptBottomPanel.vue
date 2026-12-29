@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 编辑页底栏：拖高手柄 + 标签头（日志 | 历史）+ 内容区。
- *  fill（运行模式）时占满编辑区：不设高度、不画手柄。 */
+ *  fill（运行模式，或编辑模式里展开）时占满编辑区：不设高度、不画手柄。 */
 
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -8,6 +8,7 @@ import { useI18n } from "vue-i18n";
 import type { ScriptRunRecord } from "@/api/types";
 import { getScriptRunOutput } from "@/api/scripts";
 import AppButton from "@/components/common/AppButton.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import AppTabs from "@/components/common/AppTabs.vue";
 import { useMessageStore } from "@/composables/messageStore";
 import { usePersistedRef } from "@/composables/usePersistedRef";
@@ -21,13 +22,19 @@ const props = withDefaults(
   defineProps<{
     scriptId: number;
     running: boolean;
-    /** 占满编辑区（运行模式） */
+    /** 占满编辑区（运行模式，或编辑模式里展开） */
     fill?: boolean;
+    /** 编辑模式：显示展开 / 还原按钮，撑满右列看长输出 */
+    expandable?: boolean;
+    /** 编辑模式下的展开态；展开时 fill 也为真 */
+    expanded?: boolean;
     /** 另存输出时的默认文件名 */
     fileName?: string;
   }>(),
   {
     fill: false,
+    expandable: false,
+    expanded: false,
     fileName: undefined,
   },
 );
@@ -35,6 +42,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   rerun: [params: Record<string, string>];
   fillParams: [params: Record<string, string>];
+  "update:expanded": [value: boolean];
 }>();
 
 const { t } = useI18n();
@@ -164,6 +172,15 @@ const {
           @click="run.clearLog(scriptId)"
         >
           {{ t("scripts.logClear") }}
+        </AppButton>
+        <AppButton
+          v-if="expandable"
+          variant="ghost"
+          icon
+          :label="expanded ? t('scripts.panelRestore') : t('scripts.panelExpand')"
+          @click="emit('update:expanded', !expanded)"
+        >
+          <AppIcon :name="expanded ? 'restore' : 'maximize'" :size="14" />
         </AppButton>
       </div>
     </header>

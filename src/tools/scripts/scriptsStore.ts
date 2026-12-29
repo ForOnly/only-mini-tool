@@ -170,17 +170,19 @@ export const useScriptsStore = defineStore("scripts", () => {
     return languages.value.find((def) => def.id === id);
   }
 
-  /** 搜索命中名称、描述或语言（显示名 / 标识 / 扩展名），不区分大小写 */
-  const filteredList = computed(() => {
-    const needle = query.value.trim().toLowerCase();
-    if (!needle) return list.value;
-    return list.value.filter((item) => {
-      const def = languageOf(item.languageId);
-      const texts = [item.name, item.description];
-      if (def) texts.push(def.id, def.extension, languageLabel(def, i18n.global.t));
-      return texts.some((text) => text.toLowerCase().includes(needle));
-    });
-  });
+  /** 搜索命中名称、描述或语言（显示名 / 标识 / 扩展名），不区分大小写；列表页与编辑页的切换器共用 */
+  function matches(item: ScriptSummary, needle: string): boolean {
+    const q = needle.trim().toLowerCase();
+    if (!q) return true;
+    const def = languageOf(item.languageId);
+    const texts = [item.name, item.description];
+    if (def) texts.push(def.id, def.extension, languageLabel(def, i18n.global.t));
+    return texts.some((text) => text.toLowerCase().includes(q));
+  }
+
+  const filteredList = computed(() =>
+    query.value.trim() ? list.value.filter((item) => matches(item, query.value)) : list.value,
+  );
 
   /** 打开请求排队处理，后一个等前一个加载完再开始：两次加载交错时先发的响应后到，
    *  会把文档换回前一个脚本，登记的请求也跟着错位。
@@ -380,6 +382,7 @@ export const useScriptsStore = defineStore("scripts", () => {
     refreshLanguages,
     refreshRuntimes,
     languageOf,
+    matches,
     loadParamValues,
     readStoredParamValues,
     persistParamValues,

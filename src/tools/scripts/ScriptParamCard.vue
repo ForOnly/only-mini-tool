@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/** 参数卡：常显标签 + 当前值；展开后编辑定义（key、类型、传参方式、必填、默认值、选项、说明）。 */
+/** 参数卡：常显标签 + 当前值；展开后编辑定义（key、类型、传参方式、必填、默认值、选项、说明）。
+ *  editable=false（运行模式）时只剩「标签 + 值」这一行，不能展开。 */
 
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
@@ -16,14 +17,19 @@ import type {
 } from "@/api/types";
 import ScriptParamValue from "@/tools/scripts/ScriptParamValue.vue";
 
-const props = defineProps<{
-  def: ScriptParamDef;
-  expanded: boolean;
-  value?: string;
-  invalid?: boolean;
-  /** 就地显示的校验提示 */
-  issue?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    def: ScriptParamDef;
+    expanded: boolean;
+    /** 能否展开改定义；运行模式只填值 */
+    editable?: boolean;
+    value?: string;
+    invalid?: boolean;
+    /** 就地显示的校验提示 */
+    issue?: string;
+  }>(),
+  { editable: true, value: undefined, issue: undefined },
+);
 
 const emit = defineEmits<{
   toggle: [];
@@ -98,12 +104,23 @@ function onTypeChange(type: ScriptParamType) {
 <template>
   <div class="card" :class="{ expanded, invalid }">
     <div class="row">
-      <button type="button" class="toggle" :aria-expanded="expanded" @click="emit('toggle')">
+      <button
+        v-if="editable"
+        type="button"
+        class="toggle"
+        :aria-expanded="expanded"
+        @click="emit('toggle')"
+      >
         <AppIcon name="chevronRight" :size="14" class="chevron" :class="{ open: expanded }" />
         <span class="label">{{ def.label || def.key || "?" }}</span>
         <em class="type">{{ t(`scripts.paramType_${def.type}`) }}</em>
         <span v-if="def.required" class="req" aria-hidden="true">*</span>
       </button>
+      <span v-else class="toggle static">
+        <span class="label">{{ def.label || def.key || "?" }}</span>
+        <em class="type">{{ t(`scripts.paramType_${def.type}`) }}</em>
+        <span v-if="def.required" class="req" aria-hidden="true">*</span>
+      </span>
       <ScriptParamValue
         class="value"
         :def="def"
@@ -114,7 +131,7 @@ function onTypeChange(type: ScriptParamType) {
       />
     </div>
 
-    <div v-if="expanded" class="def-editor">
+    <div v-if="expanded && editable" class="def-editor">
       <label class="field">
         <span class="mini">key</span>
         <AppInput
@@ -318,8 +335,12 @@ function onTypeChange(type: ScriptParamType) {
   cursor: pointer;
 }
 
-.toggle:hover {
+.toggle:not(.static):hover {
   background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.toggle.static {
+  cursor: default;
 }
 
 .toggle:focus-visible {

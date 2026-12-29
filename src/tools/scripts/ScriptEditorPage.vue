@@ -244,6 +244,23 @@ const leave = useUnsavedLeaveGuard({
   shouldConfirm: (to) => to.meta.tool === "scripts",
 });
 
+/** 确认框要去的是另一个脚本（地址以脚本 id 结尾）而不是列表：文案换成「切换脚本」 */
+const leaveIsSwitch = computed(
+  () => leave.target.value != null && /\/\d+$/.test(leave.target.value),
+);
+
+/** 脚本名下拉里选了别的脚本。同一路由换参数，离开守卫拦不到，有未保存改动时要自己问：
+ *  不问的话 openEditor 会拒绝切换、只弹一条提示，人还得再来一遍 */
+async function switchScript(id: number) {
+  if (id === draft.value?.id) return;
+  const to = router.resolve({ name: "page:scripts.editor", params: { scriptId: id } }).fullPath;
+  if (!dirty.value) {
+    await router.push(to);
+    return;
+  }
+  leave.confirmTo(to);
+}
+
 /** 舞台停用期间（回桌面、去设置）到达的远端改动先挂起，回到编辑页再弹确认，
  *  避免弹窗盖在别的视图上。 */
 const pageActive = ref(true);
@@ -490,12 +507,15 @@ function openConfig() {
 /** 一页两模式：每个脚本记住上次用的模式，没记过进运行模式 */
 const mode = ref<DetailMode>("run");
 const modeConfirmOpen = ref(false);
+/** 编辑模式里把日志 / 历史面板撑满右列看长输出；只记在本次会话，换脚本或重开页面回到拖出来的高度 */
+const panelExpanded = ref(false);
 
 watch(
   () => draft.value?.id,
   (id) => {
     modeConfirmOpen.value = false;
     mode.value = id == null ? "run" : loadMode(id);
+    panelExpanded.value = false;
   },
   { immediate: true },
 );
@@ -531,6 +551,7 @@ function discardAndSwitchMode() {
 <template>
   <div v-if="draft" ref="pageEl" class="editor-page">
     <ScriptEditorHeader
+      :script-id="draft.id"
       :name="draft.name"
       :mode="mode"
       :dirty="dirty"
@@ -540,6 +561,7 @@ function discardAndSwitchMode() {
       :status-text="statusText"
       @back="requestBack"
       @update:mode="onModeChange"
+      @switch="switchScript"
       @popout="onPopOutEditor"
       @terminal="onOpenTerminal"
       @config="openConfig"
@@ -547,7 +569,11 @@ function discardAndSwitchMode() {
       @run="onRun"
       @cancel="onCancel"
     />
-    <div ref="mainEl" class="main" :class="{ 'run-mode': mode === 'run' }">
+    <div
+      ref="mainEl"
+      class="main"
+      :class="{ 'run-mode': mode === 'run', 'panel-expanded': panelExpanded }"
+    >
       <aside class="left glass" :style="{ width: `${leftWidth}px` }">
         <div class="left-scroll" data-scrollbar="thin">
           <!-- 运行模式没有配置分区：实际会用的运行时坏了，在这里直接说 -->
@@ -564,10 +590,12 @@ function discardAndSwitchMode() {
               {{ t("scripts.runtimeUnusableGo") }}
             </AppButton>
           </div>
+          <!-- 运行模式只填值：加参数、改定义去编辑模式 -->
           <ScriptParamList
             :schema="draft.paramsSchema"
             :values="paramValues"
             :issues="paramIssues"
+            :editable="mode === 'edit'"
             @update:schema="onSchemaUpdate"
             @change="setParamValue"
           />
@@ -635,8 +663,11 @@ function discardAndSwitchMode() {
         class="bottom"
         :script-id="draft.id"
         :running="running"
-        :fill="mode === 'run'"
+        :fill="mode === 'run' || panelExpanded"
+        :expandable="mode === 'edit'"
+        :expanded="panelExpanded"
         :file-name="draft.name"
+        @update:expanded="panelExpanded = $event"
         @rerun="onRerun"
         @fill-params="onFillParams"
       />
@@ -657,7 +688,7 @@ function discardAndSwitchMode() {
     <AppConfirm
       :open="leave.open.value"
       :title="t('scripts.unsavedTitle')"
-      :message="t('scripts.unsavedMessage')"
+      :message="t(leaveIsSwitch ? 'scripts.unsavedBeforeSwitch' : 'scripts.unsavedMessage')"
       :confirm-label="t('scripts.save')"
       :cancel-label="t('common.cancel')"
       :neutral-label="t('scripts.discard')"
@@ -770,12 +801,14 @@ function discardAndSwitchMode() {
   grid-row: 2;
 }
 
-/* 运行模式：编辑区让位，底栏占满右列 */
-.main.run-mode .center {
+/* 运行模式、或编辑模式里把面板撑满：编辑区让位，底栏占满右列 */
+.main.run-mode .center,
+.main.panel-expanded .center {
   display: none;
 }
 
-.main.run-mode .bottom {
+.main.run-mode .bottom,
+.main.panel-expanded .bottom {
   grid-row: 1 / 3;
 }
 

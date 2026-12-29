@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 脚本详情页顶栏：返回 / 模式切换 / 脚本名与状态 / 生效运行时，右侧是终端、保存、运行。
+/** 脚本详情页顶栏：返回 / 模式切换 / 脚本名（点开切换脚本）与状态 / 生效运行时，右侧是终端、保存、运行。
  *  编辑模式多出拖出编辑器与配置入口；运行模式只留运行相关的东西。 */
 
 import { computed } from "vue";
@@ -9,9 +9,11 @@ import AppButton from "@/components/common/AppButton.vue";
 import AppIcon from "@/components/common/AppIcon.vue";
 import AppSegmented from "@/components/common/AppSegmented.vue";
 import type { DetailMode } from "@/tools/scripts/viewMode";
+import ScriptSwitcher from "@/tools/scripts/ScriptSwitcher.vue";
 
 withDefaults(
   defineProps<{
+    scriptId: number;
     name: string;
     mode: DetailMode;
     dirty: boolean;
@@ -32,6 +34,8 @@ withDefaults(
 const emit = defineEmits<{
   back: [];
   "update:mode": [mode: DetailMode];
+  /** 在脚本名下拉里选了别的脚本 */
+  switch: [id: number];
   popout: [];
   terminal: [];
   config: [];
@@ -69,7 +73,7 @@ const modeOptions = computed<{ value: DetailMode; label: string }[]>(() => [
       :label="t('scripts.modeSwitch')"
       @update:model-value="emit('update:mode', $event)"
     />
-    <span class="name" :title="name">{{ name }}</span>
+    <ScriptSwitcher :script-id="scriptId" :name="name" @switch="emit('switch', $event)" />
     <span v-if="statusText" class="status" :class="{ dirty }">
       <i v-if="dirty" class="dot" aria-hidden="true" />
       {{ statusText }}
@@ -109,14 +113,6 @@ const modeOptions = computed<{ value: DetailMode; label: string }[]>(() => [
   display: flex;
   align-items: center;
   gap: var(--space-1);
-}
-
-.name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
 }
 
 .status {
