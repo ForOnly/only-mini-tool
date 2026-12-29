@@ -109,10 +109,14 @@ export const useScriptsStore = defineStore("scripts", () => {
    *  只靠页面挂载时刷新看不到别处的改动。 */
   let unlistenList: UnlistenFn | undefined;
   let listWatchStarted = false;
+  /** 运行时健康记录变化（后端启动补测后广播）的订阅，同样只建一次 */
+  let unlistenRuntimes: UnlistenFn | undefined;
+  let runtimesWatchStarted = false;
   let scopeDisposed = false;
   onScopeDispose(() => {
     scopeDisposed = true;
     unlistenList?.();
+    unlistenRuntimes?.();
   });
 
   function watchRemote() {
@@ -131,6 +135,20 @@ export const useScriptsStore = defineStore("scripts", () => {
     });
   }
 
+  function watchRuntimeHealth() {
+    if (runtimesWatchStarted) return;
+    runtimesWatchStarted = true;
+    void onAppEvent("runtimes-changed", () => {
+      void refreshRuntimes().catch((err: unknown) => useMessageStore().report(err));
+    }).then((un) => {
+      if (scopeDisposed) {
+        un();
+      } else {
+        unlistenRuntimes = un;
+      }
+    });
+  }
+
   async function refreshList() {
     watchRemote();
     list.value = await listScripts();
@@ -143,6 +161,7 @@ export const useScriptsStore = defineStore("scripts", () => {
   }
 
   async function refreshRuntimes() {
+    watchRuntimeHealth();
     runtimes.value = await listRuntimes();
     runtimesLoaded.value = true;
   }
@@ -168,7 +187,9 @@ export const useScriptsStore = defineStore("scripts", () => {
    *  没有超时：一次加载不返回，后面的打开会一直等着（快捷键登记的队列同样如此） */
   let opening: Promise<unknown> = Promise.resolve();
 
-  function openEditor(id: number): Promise<void> {
+  /** 打开脚本到编辑页，返回编辑页现在停着的脚本。编辑页里压着别的脚本的未保存改动时不换过去：
+   *  提示一句、返回那一稿的 id，调用方按它导航。 */
+  function openEditor(id: number): Promise<number> {
     const next = opening
       // 上一个加载失败不卡住后面的
       .catch(() => undefined)
@@ -176,21 +197,31 @@ export const useScriptsStore = defineStore("scripts", () => {
         const doc = useScriptDocStore();
         const same = doc.draft?.id === id;
         // 正在编辑的就是它、还有没保存的改动：不重新加载，改动留着（丢弃离开时草稿已经还原，不走这里）
-        if (same && doc.dirty) return;
+        if (same && doc.dirty) return id;
+        // 别的脚本还压着未保存的改动：不能让它被悄悄换掉
+        if (doc.dirty && doc.draft) {
+          useMessageStore().warning(
+            i18n.global.t("launcher.unsavedBlocksOpen", { name: doc.draft.name }),
+          );
+          return doc.draft.id;
+        }
         const dto = await doc.load(id);
         // 同一个脚本的参数值不重读：secret 不落盘、只在页面里，重读会把它清掉
         if (!same) loadParamValues(dto.id);
         paramValues.value = withSchemaDefaults(paramValues.value, dto.paramsSchema);
+        return id;
       });
     opening = next;
     return next;
   }
 
+  /** 新建脚本并打开它的编辑页。被别的脚本的未保存改动拦下时脚本照常建出来、只是不打开：
+   *  调用方按 `landed`（编辑页实际停着的脚本）导航。 */
   async function createNew(
     name: string,
     languageId: string,
     template: ScriptTemplate = "blank",
-  ): Promise<ScriptDto> {
+  ): Promise<{ dto: ScriptDto; landed: number }> {
     // 示例是带着参数定义的小工具：描述照抄示例的，新建后进编辑页改
     const example = template === "example" ? exampleFor(languageId, i18n.global.t) : undefined;
     const dto = await createScript({
@@ -202,8 +233,8 @@ export const useScriptsStore = defineStore("scripts", () => {
     });
     saveMode(dto.id, "edit");
     await refreshList();
-    await openEditor(dto.id);
-    return dto;
+    const landed = await openEditor(dto.id);
+    return { dto, landed };
   }
 
   async function togglePin(id: number) {
@@ -230,10 +261,12 @@ export const useScriptsStore = defineStore("scripts", () => {
   /** 「落到运行模式」请求的序号。编辑页已经开着时路由不动、enter 不会再跑，页面靠它知道又来了请求 */
   const requestSeq = ref(0);
 
-  async function requestRun(id: number) {
-    await openEditor(id);
+  async function requestRun(id: number): Promise<number> {
+    const landed = await openEditor(id);
+    if (landed !== id) return landed;
     pendingRunId.value = id;
     requestSeq.value++;
+    return landed;
   }
 
   function takeRunRequest(id: number): boolean {
@@ -263,10 +296,12 @@ export const useScriptsStore = defineStore("scripts", () => {
   /** 活动面板、后台没跑起来被叫回来：进编辑页后落到运行模式，不新开一次运行 */
   const focusRequest = ref<{ id: number; runId: string | null } | null>(null);
 
-  async function requestFocus(id: number, runId: string | null = null) {
-    await openEditor(id);
+  async function requestFocus(id: number, runId: string | null = null): Promise<number> {
+    const landed = await openEditor(id);
+    if (landed !== id) return landed;
     focusRequest.value = { id, runId };
     requestSeq.value++;
+    return landed;
   }
 
   /** 取走这个脚本的聚焦请求，没有返回 null；`runId` 为 null 表示只落到运行模式 */

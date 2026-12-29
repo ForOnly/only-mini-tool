@@ -8,10 +8,13 @@ withDefaults(
   defineProps<{
     title: string;
     summary?: string;
+    /** 摘要是条告警（如运行时不可用）：用告警色，折叠时也看得见 */
+    summaryWarn?: boolean;
     open: boolean;
   }>(),
   {
     summary: "",
+    summaryWarn: false,
   },
 );
 
@@ -25,7 +28,9 @@ const emit = defineEmits<{
     <button type="button" class="head" :aria-expanded="open" @click="emit('update:open', !open)">
       <AppIcon name="chevronRight" :size="14" class="chevron" :class="{ open }" />
       <span class="title">{{ title }}</span>
-      <span v-if="!open && summary" class="summary">{{ summary }}</span>
+      <span v-if="!open && summary" class="summary" :class="{ warn: summaryWarn }">{{
+        summary
+      }}</span>
     </button>
     <div v-show="open" class="body">
       <slot />
@@ -88,6 +93,10 @@ const emit = defineEmits<{
   white-space: nowrap;
   color: var(--text-muted);
   font-size: var(--text-sm);
+}
+
+.summary.warn {
+  color: var(--warning);
 }
 
 .body {

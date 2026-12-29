@@ -47,9 +47,9 @@ pub enum CaptureError {
 /// 一次性捕获：启动子进程、写完 stdin 即关闭、等结束并回收全部 stdout/stderr。
 /// 供「一问一答」的轻量调用（格式化、解释器探测）共用——统一 `no_window` 与
 /// `kill_on_drop`。不占脚本运行注册表；env 继承本进程。
-/// `stdin` 为 None 时子进程 stdin 接 null。
-/// 超时后随 future drop 只杀直接子进程，孙进程不在其列（这类调用不派生进程；
-/// 需要杀树的长跑用 `scripts::runner::spawn_and_stream`）。
+/// `stdin` 为 None 时子进程 stdin 接 null。写 stdin 也在超时之内：子进程不读 stdin
+/// 又不退出时写入会永久阻塞。超时后随 future drop 只杀直接子进程，孙进程不在其列
+/// （这类调用不派生进程；需要杀树的长跑用 `scripts::runner::spawn_and_stream`）。
 pub async fn capture_once(
     mut cmd: tokio::process::Command,
     stdin: Option<Vec<u8>>,
@@ -66,13 +66,17 @@ pub async fn capture_once(
     no_window(&mut cmd);
 
     let mut child = cmd.spawn().map_err(CaptureError::Spawn)?;
-    if let Some(bytes) = stdin {
-        if let Some(mut pipe) = child.stdin.take() {
-            // 写完 drop 即 EOF，读到 stdin 结束才退出的程序（black -）靠这个收尾
-            let _ = pipe.write_all(&bytes).await;
+    let io = async {
+        if let Some(bytes) = stdin {
+            if let Some(mut pipe) = child.stdin.take() {
+                // 写完 drop 即 EOF，读到 stdin 结束才退出的程序（black -）靠这个收尾；
+                // 子进程提前退出导致管道断开是常态，不当作捕获失败
+                let _ = pipe.write_all(&bytes).await;
+            }
         }
-    }
-    match tokio::time::timeout(timeout, child.wait_with_output()).await {
+        child.wait_with_output().await
+    };
+    match tokio::time::timeout(timeout, io).await {
         Ok(Ok(output)) => Ok(output),
         Ok(Err(e)) => Err(CaptureError::Wait(e)),
         Err(_) => Err(CaptureError::Timeout),
@@ -277,6 +281,19 @@ mod tests {
         let err = capture_once(sleep_cmd(), None, Duration::from_millis(300))
             .await
             .expect_err("must time out");
+        assert!(matches!(err, CaptureError::Timeout));
+    }
+
+    #[tokio::test]
+    async fn capture_once_times_out_when_stdin_is_never_read() {
+        // 子进程只睡不读 stdin：超过管道缓冲的写入卡住不返回，写也得跟着整体超时
+        let err = capture_once(
+            sleep_cmd(),
+            Some(vec![b'x'; 1024 * 1024]),
+            Duration::from_millis(500),
+        )
+        .await
+        .expect_err("must time out");
         assert!(matches!(err, CaptureError::Timeout));
     }
 

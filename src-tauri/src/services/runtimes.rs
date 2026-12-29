@@ -8,11 +8,12 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 use crate::domain::{
-    program_key, same_program, split_args, DetectedProgram, DetectedSave, LanguageDef, RuntimeDto,
-    RuntimeSave,
+    program_key, same_program, split_args, AppEvent, DetectedProgram, DetectedSave, LanguageDef,
+    RuntimeDto, RuntimeSave,
 };
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
+use crate::infrastructure::events;
 use crate::infrastructure::filesystem::scripts_run_dir;
 use crate::infrastructure::process::{
     capture_once, decode_output, default_env, first_on_path, git_bash, prepend_path, process_env,
@@ -26,8 +27,9 @@ use crate::state::AppState;
 
 /// 探测超时：解释器冷启动绰绰有余。
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
-/// 返回给界面的文字上限（版本行、错误尾部）。
-const PROBE_TEXT_CHARS: usize = 200;
+/// 返回给界面的文字上限（版本行、错误尾部）。错误尾部要装下 mise 垫片的完整报错
+/// （「系统找不到指定的路径」在中间，「Run with --verbose」只是结尾）。
+const PROBE_TEXT_CHARS: usize = 400;
 const MAX_ARGS: usize = 32;
 /// 运行时名称的长度上限，与 `validate` 一致
 const MAX_NAME_CHARS: usize = 64;
@@ -235,11 +237,11 @@ impl RuntimeService {
         let result = Self::probe(app, db, language_id, program, args).await;
         if let Some(id) = runtime_id {
             match &result {
-                Ok(version) => Self::record(db, id, true, Some(version)),
+                Ok(version) => Self::record(Some(app), db, id, true, Some(version)),
                 Err(AppError::Coded {
                     code: "scripts.runtime_unusable",
                     message,
-                }) => Self::record(db, id, false, Some(message)),
+                }) => Self::record(Some(app), db, id, false, Some(message)),
                 // 语言不存在这类错不是这条运行时的问题，不记
                 Err(_) => {}
             }
@@ -247,24 +249,32 @@ impl RuntimeService {
         result
     }
 
-    /// 真实运行之后记一笔：进程没起来算不可用；起来了就算可用——脚本正常结束还是报错
-    /// 不关运行时的事。可用时保留上次的说明（真实运行拿不到版本）。
-    pub fn note_run(db: &Database, runtime_id: i64, result: Result<(), &AppError>) {
+    /// 真实运行之后记一笔：进程没起来算不可用；脚本正常结束（exit 0）算可用；
+    /// 非 0 退出不动健康记录——那是脚本自己的错，不代表运行时坏了。可用时保留上次的
+    /// 说明（真实运行拿不到版本）。
+    pub fn note_run(
+        app: Option<&AppHandle>,
+        db: &Database,
+        runtime_id: i64,
+        result: Result<(), &AppError>,
+    ) {
         match result {
-            Ok(()) => Self::record(db, runtime_id, true, None),
+            Ok(()) => Self::record(app, db, runtime_id, true, None),
             Err(AppError::Coded {
                 code: "scripts.runtime_spawn_failed",
                 message,
-            }) => Self::record(db, runtime_id, false, Some(message)),
+            }) => Self::record(app, db, runtime_id, false, Some(message)),
             Err(_) => {}
         }
     }
 
     /// 健康记录只是辅助信息：写不进去不影响调用方拿到的结果。
-    fn record(db: &Database, id: i64, ok: bool, detail: Option<&str>) {
+    fn record(app: Option<&AppHandle>, db: &Database, id: i64, ok: bool, detail: Option<&str>) {
         if let Err(err) = db.with_conn(|conn| RuntimesRepo::record_check(conn, id, ok, detail)) {
             tracing::warn!("[runtimes] record check failed: {err}");
+            return;
         }
+        emit_runtimes_changed(app);
     }
 
     /// 在这台机器上找各语言的可执行文件，每个都用语言的探测脚本试一遍。已经登记的程序
@@ -272,10 +282,17 @@ impl RuntimeService {
     pub async fn detect(app: &AppHandle, db: &Database) -> Result<Vec<DetectedProgram>, AppError> {
         let languages = LanguageService::list(db)?;
         let runtimes = Self::list(db)?;
+        // Python 启动器知道各安装的真实路径，PATH 上的 py 反而会按 shebang 找回垫片
+        let py_installs = py_launcher_installs().await;
         let mut targets = Vec::new();
         for language in &languages {
             let args = split_args(&language.default_args)?;
-            for program in resolve_candidates(language) {
+            let extra: &[String] = if language.id == "python" {
+                &py_installs
+            } else {
+                &[]
+            };
+            for program in resolve_candidates(language, extra) {
                 targets.push((language.clone(), program, args.clone()));
             }
         }
@@ -298,7 +315,7 @@ impl RuntimeService {
                 })?;
             let registered = runtimes
                 .iter()
-                .find(|rt| rt.language_id == language_id && same_program(&rt.program, &program))
+                .find(|rt| rt.language_id == language_id && is_same_program(rt, &program))
                 .map(|rt| rt.id);
             let error = match &version {
                 Err(AppError::Coded {
@@ -321,16 +338,17 @@ impl RuntimeService {
     /// 把检测到的程序登记成运行时：名称取「语言名 版本」，前缀参数用语言默认值。
     /// 这种语言没有默认运行时、或者默认的已经标记为不可用时，新登记的设为默认。
     pub fn register_detected(
+        app: Option<&AppHandle>,
         db: &Database,
         items: &[DetectedSave],
     ) -> Result<Vec<RuntimeDto>, AppError> {
-        db.with_tx(|conn| {
+        let created = db.with_tx(|conn| {
             let existing = RuntimesRepo::list(conn)?;
             let mut created: Vec<RuntimeDto> = Vec::new();
             for item in items {
                 // 同一个程序已经登记过就跳过，勾了也不重复建
                 let is_same = |rt: &RuntimeDto| {
-                    rt.language_id == item.language_id && same_program(&rt.program, &item.program)
+                    rt.language_id == item.language_id && is_same_program(rt, &item.program)
                 };
                 if existing.iter().any(&is_same) || created.iter().any(&is_same) {
                     continue;
@@ -380,7 +398,19 @@ impl RuntimeService {
                 })?);
             }
             Ok(created)
-        })
+        })?;
+        // 事务里 record_check 落的健康记录随这次提交生效，提交后再广播一次
+        if !created.is_empty() {
+            emit_runtimes_changed(app);
+        }
+        Ok(created)
+    }
+}
+
+/// 运行时健康记录变化后通知前端刷新列表；测试里没有 AppHandle，安静跳过。
+fn emit_runtimes_changed(app: Option<&AppHandle>) {
+    if let Some(app) = app {
+        events::emit(app, AppEvent::RuntimesChanged, ());
     }
 }
 
@@ -403,8 +433,13 @@ fn program_names(def: &LanguageDef) -> Vec<String> {
 }
 
 /// Windows 上到 PATH 上找要带扩展名：没带的原名之外逐个试 .exe / .cmd / .bat。
+/// 带点不算带扩展名（lua5.4 的 `.4` 不是），已带可执行扩展名的才原样返回。
 fn variants(name: &str) -> Vec<String> {
-    if !cfg!(windows) || name.contains('.') {
+    if !cfg!(windows)
+        || [".exe", ".cmd", ".bat"]
+            .iter()
+            .any(|ext| name.to_lowercase().ends_with(ext))
+    {
         return vec![name.to_string()];
     }
     std::iter::once(name.to_string())
@@ -416,9 +451,29 @@ fn variants(name: &str) -> Vec<String> {
         .collect()
 }
 
-/// 这台机器上某种语言能找到的可执行文件：绝对路径的看在不在，其余到 PATH 上找；
-/// bash 与 R 另有 PATH 之外的来源，各自都能不能用到探测时才见分晓。
-fn resolve_candidates(def: &LanguageDef) -> Vec<String> {
+/// 已登记的运行时就是检测到的这个程序。路径相同，或者运行时存的是裸名字而候选正是它在 PATH 上
+/// 解析到的那个。只按文件名对不够：Python 启动器列出的其他安装也叫 python.exe，各有各的版本，
+/// 不能被裸名字的运行时认领，否则既标成「已登记」、登记时又被当成重复跳过。
+fn is_same_program(runtime: &RuntimeDto, candidate: &str) -> bool {
+    if !same_program(&runtime.program, candidate) {
+        return false;
+    }
+    let bare = Path::new(&runtime.program)
+        .parent()
+        .is_some_and(|dir| dir.as_os_str().is_empty());
+    if !bare || !Path::new(candidate).is_absolute() {
+        return true;
+    }
+    variants(&runtime.program)
+        .iter()
+        .find_map(|file| first_on_path(file))
+        .is_some_and(|hit| program_key(&hit.to_string_lossy()) == program_key(candidate))
+}
+
+/// 这台机器上某种语言能找到的可执行文件：`extra`（Python 启动器列出的真实安装）与
+/// 绝对路径的看在不在，其余到 PATH 上找；bash 与 R 另有 PATH 之外的来源，
+/// 各自都能不能用到探测时才见分晓。
+fn resolve_candidates(def: &LanguageDef, extra: &[String]) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut push = |program: String| {
         let key = program_key(&program);
@@ -426,12 +481,17 @@ fn resolve_candidates(def: &LanguageDef) -> Vec<String> {
             found.push(program);
         }
     };
-    for name in program_names(def) {
-        let path = Path::new(&name);
+    let def_names = program_names(def);
+    let names = extra
+        .iter()
+        .map(String::as_str)
+        .chain(def_names.iter().map(String::as_str));
+    for name in names {
+        let path = Path::new(name);
         let hit = if path.is_absolute() {
             path.is_file().then(|| path.to_path_buf())
         } else {
-            variants(&name).iter().find_map(|file| first_on_path(file))
+            variants(name).iter().find_map(|file| first_on_path(file))
         };
         if let Some(hit) = hit {
             push(hit.to_string_lossy().into_owned());
@@ -445,6 +505,45 @@ fn resolve_candidates(def: &LanguageDef) -> Vec<String> {
     };
     if let Some(hit) = extra {
         push(hit.to_string_lossy().into_owned());
+    }
+    found
+}
+
+/// `py -0p` 列出的各 Python 安装的真实解释器路径：不在 PATH 的安装只有启动器知道，
+/// 而 PATH 上的 py.exe 会按脚本的 shebang 回 PATH 上找解释器、落到坏垫片。
+/// 仅 Windows；没装启动器、超时、非 0 退出都当作没有。
+async fn py_launcher_installs() -> Vec<String> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let mut cmd = tokio::process::Command::new("py");
+    cmd.arg("-0p");
+    let out = match capture_once(cmd, None, Duration::from_secs(5)).await {
+        Ok(out) if out.status.success() => out,
+        _ => return Vec::new(),
+    };
+    parse_py_installs(&decode_output(&out.stdout))
+}
+
+/// 解析 `py -0p` 的输出行（形如 ` -V:3.11 *        D:\...\Python311\python.exe`）。
+fn parse_py_installs(output: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        if !line.starts_with('-') {
+            continue;
+        }
+        // 路径可能带空格：默认标记 `*` 之后的整段才是路径，没有标记就跳过开头的版本标签
+        let path = match line.split_once('*') {
+            Some((_, rest)) => rest.trim(),
+            None => line
+                .split_once(char::is_whitespace)
+                .map(|(_, rest)| rest.trim())
+                .unwrap_or_default(),
+        };
+        if !path.is_empty() && !found.iter().any(|p| p == path) {
+            found.push(path.to_string());
+        }
     }
     found
 }
@@ -759,12 +858,12 @@ mod tests {
         assert_eq!(health(runtime.id), (None, None, None));
 
         let unusable = AppError::coded("scripts.runtime_spawn_failed", "python: not found");
-        RuntimeService::note_run(&db, runtime.id, Err(&unusable));
+        RuntimeService::note_run(None, &db, runtime.id, Err(&unusable));
         assert_eq!(health(runtime.id).1, Some(false));
         assert_eq!(health(runtime.id).2.as_deref(), Some("python: not found"));
 
-        // 跑成功：只更新时间与结论，保留上次的说明
-        RuntimeService::note_run(&db, runtime.id, Ok(()));
+        // 脚本正常结束：只更新时间与结论，保留上次的说明
+        RuntimeService::note_run(None, &db, runtime.id, Ok(()));
         let (at, ok, detail) = health(runtime.id);
         assert!(at.is_some() && ok == Some(true));
         assert_eq!(detail.as_deref(), Some("python: not found"));
@@ -783,7 +882,7 @@ mod tests {
 
         // 不是运行时本身的错（语言不存在）不留记录
         let missing = AppError::coded("scripts.language_not_found", "nope");
-        RuntimeService::note_run(&db, runtime.id, Err(&missing));
+        RuntimeService::note_run(None, &db, runtime.id, Err(&missing));
         assert_eq!(health(runtime.id).1, None);
     }
 
@@ -796,9 +895,10 @@ mod tests {
             .expect("lua default");
         // 迁移给的默认已经跑失败：新登记的顶上
         let failed = AppError::coded("scripts.runtime_spawn_failed", "lua: not found");
-        RuntimeService::note_run(&db, seeded.id, Err(&failed));
+        RuntimeService::note_run(None, &db, seeded.id, Err(&failed));
 
         let created = RuntimeService::register_detected(
+            None,
             &db,
             &[
                 DetectedSave {
@@ -812,21 +912,26 @@ mod tests {
                     program: "d:\\LUA\\lua54.exe".into(),
                     version: "Lua 5.4".into(),
                 },
-                // 裸名字对得上也算登记过：迁移建的默认就是 "python"
+                // 裸名字的运行时只认它在 PATH 上解析到的那个：别处安装的 python.exe 不算登记过，
+                // 不然迁移建的裸名字默认会把它认领，真的解释器永远登记不上
                 DetectedSave {
                     language_id: "python".into(),
-                    program: "D:/Python312/python.exe".into(),
+                    program: "D:/onlytool-test/python.exe".into(),
                     version: "3.12.1".into(),
                 },
             ],
         )
         .expect("register");
-        assert_eq!(created.len(), 1);
+        assert_eq!(created.len(), 2);
         assert_eq!(created[0].name, "Lua 5.4");
         assert!(created[0].is_default);
         // 检测时探测通过的结果落在新运行时上
         assert_eq!(created[0].last_check_ok, Some(true));
         assert_eq!(created[0].last_check_detail.as_deref(), Some("Lua 5.4"));
+        assert_eq!(created[1].name, "Python 3.12.1");
+        // 默认是好的就不抢
+        assert!(!created[1].is_default);
+        assert_eq!(created[1].last_check_detail.as_deref(), Some("3.12.1"));
         assert_eq!(
             RuntimeService::resolve(&db, "lua", None)
                 .expect("resolve")
@@ -836,6 +941,7 @@ mod tests {
 
         // 同名再加一个（另一处安装、文件名相同但路径不同）：名称加序号；默认是好的就不抢
         let second = RuntimeService::register_detected(
+            None,
             &db,
             &[DetectedSave {
                 language_id: "lua".into(),
@@ -849,6 +955,7 @@ mod tests {
 
         assert_eq!(
             code_of(RuntimeService::register_detected(
+                None,
                 &db,
                 &[DetectedSave {
                     language_id: "nope".into(),
@@ -887,6 +994,31 @@ mod tests {
             ["node", "node.exe", "node.cmd", "node.bat"]
         );
         assert_eq!(variants("pwsh.exe"), ["pwsh.exe"]);
+        // 带点不算带扩展名：lua5.4 在 PATH 上是 lua5.4.exe
+        assert_eq!(
+            variants("lua5.4"),
+            ["lua5.4", "lua5.4.exe", "lua5.4.cmd", "lua5.4.bat"]
+        );
+        // 可执行扩展名不分大小写
+        assert_eq!(variants("py.BAT"), ["py.BAT"]);
+    }
+
+    #[test]
+    fn py_installs_parse_paths_even_with_spaces_and_default_mark() {
+        let output = "Installed Pythons found by py Launcher for Windows\r\n\
+             -V:3.11 *        D:\\workspace\\environment\\Python 311\\python.exe\r\n\
+             -V:3.12          C:\\Users\\a b\\AppData\\Local\\Programs\\Python\\Python312\\python.exe\r\n\
+             -3.10-64         C:\\Python310\\python.exe\r\n\
+             \r\n";
+        assert_eq!(
+            parse_py_installs(output),
+            [
+                r"D:\workspace\environment\Python 311\python.exe".to_string(),
+                r"C:\Users\a b\AppData\Local\Programs\Python\Python312\python.exe".to_string(),
+                r"C:\Python310\python.exe".to_string(),
+            ]
+        );
+        assert!(parse_py_installs("").is_empty());
     }
 
     #[test]

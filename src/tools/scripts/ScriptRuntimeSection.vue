@@ -5,8 +5,9 @@
  *  被脚本绑定的运行时删不掉（后端拒绝并点名）；是默认的可以删，确认框说明后果。 */
 
 import { storeToRefs } from "pinia";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute } from "vue-router";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import AppButton from "@/components/common/AppButton.vue";
@@ -39,6 +40,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
+const route = useRoute();
 const { success, error, report } = useMessageStore();
 const { languages, runtimes } = storeToRefs(useScriptsStore());
 const { refreshRuntimes } = useScriptsStore();
@@ -205,13 +207,20 @@ async function onSave() {
       isDefault: f.isDefault,
     };
     if (f.id == null) {
-      await createRuntime(payload);
+      const created = await createRuntime(payload);
+      // 弹窗里测过且程序、参数此后没改过（一改测试结论就清了）：结果直接记到新行上，
+      // 省一次手动测试。成没成都已记在运行时上，标签随刷新出现，这里不用报错
+      if (probeVersion.value) {
+        void probeRuntime(f.languageId, f.program.trim(), f.args, created.id)
+          .catch(() => undefined)
+          .finally(() => refreshRuntimes().catch(report));
+      }
     } else {
       await updateRuntime(f.id, payload);
     }
   } catch (err) {
     // 失败时表单留着，改完直接重试
-    formError.value = formatAppError(err, (key, params) => t(key, params));
+    formError.value = formatAppError(err, t);
     return;
   } finally {
     busy.value = false;
@@ -234,7 +243,7 @@ async function onProbe() {
     const version = await probeRuntime(f.languageId, f.program.trim(), f.args);
     if (seq === probeSeq) probeVersion.value = version;
   } catch (err) {
-    if (seq === probeSeq) formError.value = formatAppError(err, (key, params) => t(key, params));
+    if (seq === probeSeq) formError.value = formatAppError(err, t);
   } finally {
     if (seq === probeSeq) probing.value = false;
   }
@@ -374,9 +383,24 @@ async function popOutTerminals() {
   }
 }
 
-onMounted(() => {
-  refreshRuntimes().catch(report);
+/** 编辑页「去处理」带着运行时 id 过来，直接落到那一行 */
+async function scrollToRuntime() {
+  const id = typeof route.query.runtime === "string" ? route.query.runtime : "";
+  if (!id) return;
+  await nextTick();
+  document.getElementById(`runtime-${id}`)?.scrollIntoView({ block: "center" });
+}
+
+onMounted(async () => {
+  await refreshRuntimes().catch(report);
+  // 行要等运行时列表到位才画出来，落点放在加载之后
+  await scrollToRuntime();
 });
+
+watch(
+  () => route.query.runtime,
+  () => void scrollToRuntime(),
+);
 
 /** 会话随页面走：离开设置页销毁全部标签会话（收起是 v-show 不触发本钩子） */
 onBeforeUnmount(() => {
@@ -402,7 +426,7 @@ onBeforeUnmount(() => {
     <div v-for="group in groups" :key="group.def.id" class="group">
       <h3>{{ nameOfLanguage(group.def.id) }}</h3>
       <p v-if="!group.items.length" class="empty">{{ t("scripts.runtimeNone") }}</p>
-      <div v-for="{ rt, health } in group.items" :key="rt.id" class="item">
+      <div v-for="{ rt, health } in group.items" :id="`runtime-${rt.id}`" :key="rt.id" class="item">
         <div class="item-main">
           <span class="item-name">
             {{ rt.name }}

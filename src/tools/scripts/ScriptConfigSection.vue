@@ -4,6 +4,7 @@
 
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import AppButton from "@/components/common/AppButton.vue";
@@ -19,6 +20,8 @@ const props = defineProps<{
   draft: ScriptDto;
   languages: LanguageDef[];
   runtimes: RuntimeDto[];
+  /** 脚本实际会用的运行时最近一次检测是坏的（编辑页算的，运行模式也要用）；没有就是空 */
+  unusableRuntime?: RuntimeDto | null;
 }>();
 
 const emit = defineEmits<{
@@ -26,6 +29,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const router = useRouter();
 
 const languageOptions = computed<AppSelectOption[]>(() =>
   props.languages.map((def) => ({ value: def.id, label: languageLabel(def, t) })),
@@ -46,6 +50,13 @@ const runtimeOptions = computed<AppSelectOption[]>(() =>
 const runtimeMissing = computed(
   () => props.draft.runtimeId == null && !sameLanguage.value.some((rt) => rt.isDefault),
 );
+
+/** 到设置的工具配置页修运行时，带着 id 过去，那边滚到这一行 */
+function goConfigure() {
+  const rt = props.unusableRuntime;
+  if (!rt) return;
+  void router.push({ path: "/tool-config/scripts", query: { runtime: String(rt.id) } });
+}
 
 function patch(partial: Partial<ScriptDto>) {
   emit("update:draft", { ...props.draft, ...partial });
@@ -102,6 +113,19 @@ async function pickWorkspace() {
         @update:model-value="(id) => patch({ runtimeId: id ? Number(id) : undefined })"
       />
     </AppField>
+    <div v-if="unusableRuntime" class="row unusable">
+      <p class="warning">
+        {{
+          t("scripts.runtimeUnusableHint", {
+            name: unusableRuntime.name,
+            detail: unusableRuntime.lastCheckDetail ?? "",
+          })
+        }}
+      </p>
+      <AppButton variant="ghost" class="shrink" @click="goConfigure">
+        {{ t("scripts.runtimeUnusableGo") }}
+      </AppButton>
+    </div>
     <AppField compact :label="t('scripts.timeout')" :hint="t('scripts.timeoutHint')">
       <AppInput
         type="number"
@@ -146,6 +170,18 @@ async function pickWorkspace() {
   margin: calc(var(--space-2) * -1) 0 0;
   font-size: var(--text-sm);
   color: var(--warning);
+}
+
+/* 不可用警告贴着运行时选择框，文字占满、按钮靠右 */
+.unusable {
+  margin-top: calc(var(--space-2) * -1);
+  align-items: baseline;
+}
+
+.unusable .warning {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 .shrink {

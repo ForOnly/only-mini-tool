@@ -115,7 +115,7 @@ function extensionOf(languageId: string): string {
 
 /** 对话框里的错误就地显示（名称留空、重名），不弹到被遮住的角落 */
 function errorText(err: unknown): string {
-  return formatAppError(err, (key, params) => t(key, params));
+  return formatAppError(err, t);
 }
 
 // 弹窗 Teleport 到 body：舞台停用（返回桌面、去设置）时关闭，避免残留在别的视图上方。
@@ -123,11 +123,15 @@ function errorText(err: unknown): string {
 onDeactivated(() => {
   pageActive.value = false;
   closeDialogs();
+  reactivating = true;
 });
 
 /** 启动器命令「新建脚本」「导入脚本」落在这一页。页面不在前台时先留着，回来再执行——
  *  弹窗挂在 body 上，停用时打开会盖在别的视图上 */
 const pageActive = ref(false);
+// KeepAlive 下首次挂载 mounted 与 activated 各来一次，刷新只在 mounted 做；
+// activated 只处理「出去又回来」（后台运行、别处的增删改都落在离开期间）
+let reactivating = false;
 
 function runPendingAction() {
   const action = takeListAction();
@@ -138,6 +142,15 @@ function runPendingAction() {
 watch(pendingListAction, () => {
   if (pageActive.value) runPendingAction();
 });
+
+// 页面停着的时候后台把脚本跑完了（启动器、快捷键触发）：现场看到结束就刷新，
+// 回来那次交给 onActivated 的刷新
+watch(
+  () => runStore.finishedSeq,
+  () => {
+    if (pageActive.value) refreshList().catch(report);
+  },
+);
 
 onMounted(() => {
   refreshList().catch(report);
@@ -170,10 +183,10 @@ async function confirmCreate() {
   }
   creating.value = true;
   try {
-    const dto = await createNew(name, createLanguage.value, createTemplate.value);
+    const { landed } = await createNew(name, createLanguage.value, createTemplate.value);
     success(t("scripts.created"));
     createOpen.value = false;
-    await router.push({ name: "page:scripts.editor", params: { scriptId: dto.id } });
+    await router.push({ name: "page:scripts.editor", params: { scriptId: landed } });
   } catch (err) {
     createError.value = errorText(err);
   } finally {
@@ -224,10 +237,11 @@ async function confirmDelete() {
   }
 }
 
+// 被别的脚本的未保存改动拦下时，去的是那一稿的编辑页
 async function openItem(id: number) {
   try {
-    await openEditor(id);
-    await router.push({ name: "page:scripts.editor", params: { scriptId: id } });
+    const landed = await openEditor(id);
+    await router.push({ name: "page:scripts.editor", params: { scriptId: landed } });
   } catch (err) {
     report(err);
   }
@@ -236,8 +250,8 @@ async function openItem(id: number) {
 /** 卡片上的「运行」：进这个脚本的运行模式，页面就绪后带着上次参数开跑 */
 async function runItem(id: number) {
   try {
-    await requestRun(id);
-    await router.push({ name: "page:scripts.editor", params: { scriptId: id } });
+    const landed = await requestRun(id);
+    await router.push({ name: "page:scripts.editor", params: { scriptId: landed } });
   } catch (err) {
     report(err);
   }
@@ -440,6 +454,9 @@ onActivated(() => {
   pageActive.value = true;
   void bindDrop();
   runPendingAction();
+  if (!reactivating) return;
+  reactivating = false;
+  refreshList().catch(report);
 });
 </script>
 

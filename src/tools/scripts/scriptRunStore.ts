@@ -56,6 +56,8 @@ export interface RunSnapshot {
 export const useScriptRunStore = defineStore("scriptRun", () => {
   const runs = reactive(new Map<number, ScriptRunState>());
   const now = ref(0);
+  /** 本窗口里结束的运行次数（含启动失败）：列表页在前台时据此刷新卡片 */
+  const finishedSeq = ref(0);
   /** 当前脚本的运行历史 */
   const history = ref<ScriptRunRecord[]>([]);
   const historyScriptId = ref<number | null>(null);
@@ -153,6 +155,7 @@ export const useScriptRunStore = defineStore("scriptRun", () => {
       flush();
       state.running = false;
       state.startedAt = null;
+      finishedSeq.value += 1;
       if (runningIds.value.length === 0) stopTicker();
     }
   }
@@ -213,6 +216,7 @@ export const useScriptRunStore = defineStore("scriptRun", () => {
     elapsedOf,
     running,
     runningIds,
+    finishedSeq,
     recent,
     history,
     historyScriptId,

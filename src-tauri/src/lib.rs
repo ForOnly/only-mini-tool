@@ -14,7 +14,8 @@ use appearance::AppearanceHost;
 use domain::SETTING_APP_SHOW_WINDOW_NEXT_START;
 use errors::AppError;
 use infrastructure::autostart;
-use services::ocr::{OcrHistoryService, OcrService};
+use services::ocr::{migrate_legacy_secrets, OcrHistoryService, OcrService};
+use services::runtimes::RuntimeService;
 use services::settings_service::SettingsService;
 use state::{AppState, AutostartState};
 use tauri::Manager;
@@ -93,6 +94,8 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            // 凭据库里的旧密钥条目按应用标识分开存，要赶在读走它们之前定下服务名
+            infrastructure::secret_store::init(&app.config().identifier);
             let handle = app.handle().clone();
             let db = infrastructure::database::Database::new(&handle)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
@@ -110,6 +113,12 @@ pub fn run() {
                 defaults_done.duration_since(db_done).as_millis(),
                 defaults_done.elapsed().as_millis()
             );
+            // 旧密钥从凭据库迁进数据库，必须在 ensure_defaults 之后：schema 重置要先清过
+            // 凭据库。凭据库可能整体不可用（服务停了、组策略禁用）：失败只记 warn 继续
+            // 启动，用户最多重填一次密钥
+            if let Err(error) = migrate_legacy_secrets(&db) {
+                tracing::warn!("[ocr] legacy secret migration failed: {error}");
+            }
             let preference = SettingsService::get_ui_theme(&db)
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             let os = appearance::query_os_theme();
@@ -164,6 +173,56 @@ pub fn run() {
             app.manage(AppState { db });
             app.manage(AppearanceHost::new(preference, os));
             appearance::sync(&handle, preference);
+
+            // 全新库的默认运行时是按内置名字登记的、从没探测过：后台补测一轮把结果落到
+            // 健康记录，坏垫片或商店占位符在设置页立刻看得到。并发测、错误只记 warn，
+            // 不影响启动
+            let probe_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let runtimes = match RuntimeService::list(&probe_handle.state::<AppState>().db) {
+                    Ok(runtimes) => runtimes,
+                    Err(error) => {
+                        tracing::warn!("[runtimes] startup probe listing failed: {error}");
+                        return;
+                    }
+                };
+                let probes: Vec<_> = runtimes
+                    .iter()
+                    .filter(|rt| rt.is_default && rt.last_check_ok.is_none())
+                    .map(|rt| {
+                        let app = probe_handle.clone();
+                        let (id, language_id, program, args) = (
+                            rt.id,
+                            rt.language_id.clone(),
+                            rt.program.clone(),
+                            rt.args.clone(),
+                        );
+                        tokio::spawn(async move {
+                            let state = app.state::<AppState>();
+                            if let Err(error) = RuntimeService::test(
+                                &app,
+                                &state.db,
+                                Some(id),
+                                &language_id,
+                                &program,
+                                &args,
+                            )
+                            .await
+                            {
+                                // 不可用的结论已经落到健康记录；这里的错误只剩语言缺失一类
+                                tracing::warn!(
+                                    "[runtimes] startup probe of runtime {id} failed: {error}"
+                                );
+                            }
+                        })
+                    })
+                    .collect();
+                for probe in probes {
+                    if let Err(error) = probe.await {
+                        tracing::warn!("[runtimes] startup probe task failed: {error}");
+                    }
+                }
+            });
 
             // 上次运行遗留的 OCR 临时图（每次打开/粘贴/旋转产生一份）
             let cleanup_handle = handle.clone();

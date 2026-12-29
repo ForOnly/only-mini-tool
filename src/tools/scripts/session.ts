@@ -50,10 +50,11 @@ export const scriptsActivity: ToolActivity = {
   },
   recent: () =>
     useScriptRunStore().recent.map((task) => ({ ...task, title: nameOf(scriptIdOf(task)) })),
+  /** 被别的脚本的未保存改动拦下时去的是那一稿的编辑页 */
   open: async (task) => {
     const scriptId = scriptIdOf(task);
-    await useScriptsStore().requestFocus(scriptId, task.detail ?? null);
-    return { name: "page:scripts.editor", params: { scriptId } } satisfies NavigationTarget;
+    const landed = await useScriptsStore().requestFocus(scriptId, task.detail ?? null);
+    return { name: "page:scripts.editor", params: { scriptId: landed } } satisfies NavigationTarget;
   },
   cancel: (task) => useScriptRunStore().cancel(scriptIdOf(task)),
   notify: {
@@ -65,7 +66,7 @@ export const scriptsActivity: ToolActivity = {
   },
 };
 
-/** 快速启动器与托盘菜单里的命令：落到列表页后由那一页执行一次。 */
+/** 快速启动器里的命令：落到列表页后由那一页执行一次。 */
 export const scriptsCommands: ToolCommand[] = [
   {
     id: "new-script",

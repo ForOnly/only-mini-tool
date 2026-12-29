@@ -17,6 +17,7 @@ import type { ScriptDto, ScriptParamDef, ScriptRunEnv } from "@/api/types";
 import { useMessageStore } from "@/composables/messageStore";
 import { usePersistedRef } from "@/composables/usePersistedRef";
 import { useUnsavedLeaveGuard } from "@/composables/useUnsavedLeaveGuard";
+import AppButton from "@/components/common/AppButton.vue";
 import { openChildWindow } from "@/platform/childWindow";
 import ScriptBottomPanel from "@/tools/scripts/ScriptBottomPanel.vue";
 import ScriptConfigSection from "@/tools/scripts/ScriptConfigSection.vue";
@@ -157,7 +158,12 @@ async function enter() {
   const id = routeScriptId();
   if (id != null && doc.draft?.id !== id) {
     try {
-      await openEditor(id);
+      // 别的脚本还压着未保存的改动：地址跟着换到那一稿，页面显示的和地址一致
+      const landed = await openEditor(id);
+      if (landed !== id) {
+        await router.replace({ name: "page:scripts.editor", params: { scriptId: landed } });
+        return;
+      }
     } catch (err) {
       report(err);
       return;
@@ -423,11 +429,37 @@ const configOpen = usePersistedRef<boolean>("scripts.section.config", false);
 const envOpen = usePersistedRef<boolean>("scripts.section.env", false);
 const configSection = ref<InstanceType<typeof ScriptSection> | null>(null);
 
-/** 折叠时的配置摘要：绑定的运行时名，没绑就是「跟随语言默认」 */
+/** 脚本实际会用的运行时：绑了用绑的，没绑用语言默认；都没有就没有 */
+const effectiveRuntime = computed(() => {
+  const bound = draft.value?.runtimeId;
+  const languageId = draft.value?.languageId;
+  return bound != null
+    ? runtimes.value.find((rt) => rt.id === bound)
+    : runtimes.value.find((rt) => rt.languageId === languageId && rt.isDefault);
+});
+
+/** 它最近一次检测是坏的：跑起来只会拿到原始报错。运行模式在参数表单上面说，编辑模式在配置里说 */
+const unusableRuntime = computed(() => {
+  const rt = effectiveRuntime.value;
+  return rt != null && rt.lastCheckOk === false ? rt : null;
+});
+
+/** 到工具配置页修运行时，带着 id 过去，那边滚到这一行 */
+function goConfigureRuntime() {
+  const rt = unusableRuntime.value;
+  if (rt) void router.push({ path: "/tool-config/scripts", query: { runtime: String(rt.id) } });
+}
+
+/** 折叠时的配置摘要：绑定的运行时名，没绑就是「跟随语言默认」；不可用时带出来，
+ *  不然提示藏在折叠的配置里，不看一眼根本不知道脚本为什么跑不起来 */
+const configSummaryWarn = computed(() => unusableRuntime.value !== null);
 const configSummary = computed(() => {
   const bound = draft.value?.runtimeId;
-  if (bound == null) return t("scripts.runtimeFollowDefault");
-  return runtimes.value.find((rt) => rt.id === bound)?.name ?? "";
+  const base =
+    bound == null
+      ? t("scripts.runtimeFollowDefault")
+      : (runtimes.value.find((rt) => rt.id === bound)?.name ?? "");
+  return configSummaryWarn.value ? `${base} · ${t("scripts.runtimeUnusableShort")}` : base;
 });
 const envRows = computed<EnvRow[]>(() =>
   Object.entries(draft.value?.env ?? {}).map(([key, value]) => ({ key, value: value ?? "" })),
@@ -518,6 +550,20 @@ function discardAndSwitchMode() {
     <div ref="mainEl" class="main" :class="{ 'run-mode': mode === 'run' }">
       <aside class="left glass" :style="{ width: `${leftWidth}px` }">
         <div class="left-scroll" data-scrollbar="thin">
+          <!-- 运行模式没有配置分区：实际会用的运行时坏了，在这里直接说 -->
+          <div v-if="mode !== 'edit' && unusableRuntime" class="runtime-warning">
+            <p class="warning">
+              {{
+                t("scripts.runtimeUnusableHint", {
+                  name: unusableRuntime.name,
+                  detail: unusableRuntime.lastCheckDetail ?? "",
+                })
+              }}
+            </p>
+            <AppButton variant="ghost" @click="goConfigureRuntime">
+              {{ t("scripts.runtimeUnusableGo") }}
+            </AppButton>
+          </div>
           <ScriptParamList
             :schema="draft.paramsSchema"
             :values="paramValues"
@@ -532,11 +578,13 @@ function discardAndSwitchMode() {
               v-model:open="configOpen"
               :title="t('scripts.configSection')"
               :summary="configSummary"
+              :summary-warn="configSummaryWarn"
             >
               <ScriptConfigSection
                 v-model:draft="leftDraft"
                 :languages="languages"
                 :runtimes="runtimes"
+                :unusable-runtime="unusableRuntime"
               />
             </ScriptSection>
             <ScriptSection
@@ -625,6 +673,7 @@ function discardAndSwitchMode() {
       :confirm-label="t('scripts.useRemote')"
       :cancel-label="t('common.cancel')"
       :neutral-label="t('scripts.keepLocal')"
+      initial-focus="neutral"
       @confirm="useRemote"
       @neutral="keepLocal"
       @cancel="dismissRemote"
@@ -692,6 +741,21 @@ function discardAndSwitchMode() {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+/* 文字占满、按钮靠右 */
+.runtime-warning {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.runtime-warning .warning {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--warning);
 }
 
 .center {

@@ -3,6 +3,7 @@
 //! 导入后跟随语言默认运行时与全局默认 workspace。
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path;
 
 use crate::domain::{PackageLanguage, ScriptCreate, ScriptDto, ScriptPackage, ScriptUpdate};
@@ -63,12 +64,26 @@ impl ScriptsService {
         path: &Path,
         language_id: Option<&str>,
     ) -> Result<ScriptDto, AppError> {
-        let bytes = std::fs::read(path).map_err(|e| {
+        let unreadable = |e: std::io::Error| {
             AppError::coded(
                 "scripts.import_unreadable",
                 format!("{}: {e}", path.display()),
             )
-        })?;
+        };
+        // 先看大小再限长读：命令在主线程同步跑，把一个大文件整读完才拒绝会一直卡着界面
+        let size = std::fs::metadata(path).map_err(unreadable)?.len();
+        if size > MAX_IMPORT_BYTES as u64 {
+            return Err(AppError::coded(
+                "scripts.import_too_large",
+                size.to_string(),
+            ));
+        }
+        let file = std::fs::File::open(path).map_err(unreadable)?;
+        let mut bytes = Vec::new();
+        // 判完大小文件还可能变大：多限一个字节，读超了同样算太大
+        file.take(MAX_IMPORT_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(unreadable)?;
         if bytes.len() > MAX_IMPORT_BYTES {
             return Err(AppError::coded(
                 "scripts.import_too_large",

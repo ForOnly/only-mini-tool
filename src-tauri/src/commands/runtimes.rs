@@ -66,8 +66,9 @@ pub async fn detect_runtimes(
 
 #[tauri::command]
 pub fn register_detected_runtimes(
+    app: AppHandle,
     state: State<'_, AppState>,
     items: Vec<DetectedSave>,
 ) -> Result<Vec<RuntimeDto>, AppError> {
-    RuntimeService::register_detected(&state.db, &items)
+    RuntimeService::register_detected(Some(&app), &state.db, &items)
 }

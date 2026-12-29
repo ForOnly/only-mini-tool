@@ -194,7 +194,7 @@ async function onSave() {
     }
   } catch (err) {
     // 失败时表单留着，改完直接重试
-    saveError.value = formatAppError(err, (key, params) => t(key, params));
+    saveError.value = formatAppError(err, t);
     return;
   } finally {
     busy.value = false;

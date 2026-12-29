@@ -11,6 +11,9 @@ pub enum AppEvent {
     AppearanceChanged,
     #[serde(rename = "script-changed")]
     ScriptChanged,
+    /// 运行时健康记录变化（测试、真实运行、启动补测），无载荷
+    #[serde(rename = "runtimes-changed")]
+    RuntimesChanged,
 }
 
 impl AppEvent {
@@ -18,6 +21,7 @@ impl AppEvent {
         match self {
             Self::AppearanceChanged => "appearance-changed",
             Self::ScriptChanged => "script-changed",
+            Self::RuntimesChanged => "runtimes-changed",
         }
     }
 }

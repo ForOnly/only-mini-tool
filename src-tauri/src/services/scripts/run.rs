@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::domain::{
     LanguageDef, RuntimeDto, ScriptDto, ScriptRunOutput, ScriptRunRecord, ScriptRunRequest,
-    ScriptRunResult,
+    ScriptRunResult, ScriptRunStatus,
 };
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
@@ -252,17 +252,25 @@ impl ScriptsService {
             token,
         )
         .await;
-        // 进程没起来记在这条运行时上：设置页一眼看得出哪个坏了。起来了就算可用，
-        // 哪怕脚本自己报错退出
+        // 进程没起来记在这条运行时上：设置页一眼看得出哪个坏了。脚本正常结束（exit 0）
+        // 才算可用；非 0 退出不动健康记录——那是脚本自己的错，不代表运行时坏了
         if let Err(err) = &spawned {
-            RuntimeService::note_run(db, runtime.id, Err(err));
+            RuntimeService::note_run(Some(app), db, runtime.id, Err(err));
         }
-        let outcome = spawned?;
-        if outcome.spawned {
-            RuntimeService::note_run(db, runtime.id, Ok(()));
+        let outcome = match spawned {
+            Ok(outcome) => outcome,
+            // spawn 失败同样要清掉这次的运行目录
+            Err(err) => {
+                drop(files);
+                remove_run_dir(&run_dir).await;
+                return Err(err);
+            }
+        };
+        if outcome.spawned && outcome.status == ScriptRunStatus::Completed {
+            RuntimeService::note_run(Some(app), db, runtime.id, Ok(()));
         }
         drop(files);
-        let _ = tokio::fs::remove_dir(&run_dir).await;
+        remove_run_dir(&run_dir).await;
         let duration_ms = u64::try_from(run_started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
         let output = ScriptRunOutput {
@@ -317,6 +325,15 @@ impl ScriptsService {
             stderr_truncation: output.stderr_truncation,
             command,
         })
+    }
+}
+
+/// 运行结束清掉这次的独立目录（脚本、参数模块、解释器生成的 `__pycache__` 都在里面）。
+/// remove_dir_all 而不是 remove_dir：Python 导入参数模块后目录里有子目录。
+/// 失败只记 warn，不影响运行结果，启动时的 cleanup_leftovers 还会兜底。
+async fn remove_run_dir(run_dir: &Path) {
+    if let Err(error) = tokio::fs::remove_dir_all(run_dir).await {
+        tracing::warn!("[scripts.run] clean run dir failed: {error}");
     }
 }
 

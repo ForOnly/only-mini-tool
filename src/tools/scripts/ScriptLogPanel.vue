@@ -97,8 +97,14 @@ const COLOR_LINE_LIMIT = 3000;
 
 const visible = computed(() => matched.value.slice(0, COLOR_LINE_LIMIT));
 const overflow = computed(() => matched.value.length - visible.value.length);
-const plainText = computed(() =>
-  !needle.value && overflow.value > 0 ? visible.value.map((line) => line.text).join("\n") : null,
+/** 超出逐行上色上限的尾部：单个文本节点接在逐行渲染后面，逐行建节点撑不住大输出 */
+const overflowText = computed(() =>
+  overflow.value > 0
+    ? matched.value
+        .slice(COLOR_LINE_LIMIT)
+        .map((line) => line.text)
+        .join("\n")
+    : null,
 );
 
 const placeholder = computed(() =>
@@ -313,9 +319,7 @@ async function saveOutput() {
       data-scrollbar="thin"
       @scroll.passive="onScroll"
     >
-      <template v-if="plainText !== null">{{ plainText }}</template>
-      <template v-else-if="!visible.length">{{ placeholder }}</template>
-      <template v-else>
+      <template v-if="visible.length">
         <div
           v-for="(line, index) in visible"
           :key="index"
@@ -327,7 +331,10 @@ async function saveOutput() {
             <template v-else>{{ part.text }}</template>
           </template>
         </div>
+        <!-- 尾部的换行、不换行与字体都继承 .body，不用再包一层 -->
+        <template v-if="overflowText !== null">{{ overflowText }}</template>
       </template>
+      <template v-else>{{ placeholder }}</template>
     </div>
   </div>
 </template>

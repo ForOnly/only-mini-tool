@@ -3,4 +3,4 @@
 /**
  * 事件名即序列化值；前端从生成的联合类型取用，不手写字符串。
  */
-export type AppEvent = "appearance-changed" | "script-changed";
+export type AppEvent = "appearance-changed" | "script-changed" | "runtimes-changed";

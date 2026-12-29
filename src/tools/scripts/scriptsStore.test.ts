@@ -284,7 +284,7 @@ describe("scriptsStore", () => {
     );
     api.getScript.mockResolvedValue(dto({ id: 9 }));
 
-    await store.createNew("deploy", "bash", "env");
+    await expect(store.createNew("deploy", "bash", "env")).resolves.toMatchObject({ landed: 9 });
     expect(api.createScript).toHaveBeenCalledWith({
       name: "deploy",
       description: "",
@@ -470,8 +470,83 @@ describe("scriptsStore", () => {
     api.getScript.mockRejectedValueOnce(new Error("boom"));
     const store = useScriptsStore();
     await expect(store.openEditor(7)).rejects.toThrow("boom");
-    await expect(store.openEditor(8)).resolves.toBeUndefined();
+    await expect(store.openEditor(8)).resolves.toBe(8);
     expect(useScriptDocStore().draft?.id).toBe(8);
+  });
+
+  it("编辑页里压着别的脚本的未保存改动：打开另一个脚本时不动它，提示一次，返回那一稿", async () => {
+    api.getScript.mockResolvedValue(dto({ id: 7 }));
+    const store = useScriptsStore();
+    await store.openEditor(7);
+    const doc = useScriptDocStore();
+    if (doc.draft) doc.draft.name = "改了一半";
+
+    api.getScript.mockClear();
+    await expect(store.openEditor(8)).resolves.toBe(7);
+    expect(api.getScript).not.toHaveBeenCalled();
+    expect(doc.draft?.name).toBe("改了一半");
+    expect(message.warning).toHaveBeenCalledTimes(1);
+    expect(message.warning.mock.calls[0][0]).toContain("改了一半");
+  });
+
+  it("打开的就是那一稿时不拦：返回它的 id，不提示", async () => {
+    api.getScript.mockResolvedValue(dto({ id: 7 }));
+    const store = useScriptsStore();
+    await store.openEditor(7);
+    const doc = useScriptDocStore();
+    if (doc.draft) doc.draft.name = "改了一半";
+
+    await expect(store.openEditor(7)).resolves.toBe(7);
+    expect(message.warning).not.toHaveBeenCalled();
+  });
+
+  it("被别的脚本的未保存改动拦下时，运行与聚焦请求都不登记，序号不推", async () => {
+    api.getScript.mockResolvedValue(dto({ id: 7 }));
+    const store = useScriptsStore();
+    await store.openEditor(7);
+    const doc = useScriptDocStore();
+    if (doc.draft) doc.draft.name = "改了一半";
+    expect(store.requestSeq).toBe(0);
+
+    await expect(store.requestRun(8)).resolves.toBe(7);
+    await expect(store.requestFocus(8, "run-1")).resolves.toBe(7);
+    expect(store.takeRunRequest(8)).toBe(false);
+    expect(store.takeFocusRequest(8)).toBeNull();
+    expect(store.takeFocusRequest(7)).toBeNull();
+    expect(store.requestSeq).toBe(0);
+    expect(message.warning).toHaveBeenCalledTimes(2);
+  });
+
+  it("上一稿的未保存改动处理掉之后，别的脚本照常打开", async () => {
+    api.getScript.mockResolvedValue(dto({ id: 7 }));
+    const store = useScriptsStore();
+    await store.openEditor(7);
+    const doc = useScriptDocStore();
+    doc.discard();
+    expect(doc.dirty).toBe(false);
+
+    api.getScript.mockResolvedValue(dto({ id: 8 }));
+    await expect(store.requestFocus(8)).resolves.toBe(8);
+    expect(store.takeFocusRequest(8)).not.toBeNull();
+    expect(message.warning).not.toHaveBeenCalled();
+  });
+
+  it("另一稿未保存时新建：脚本照常建出来、只是不打开，带回的是那一稿，只提示一次", async () => {
+    api.getScript.mockResolvedValue(dto({ id: 7 }));
+    const store = useScriptsStore();
+    await store.openEditor(7);
+    const doc = useScriptDocStore();
+    if (doc.draft) doc.draft.name = "改了一半";
+
+    api.listScripts.mockResolvedValue([]);
+    api.createScript.mockResolvedValue(dto({ id: 9 }));
+    await expect(store.createNew("x", "python")).resolves.toEqual({
+      dto: dto({ id: 9 }),
+      landed: 7,
+    });
+    expect(api.createScript).toHaveBeenCalledTimes(1);
+    expect(doc.draft?.name).toBe("改了一半");
+    expect(message.warning).toHaveBeenCalledTimes(1);
   });
 
   it("删除脚本时清掉它的参数值与记住的模式", async () => {
