@@ -59,6 +59,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // 写剪贴板不靠 navigator.clipboard：那个要求调用方文档有焦点，焦点在结果浮层时主窗口复制会失败
+        .plugin(tauri_plugin_clipboard_manager::init())
         // 可打开的外链在 capabilities 里按域名限定
         .plugin(tauri_plugin_opener::init())
         // 更新包用 tauri.conf.json 里的公钥验签；签名私钥只在发版流水线里
