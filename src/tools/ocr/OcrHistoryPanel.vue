@@ -63,7 +63,7 @@ async function load(): Promise<void> {
       entries.value = found;
     }
   } catch (err) {
-    error(formatAppError(err, (key) => t(key)));
+    error(formatAppError(err, t));
   } finally {
     if (seq === loadSeq) {
       loading.value = false;
@@ -126,7 +126,7 @@ async function onDelete(entry: OcrHistoryEntry) {
     }
     await load();
   } catch (err) {
-    error(formatAppError(err, (key) => t(key)));
+    error(formatAppError(err, t));
   }
 }
 
@@ -144,7 +144,7 @@ async function clearHistory(): Promise<void> {
     await load();
     success(t("settings.ocrHistoryCleared"));
   } catch (err) {
-    error(formatAppError(err, (key) => t(key)));
+    error(formatAppError(err, t));
   }
 }
 </script>
