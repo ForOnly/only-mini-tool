@@ -93,13 +93,35 @@ describe("ocrSettingsStore", () => {
     expect(store.engineDirty("baidu")).toBe(false);
   });
 
+  it("读过「有改动」之后再整页保存：dirty 要回到已保存", async () => {
+    const store = useOcrSettingsStore();
+    await store.load();
+    store.timeoutMs = "9000";
+    // 先读一次，computed 就把 true 缓存住了；这次保存过程里表单没有别的写入
+    expect(store.dirty).toBe(true);
+
+    await store.save();
+    expect(store.dirty).toBe(false);
+  });
+
+  it("读过「有改动」之后单独保存这个引擎：dirty 同样要回到已保存", async () => {
+    const store = useOcrSettingsStore();
+    await store.load();
+    store.values[BAIDU_KEY] = "new-baidu";
+    expect(store.dirty).toBe(true);
+
+    await store.saveEngine("baidu");
+    expect(store.dirty).toBe(false);
+  });
+
   it("全局项校验不过时什么都不存，引擎的改动留着", async () => {
     const store = useOcrSettingsStore();
     await store.load();
     store.values[BAIDU_KEY] = "new-baidu";
     store.historyLimit = "-1";
 
-    await expect(store.save()).rejects.toMatchObject({ code: "validation_error" });
+    await expect(store.save()).rejects.toMatchObject({ message: "保留条数要填 0 或正整数" });
+    expect(store.errorMessage).toBe("保留条数要填 0 或正整数");
     expect(api.saveOcrEngineSettings).not.toHaveBeenCalled();
     expect(api.saveOcrSettings).not.toHaveBeenCalled();
     expect(store.engineDirty("baidu")).toBe(true);

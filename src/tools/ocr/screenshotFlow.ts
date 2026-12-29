@@ -13,7 +13,13 @@ import {
 } from "@tauri-apps/api/window";
 
 import { beginScreenshot, captureScreenRegion, endScreenshot, getOcrSettings } from "@/api/ocr";
-import type { OcrOutcome, OcrPopoverAction, OcrPopoverContent, ScreenRegion } from "@/api/types";
+import type {
+  OcrOutcome,
+  OcrPopoverAction,
+  OcrPopoverContent,
+  OcrSettingsBundle,
+  ScreenRegion,
+} from "@/api/types";
 import { useMessageStore } from "@/composables/messageStore";
 import { i18n } from "@/i18n";
 import { revealMainWindow } from "@/platform/mainWindow";
@@ -66,6 +72,15 @@ async function run(options: { intoPage?: boolean }): Promise<void> {
   };
   let frozen = false;
   try {
+    if (!options.intoPage) {
+      const saved = await getOcrSettings();
+      // 一个能用的引擎都没有就别冻结屏幕：框选完也只能得到一句「去配置」。浮层贴着鼠标出现
+      if (!saved.engines.some((engine) => engineConfigured(saved, engine.id))) {
+        const cursor = await cursorPosition();
+        await presentPopover(null, { x: cursor.x, y: cursor.y, width: 0, height: 0 });
+        return;
+      }
+    }
     await beginScreenshot();
     frozen = true;
     const region = await selectRegion();
@@ -188,34 +203,52 @@ async function closeOverlays(labels: string[]): Promise<void> {
   }
 }
 
-/** 结果浮层贴着选区出现：先显示识别进度，结果到了换成全文。浮层失焦后自己关掉，
- *  之后才出的结果由活动面板发通知兜底。 */
-async function presentPopover(path: string, region: ScreenRegion): Promise<void> {
-  const ocr = useOcrStore();
-  // 另取一份已保存的配置：配置页里可能还压着没保存的草稿，不能去动它，也不该拿草稿当生效值
-  const saved = await getOcrSettings();
-  /** 与配置页的 engineConfigured 同一条规则：必填字段都填了 */
-  const configured = (id: string) =>
+/** 引擎能不能直接拿来识别：必填字段都填了才算，和配置页、后端识别前是同一条规则 */
+function engineConfigured(saved: OcrSettingsBundle, id: string): boolean {
+  return (
     saved.engines
       .find((engine) => engine.id === id)
       ?.fields.filter((field) => field.required)
-      .every((field) => (saved.values[field.settingKey] ?? "").trim() !== "") ?? true;
-  const otherEngines = (current: string) =>
-    saved.engines.map((engine) => engine.id).filter((id) => id !== current && configured(id));
+      .every((field) => (saved.values[field.settingKey] ?? "").trim() !== "") ?? true
+  );
+}
 
-  let content: OcrPopoverContent = {
-    engine: saved.activeEngine,
-    loading: true,
-    text: "",
-    notConfigured: false,
-    otherEngines: [],
-  };
+/** 结果浮层贴着选区出现：先显示识别进度，结果到了换成全文。浮层失焦后自己关掉，
+ *  之后才出的结果由活动面板发通知兜底。`path` 为空表示还没截图就发现没有能用的引擎：
+ *  浮层只留「去配置」。 */
+async function presentPopover(path: string | null, region: ScreenRegion): Promise<void> {
+  const ocr = useOcrStore();
+  // 另取一份已保存的配置：配置页里可能还压着没保存的草稿，不能去动它，也不该拿草稿当生效值
+  const saved = await getOcrSettings();
+  const otherEngines = (current: string) =>
+    saved.engines
+      .map((engine) => engine.id)
+      .filter((id) => id !== current && engineConfigured(saved, id));
+
+  let content: OcrPopoverContent = path
+    ? {
+        engine: saved.activeEngine,
+        loading: true,
+        text: "",
+        notConfigured: false,
+        otherEngines: [],
+      }
+    : {
+        engine: saved.activeEngine,
+        loading: false,
+        text: "",
+        error: t("errors.ocr.not_configured"),
+        notConfigured: true,
+        otherEngines: [],
+      };
   let outcome: OcrOutcome | null = null;
   let popover: WebviewWindow | null = null;
   const stops: UnlistenFn[] = [];
   const report = (err: unknown) => useMessageStore().report(err);
 
   const recognize = async (engine: string) => {
+    // 没有图可识别：这个浮层只负责把人带去配置
+    if (!path) return;
     content = { ...content, engine, loading: true, text: "", error: undefined };
     await emit("ocr-popover-show", content);
     try {
@@ -259,7 +292,7 @@ async function presentPopover(path: string, region: ScreenRegion): Promise<void>
       return;
     }
     await useToolSessionStore().open("ocr");
-    const item = ocr.latestRecentFor(path);
+    const item = path ? ocr.latestRecentFor(path) : undefined;
     if (item) await ocr.openRecent(item);
     await router.push({ name: "page:ocr" });
   };
@@ -312,7 +345,7 @@ async function presentPopover(path: string, region: ScreenRegion): Promise<void>
     throw err;
   }
   // 浮层自己管后面的事（重识别、换引擎、失焦即关），截图流程到这儿就结束
-  void recognize(content.engine).catch(report);
+  if (path) void recognize(content.engine).catch(report);
 }
 
 /** 浮层的落点（物理像素）与缩放比例：贴着选区下沿，下面放不下换到上面，左右出屏收回来 */

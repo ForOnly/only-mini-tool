@@ -13,5 +13,5 @@ mod win_clipboard;
 
 pub use history::OcrHistoryService;
 pub use registry::OcrRegistry;
-pub use secrets::wipe_engine_secrets_on_schema_reset;
+pub use secrets::{migrate_legacy_secrets, wipe_engine_secrets_on_schema_reset};
 pub use service::OcrService;

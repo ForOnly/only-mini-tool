@@ -38,6 +38,12 @@ impl AsRef<Path> for TempDir {
     }
 }
 
+/// 单元测试用的密钥库：测试构建里它是进程内的内存实现，这里只是定下服务名。
+/// 会走到默认设置、OCR 设置的夹具都要先调它
+pub fn init_secret_store() {
+    crate::infrastructure::secret_store::init("test");
+}
+
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);

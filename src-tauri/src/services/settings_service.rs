@@ -9,9 +9,10 @@ use crate::domain::{
     SETTING_APP_NOTIFY_OCR, SETTING_APP_NOTIFY_SCRIPT, SETTING_APP_NOTIFY_UPDATE,
     SETTING_APP_SHOW_WINDOW_NEXT_START, SETTING_DEBUG_ENABLED, SETTING_OCR_ACTIVE_ENGINE,
     SETTING_OCR_HISTORY_DAYS, SETTING_OCR_HISTORY_ENABLED, SETTING_OCR_HISTORY_LIMIT,
-    SETTING_OCR_INSPECTOR_PLACEMENT, SETTING_OCR_SCREENSHOT_COPY, SETTING_OCR_SETTINGS_VERSION,
-    SETTING_OCR_TIMEOUT_MS, SETTING_SCRIPTS_DEFAULT_WORKSPACE, SETTING_SCRIPTS_ENV_JSON,
-    SETTING_SCRIPTS_SAVE_OUTPUT, SETTING_SCRIPTS_TIMEOUT_MS, SETTING_UI_LOCALE, SETTING_UI_THEME,
+    SETTING_OCR_INSPECTOR_PLACEMENT, SETTING_OCR_SCREENSHOT_COPY, SETTING_OCR_SECRETS_WIPED,
+    SETTING_OCR_SETTINGS_VERSION, SETTING_OCR_TIMEOUT_MS, SETTING_SCRIPTS_DEFAULT_WORKSPACE,
+    SETTING_SCRIPTS_ENV_JSON, SETTING_SCRIPTS_SAVE_OUTPUT, SETTING_SCRIPTS_TIMEOUT_MS,
+    SETTING_UI_LOCALE, SETTING_UI_THEME,
 };
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
@@ -142,9 +143,19 @@ impl SettingsService {
             Ok(!version_ok)
         })?;
 
-        // schema 升级须同步清 keyring，避免旧密钥仍可用于识别
-        if wiped_ocr {
-            wipe_engine_secrets_on_schema_reset()?;
+        // schema 升级须同步清 keyring，避免旧密钥仍可用于识别。标记要在清成功之后才写：
+        // 凭据库可能整体不可用（服务停了、组策略禁用），失败只记 warn 不挡启动——
+        // 版本号已经提交，没标记下次启动会再清一次，残留的旧密钥才不会搬回来
+        let secrets_wiped = db
+            .with_conn(|conn| SettingsRepo::get(conn, SETTING_OCR_SECRETS_WIPED))?
+            .is_some();
+        if wiped_ocr || !secrets_wiped {
+            match wipe_engine_secrets_on_schema_reset() {
+                Ok(()) => SettingsService::set_raw(db, SETTING_OCR_SECRETS_WIPED, "true")?,
+                Err(error) => {
+                    tracing::warn!("[ocr] wipe legacy secrets on schema reset failed: {error}")
+                }
+            }
         }
         Ok(())
     }
@@ -339,11 +350,12 @@ mod tests {
     use super::*;
     use crate::domain::{ScriptCreate, ScriptUpdate};
     use crate::services::scripts::ScriptsService;
-    use crate::test_support::TempDir;
+    use crate::test_support::{init_secret_store, TempDir};
 
     fn db() -> (TempDir, Database) {
         let dir = TempDir::new("settings-service");
         let db = Database::in_memory(dir.path()).expect("in-memory db");
+        init_secret_store();
         SettingsService::ensure_defaults(&db).expect("defaults");
         (dir, db)
     }

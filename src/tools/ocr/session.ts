@@ -35,7 +35,7 @@ export const ocrSession = {
   },
 };
 
-/** 快速启动器与托盘菜单里的命令：截图、识别图片、从剪贴板识别都不拉主窗口。 */
+/** 快速启动器里的命令，托盘菜单的识别动作也调它们：截图、识别图片、从剪贴板识别都不拉主窗口。 */
 export const ocrCommands: ToolCommand[] = [
   {
     id: "screenshot",

@@ -19,12 +19,12 @@ use crate::domain::{
 };
 use crate::errors::AppError;
 use crate::infrastructure::database::Database;
+use crate::repository::settings::SettingsRepo;
 use crate::services::settings_service::SettingsService;
 
 use super::engines::baidu;
 use super::history::OcrHistoryService;
 use super::registry::OcrRegistry;
-use super::secrets::{read_engine_field, write_engine_field};
 use super::temp;
 
 /// 「测试连接」用的样图：白底黑字，中英文与数字各一行。
@@ -218,7 +218,7 @@ impl OcrService {
             let mut fields = Vec::new();
             for field in spec.fields {
                 let setting_key = engine_setting_key(spec.id, field.name);
-                let val = read_engine_field(db, &setting_key, field.kind)?;
+                let val = SettingsService::get(db, &setting_key)?.unwrap_or_default();
                 values.insert(setting_key.clone(), val);
                 fields.push(OcrEngineFieldInfo {
                     name: field.name.to_string(),
@@ -344,15 +344,19 @@ impl OcrService {
         Self::check_field_keys(engine_id, &payload.values)?;
 
         let spec = OcrRegistry::global().engine(engine_id)?.spec();
-        for field in spec.fields {
-            let key = engine_setting_key(engine_id, field.name);
-            let val = payload
-                .values
-                .get(&key)
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default();
-            write_engine_field(db, &key, field.kind, &val)?;
-        }
+        // 全部字段一个事务写完：中途失败不会留下半新半旧的配置
+        db.with_tx(|conn| {
+            for field in spec.fields {
+                let key = engine_setting_key(engine_id, field.name);
+                let val = payload
+                    .values
+                    .get(&key)
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default();
+                SettingsRepo::set(conn, &key, &val)?;
+            }
+            Ok(())
+        })?;
 
         // 百度密钥变更后丢弃进程内 token 缓存
         if engine_id == "baidu" {
@@ -468,11 +472,12 @@ impl OcrService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TempDir;
+    use crate::test_support::{init_secret_store, TempDir};
 
     fn db() -> (TempDir, Database) {
         let dir = TempDir::new("ocr-service");
         let db = Database::in_memory(dir.path()).expect("in-memory db");
+        init_secret_store();
         SettingsService::ensure_defaults(&db).expect("defaults");
         (dir, db)
     }
@@ -484,7 +489,7 @@ mod tests {
         }
     }
 
-    /// 这些用例只走到校验，不落任何字段：密码字段在系统凭据库里，单测不能碰。
+    /// 这些用例只走到校验，不落任何字段。
     #[test]
     fn engine_settings_only_accept_keys_of_that_engine() {
         let (_dir, db) = db();

@@ -39,7 +39,7 @@ const { load, save, saveEngine, engineDirty, testEngine, fieldLabelKey, engineLa
   useOcrSettingsStore();
 
 function report(err: unknown) {
-  error(formatAppError(err, (key) => t(key)));
+  error(formatAppError(err, t));
 }
 
 function labelForEngine(id: string): string {
@@ -93,7 +93,7 @@ async function onTest(id: string) {
     const summary = t("settings.ocrTestOk", { count: result.wordCount, ms: result.elapsedMs });
     testResult[id] = { ok: true, text: result.text ? `${summary} ${result.text}` : summary };
   } catch (err) {
-    testResult[id] = { ok: false, text: formatAppError(err, (key) => t(key)) };
+    testResult[id] = { ok: false, text: formatAppError(err, t) };
   } finally {
     testing.value = null;
   }
@@ -167,7 +167,7 @@ const leave = useUnsavedLeaveGuard({
 <template>
   <section class="section glass">
     <h2>{{ t("settings.ocrSection") }}</h2>
-    <p class="hint">{{ t("settings.ocrKeyringHint") }}</p>
+    <p class="hint">{{ t("settings.ocrSecretsHint") }}</p>
 
     <AppField :label="t('settings.ocrDefaultEngine')">
       <AppSelect v-model="activeEngine" :options="engineOptions" />

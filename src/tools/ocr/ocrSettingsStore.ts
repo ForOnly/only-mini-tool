@@ -46,8 +46,9 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
   const errorMessage = ref<string | null>(null);
 
   /** 最近一次加载或保存时的表单；与当前表单不一致即有未保存改动。
-   *  加载成功前为 null：加载失败时表单里只是默认值，不算用户的改动 */
-  let baseline: Form | null = null;
+   *  加载成功前为 null：加载失败时表单里只是默认值，不算用户的改动。
+   *  保存时表单通常已经是发出去的样子，没有别的写入能提醒 dirty 重算，所以换基线必须是响应式的 */
+  const baseline = ref<Form | null>(null);
 
   function form(): Form {
     return {
@@ -64,7 +65,7 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
   }
 
   const dirty = computed(
-    () => baseline !== null && JSON.stringify(form()) !== JSON.stringify(baseline),
+    () => baseline.value !== null && JSON.stringify(form()) !== JSON.stringify(baseline.value),
   );
 
   function fieldValuesOf(id: string): Record<string, string> {
@@ -78,11 +79,11 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
 
   /** 这个引擎的卡片有没有未保存的改动。比的是原值、不带 trim，和整页的 dirty 同一个口径 */
   function engineDirty(id: string): boolean {
-    if (!baseline) return false;
+    if (!baseline.value) return false;
     const info = engines.value.find((engine) => engine.id === id);
     return (info?.fields ?? []).some(
       (field) =>
-        (values.value[field.settingKey] ?? "") !== (baseline?.values[field.settingKey] ?? ""),
+        (values.value[field.settingKey] ?? "") !== (baseline.value?.values[field.settingKey] ?? ""),
     );
   }
 
@@ -102,7 +103,7 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
     historyDays.value = String(bundle.historyDays);
     screenshotCopy.value = bundle.screenshotCopy;
     errorMessage.value = null;
-    baseline = form();
+    baseline.value = form();
     loaded.value = true;
   }
 
@@ -110,7 +111,8 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
   function parseCount(raw: string, invalidKey: string): number {
     const text = raw.trim();
     if (!/^\d+$/.test(text)) {
-      throw { code: "validation_error", message: t(invalidKey) };
+      // 前端自己的校验、文案已本地化：不带 code，避免命中 errors.validation_error 通用文案
+      throw new Error(t(invalidKey));
     }
     return Number(text);
   }
@@ -123,10 +125,10 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
       // 历史关着时那两个输入框不在页面上：沿用上次保存的值，不为看不见的输入框报错
       const limit = historyEnabled.value
         ? parseCount(historyLimit.value, "settings.ocrHistoryLimitInvalid")
-        : Number(baseline?.historyLimit ?? DEFAULT_OCR_HISTORY_LIMIT);
+        : Number(baseline.value?.historyLimit ?? DEFAULT_OCR_HISTORY_LIMIT);
       const days = historyEnabled.value
         ? parseCount(historyDays.value, "settings.ocrHistoryDaysInvalid")
-        : Number(baseline?.historyDays ?? DEFAULT_OCR_HISTORY_DAYS);
+        : Number(baseline.value?.historyDays ?? DEFAULT_OCR_HISTORY_DAYS);
       for (const engine of engines.value) {
         if (engineDirty(engine.id)) {
           await saveEngine(engine.id);
@@ -155,9 +157,9 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
       });
       errorMessage.value = null;
       // 基线记发出去的这一份
-      baseline = { ...(baseline ?? form()), ...sent };
+      baseline.value = { ...(baseline.value ?? form()), ...sent };
     } catch (error) {
-      errorMessage.value = formatAppError(error);
+      errorMessage.value = formatAppError(error, t);
       throw error;
     } finally {
       busy.value = false;
@@ -172,8 +174,9 @@ export const useOcrSettingsStore = defineStore("ocrSettings", () => {
       // 等响应期间又被改过的字段不回写，留给人接着改；基线是存下去的值，它算未保存
       if ((values.value[key] ?? "").trim() === value) values.value[key] = value;
     }
-    if (baseline) {
-      Object.assign(baseline.values, saved);
+    const base = baseline.value;
+    if (base) {
+      baseline.value = { ...base, values: { ...base.values, ...saved } };
     }
   }
 
