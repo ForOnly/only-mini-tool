@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 脚本列表页：也是启动器。卡片上直接运行、固定，更多里是重命名 / 复制副本 / 导出 / 删除；
- *  代码文件拖进来或从文件导入。 */
+ *  代码文件拖进来直接导入，按钮导入先过一遍模板说明（ScriptImportDialog）。 */
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { storeToRefs } from "pinia";
@@ -29,6 +29,7 @@ import {
   type ScriptTemplate,
 } from "@/tools/scripts/languages";
 import { formatRunTime, runStatusLabel } from "@/tools/scripts/runFormat";
+import ScriptImportDialog from "@/tools/scripts/ScriptImportDialog.vue";
 import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import { formatAppError, getErrorCode } from "@/utils/error";
@@ -136,7 +137,7 @@ let reactivating = false;
 function runPendingAction() {
   const action = takeListAction();
   if (action === "create") startCreate();
-  else if (action === "import") void pickImportFile();
+  else if (action === "import") importOpen.value = true;
 }
 
 watch(pendingListAction, () => {
@@ -343,13 +344,15 @@ function packageFileName(name: string): string {
   return cleaned || "script";
 }
 
-// 导入：.json 当脚本包，代码文件按扩展名认语言
+// 导入：.json 当脚本包，代码文件按扩展名认语言。按钮先弹模板说明，「选择文件…」才进选择器
+const importOpen = ref(false);
 const importExtensions = computed(() => [
   "json",
   ...new Set(languages.value.map((def) => def.extension).filter(Boolean)),
 ]);
 
 async function pickImportFile() {
+  importOpen.value = false;
   try {
     const selected = await open({
       multiple: false,
@@ -473,14 +476,14 @@ onActivated(() => {
           @update:model-value="query = $event"
         />
       </div>
-      <AppButton variant="ghost" @click="pickImportFile">{{ t("scripts.import") }}</AppButton>
+      <AppButton variant="ghost" @click="importOpen = true">{{ t("scripts.import") }}</AppButton>
       <AppButton variant="primary" @click="startCreate()">{{ t("scripts.new") }}</AppButton>
     </header>
 
     <div v-if="!list.length && listLoaded" class="empty-wrap">
       <AppEmpty :title="t('scripts.empty')" :description="t('scripts.emptyHint')">
         <AppButton variant="primary" @click="startCreate()">{{ t("scripts.new") }}</AppButton>
-        <AppButton @click="pickImportFile">{{ t("scripts.import") }}</AppButton>
+        <AppButton @click="importOpen = true">{{ t("scripts.import") }}</AppButton>
         <AppButton v-if="hasExample" @click="startCreate('example')">
           {{ t("scripts.startFromExample") }}
         </AppButton>
@@ -632,6 +635,8 @@ onActivated(() => {
       @confirm="confirmDelete"
       @cancel="deleteId = null"
     />
+
+    <ScriptImportDialog :open="importOpen" @pick="pickImportFile" @close="importOpen = false" />
 
     <AppConfirm
       :open="exportId != null"

@@ -603,6 +603,16 @@ export default {
     unpin: "Unpin",
     more: "More",
     duplicate: "Duplicate",
+    importTitle: "Import scripts",
+    importIntro:
+      "A script package is a JSON file. You can also pick a single code file and the language is detected by extension. The template below imports as is; save the format notes and hand them to an AI to write packages for you.",
+    importPickFile: "Choose file…",
+    importSaveDoc: "Save template notes",
+    importDocSaved: "Template notes saved to {path}",
+    importDocFilter: "Markdown document",
+    importDialogMoreHint:
+      "Field-by-field notes, how parameters reach the script and the params-module usage for each language are in the saved notes.",
+    importSectionTemplate: "Template (imports as is)",
     duplicated: "Created a copy: {name}",
     export: "Export",
     exportTitle: "Export script package",

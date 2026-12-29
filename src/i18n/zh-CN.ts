@@ -587,6 +587,16 @@ export default {
     unpin: "取消固定",
     more: "更多",
     duplicate: "复制副本",
+    importTitle: "导入脚本",
+    importIntro:
+      "脚本包是一个 JSON 文件；也可以直接选一个代码文件，按扩展名认语言。下面的模板可以直接照抄，逐字段的格式说明保存下来就能交给 AI 照着写。",
+    importPickFile: "选择文件…",
+    importSaveDoc: "保存模板说明",
+    importDocSaved: "模板说明已保存到 {path}",
+    importDocFilter: "Markdown 文档",
+    importDialogMoreHint:
+      "逐字段说明、参数怎么送进脚本、各语言参数模块的用法，都在保存出来的说明里。",
+    importSectionTemplate: "模板（可直接导入）",
     duplicated: "已创建副本「{name}」",
     export: "导出",
     exportTitle: "导出脚本包",
