@@ -3,5 +3,10 @@
   "identifier": "ocr-windows",
   "description": "Capability for the screenshot overlays and the OCR result popover",
   "windows": ["screenshot-*", "ocr-result"],
-  "permissions": ["core:default", "core:window:allow-close"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-always-on-top"
+  ]
 }

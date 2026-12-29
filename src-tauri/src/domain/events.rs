@@ -145,6 +145,8 @@ pub struct OcrPopoverContent {
     pub loading: bool,
     /// 识别出的全文；失败时为空
     pub text: String,
+    /// 识别出的条目，每条能单独复制；浮层的分条视图按它排，识别中或失败时为空
+    pub items: Vec<String>,
     /// 失败原因，已经整理成给人看的文字；成功时为空
     #[ts(optional)]
     pub error: Option<String>,
@@ -171,6 +173,11 @@ pub enum OcrPopoverAction {
     /// 用当前引擎重识别
     Retry,
     Copy,
+    /// 只复制分条视图里的某一条
+    #[ts(rename_all = "camelCase")]
+    CopyItem {
+        index: u32,
+    },
     /// 显示主窗口并在 OCR 工具里打开这条结果
     Open,
     /// 显示主窗口并直达当前引擎的配置卡片

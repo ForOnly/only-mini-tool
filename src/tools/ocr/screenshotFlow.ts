@@ -213,8 +213,8 @@ function engineConfigured(saved: OcrSettingsBundle, id: string): boolean {
   );
 }
 
-/** 结果浮层贴着选区出现：先显示识别进度，结果到了换成全文。浮层失焦后自己关掉，
- *  之后才出的结果由活动面板发通知兜底。`path` 为空表示还没截图就发现没有能用的引擎：
+/** 结果浮层贴着选区出现：先显示识别进度，结果到了换成全文（浮层上可切成分条）。浮层不因失焦收起，
+ *  由人在浮层上关掉；关掉之后才出的结果由活动面板发通知兜底。`path` 为空表示还没截图就发现没有能用的引擎：
  *  浮层只留「去配置」。 */
 async function presentPopover(path: string | null, region: ScreenRegion): Promise<void> {
   const ocr = useOcrStore();
@@ -230,6 +230,7 @@ async function presentPopover(path: string | null, region: ScreenRegion): Promis
         engine: saved.activeEngine,
         loading: true,
         text: "",
+        items: [],
         notConfigured: false,
         otherEngines: [],
       }
@@ -237,6 +238,7 @@ async function presentPopover(path: string | null, region: ScreenRegion): Promis
         engine: saved.activeEngine,
         loading: false,
         text: "",
+        items: [],
         error: t("errors.ocr.not_configured"),
         notConfigured: true,
         otherEngines: [],
@@ -249,7 +251,7 @@ async function presentPopover(path: string | null, region: ScreenRegion): Promis
   const recognize = async (engine: string) => {
     // 没有图可识别：这个浮层只负责把人带去配置
     if (!path) return;
-    content = { ...content, engine, loading: true, text: "", error: undefined };
+    content = { ...content, engine, loading: true, text: "", items: [], error: undefined };
     await emit("ocr-popover-show", content);
     try {
       outcome = await ocr.recognizeInBackground(path, "screenshot", t("ocr.screenshotName"), {
@@ -260,6 +262,7 @@ async function presentPopover(path: string | null, region: ScreenRegion): Promis
         engine,
         loading: false,
         text: outcome.result.text,
+        items: outcome.result.words.map((word) => word.text).filter((text) => text.trim() !== ""),
         notConfigured: false,
         otherEngines: otherEngines(engine),
       };
@@ -269,6 +272,7 @@ async function presentPopover(path: string | null, region: ScreenRegion): Promis
         engine,
         loading: false,
         text: "",
+        items: [],
         error: formatAppError(err, t),
         notConfigured: getErrorCode(err) === "ocr.not_configured",
         otherEngines: otherEngines(engine),
@@ -302,6 +306,11 @@ async function presentPopover(path: string | null, region: ScreenRegion): Promis
       case "copy":
         if (outcome?.result.text) await copyTextToClipboard(outcome.result.text);
         return;
+      case "copyItem": {
+        const item = content.items[action.index];
+        if (item !== undefined) await copyTextToClipboard(item);
+        return;
+      }
       case "retry":
         await recognize(content.engine);
         return;
@@ -344,7 +353,7 @@ async function presentPopover(path: string | null, region: ScreenRegion): Promis
     await closePopover();
     throw err;
   }
-  // 浮层自己管后面的事（重识别、换引擎、失焦即关），截图流程到这儿就结束
+  // 浮层自己管后面的事（重识别、换引擎、关闭），截图流程到这儿就结束
   if (path) void recognize(content.engine).catch(report);
 }
 

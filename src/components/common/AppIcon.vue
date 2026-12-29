@@ -18,6 +18,7 @@ export type IconName =
   | "more"
   | "play"
   | "import"
+  | "refresh"
   | "close"
   | "check";
 
@@ -77,6 +78,7 @@ const PATHS: Record<IconName, string[]> = {
   ],
   play: ["M7 5.5v13a1 1 0 0 0 1.5.86l10-6.5a1 1 0 0 0 0-1.72l-10-6.5A1 1 0 0 0 7 5.5Z"],
   import: ["M12 3v12", "M7 10l5 5 5-5", "M4 21h16"],
+  refresh: ["M21 12a9 9 0 1 1-2.64-6.36L21 8", "M21 3v5h-5"],
   close: ["M6 6l12 12", "M18 6L6 18"],
   check: ["M5 12.5l4.5 4.5L19 7"],
 };

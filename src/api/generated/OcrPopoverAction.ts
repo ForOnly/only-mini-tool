@@ -3,4 +3,4 @@
 /**
  * 结果浮层上的操作。
  */
-export type OcrPopoverAction = { "kind": "useEngine", engine: string, } | { "kind": "retry" } | { "kind": "copy" } | { "kind": "open" } | { "kind": "configure" } | { "kind": "close" };
+export type OcrPopoverAction = { "kind": "useEngine", engine: string, } | { "kind": "retry" } | { "kind": "copy" } | { "kind": "copyItem", index: number, } | { "kind": "open" } | { "kind": "configure" } | { "kind": "close" };

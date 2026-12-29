@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/** 截图识别的结果浮层。文字、可换的引擎由主窗口备好，按钮也交回主窗口执行；失焦即关。 */
+/** 截图识别的结果浮层。文字、可换的引擎由主窗口备好，按钮也交回主窗口执行；不因失焦收起，
+ *  按 Esc 或 × 才关，人可以把它挪到一边边看边干活，需要时置顶。 */
 
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -7,6 +8,8 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { OcrPopoverAction, OcrPopoverContent } from "@/api/types";
+import AppIcon from "@/components/common/AppIcon.vue";
+import { usePersistedRef } from "@/composables/usePersistedRef";
 import { onInterWindowEvent } from "@/platform/events";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 
@@ -18,8 +21,15 @@ const { engineLabelKey } = useOcrSettingsStore();
 const content = ref<OcrPopoverContent | null>(null);
 const copied = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+let copiedIndexTimer: ReturnType<typeof setTimeout> | undefined;
 let stops: (() => void)[] = [];
-let hadFocus = false;
+
+/** 置顶：浮在别的窗口前面；记在本机，下次弹出的浮层沿用 */
+const pinned = usePersistedRef<boolean>("ocr.popover.pinned", true);
+/** 全文 / 分条：记在本机，下次还是这个视图 */
+const view = usePersistedRef<"text" | "items">("ocr.popover.view", "text");
+/** 分条视图里刚复制过的那一条 */
+const copiedIndex = ref<number | null>(null);
 
 function engineName(id: string): string {
   const key = engineLabelKey(id);
@@ -28,6 +38,7 @@ function engineName(id: string): string {
 
 function act(action: OcrPopoverAction) {
   if (action.kind === "copy") {
+    clearTimeout(copiedTimer);
     copied.value = true;
     copiedTimer = setTimeout(() => {
       copied.value = false;
@@ -36,31 +47,70 @@ function act(action: OcrPopoverAction) {
   void emit("ocr-popover-action", action).catch(console.error);
 }
 
+function copyItem(index: number) {
+  clearTimeout(copiedIndexTimer);
+  copiedIndex.value = index;
+  copiedIndexTimer = setTimeout(() => {
+    copiedIndex.value = null;
+  }, 1500);
+  act({ kind: "copyItem", index });
+}
+
+/** 窗口真切过去了才改状态：先改再调的话，调失败时本机记住的置顶态就和窗口对不上 */
+function togglePinned() {
+  const next = !pinned.value;
+  void win.setAlwaysOnTop(next).then(() => {
+    pinned.value = next;
+  }, console.error);
+}
+
+/** 双击的第二次按下不让浏览器选词：双击是复制，选区高亮会跟着冒出来；单击拖开照样能选中一段 */
+function onItemMousedown(event: MouseEvent) {
+  if (event.detail === 2) event.preventDefault();
+}
+
+/** 选完把焦点交还页面：停在下拉上的话 Esc 到不了浮层 */
 function onEngineChange(event: Event) {
-  act({ kind: "useEngine", engine: (event.target as HTMLSelectElement).value });
+  const select = event.target as HTMLSelectElement;
+  act({ kind: "useEngine", engine: select.value });
+  select.blur();
+}
+
+/** 按住标题栏拖窗口。不用 data-tauri-drag-region：它自带双击最大化，这个窗口不可调大小，
+ *  双击一下会被撑满屏幕。按钮和下拉上按下不拖，双击的第二下也不拖；按下不交给浏览器，
+ *  否则拖的就是标题上的文字选区。 */
+function onHeadMousedown(event: MouseEvent) {
+  if (event.button !== 0 || event.detail !== 1) return;
+  if (event.target instanceof Element && event.target.closest("button, select")) return;
+  event.preventDefault();
+  void win.startDragging().catch(console.error);
+}
+
+/** Esc 关浮层。焦点停在下拉上时先把它交还给页面：展开着的下拉由浏览器收起，
+ *  交还之前 Esc 归下拉，浮层关不掉。 */
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== "Escape") return;
+  if (event.target instanceof HTMLSelectElement) {
+    event.target.blur();
+    return;
+  }
+  act({ kind: "close" });
 }
 
 onMounted(async () => {
+  window.addEventListener("keydown", onKeydown);
   try {
     stops.push(
       await onInterWindowEvent("ocr-popover-show", ({ payload }) => {
         content.value = payload;
       }),
     );
-    stops.push(
-      await win.onFocusChanged(({ payload }) => {
-        if (payload) {
-          hadFocus = true;
-        } else if (hadFocus) {
-          hadFocus = false;
-          void win.close().catch(() => undefined);
-        }
-      }),
-    );
   } catch (err) {
     console.error("[ocr-popover] listeners not attached:", err);
     return;
   }
+  // 浮层是主窗口按置顶建出来的；上次取消过置顶的，沿用。不挡 ready：置顶设不上也不该让浮层出不来
+  void win.setAlwaysOnTop(pinned.value).catch(console.error);
   await emit("ocr-popover-ready").catch((err: unknown) =>
     console.error("[ocr-popover] ready not delivered:", err),
   );
@@ -68,6 +118,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearTimeout(copiedTimer);
+  clearTimeout(copiedIndexTimer);
+  window.removeEventListener("keydown", onKeydown);
   for (const stop of stops) stop();
 });
 </script>
@@ -75,7 +127,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="popover" role="dialog" :aria-label="t('ocr.screenshotTitle')">
     <template v-if="content">
-      <header class="head">
+      <header class="head" @mousedown="onHeadMousedown">
         <span class="engine">{{ engineName(content.engine) }}</span>
         <select
           v-if="content.otherEngines.length"
@@ -92,10 +144,22 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="icon"
+          :class="{ on: pinned }"
+          :aria-pressed="pinned"
+          :aria-label="pinned ? t('ocr.popoverUnpin') : t('ocr.popoverPin')"
+          :title="pinned ? t('ocr.popoverUnpin') : t('ocr.popoverPin')"
+          @click="togglePinned"
+        >
+          <AppIcon name="pin" :size="16" />
+        </button>
+        <button
+          type="button"
+          class="icon close"
           :aria-label="t('common.close')"
+          :title="t('common.close')"
           @click="act({ kind: 'close' })"
         >
-          ×
+          <AppIcon name="close" :size="16" />
         </button>
       </header>
 
@@ -107,11 +171,53 @@ onBeforeUnmount(() => {
         <template v-else-if="content.error">
           <p class="state error">{{ content.error }}</p>
         </template>
+        <ol v-else-if="view === 'items' && content.items.length" class="items">
+          <!-- 双击才复制：单击拖开能选中条目里的一段文字 -->
+          <li
+            v-for="(item, index) in content.items"
+            :key="index"
+            class="item"
+            :title="t('ocr.popoverItemCopy')"
+            @mousedown="onItemMousedown"
+            @dblclick="copyItem(index)"
+          >
+            <span class="index">{{ index + 1 }}</span>
+            <span class="item-text">{{ item }}</span>
+            <span v-if="copiedIndex === index" class="done" aria-live="polite">
+              {{ t("ocr.copied") }}
+            </span>
+          </li>
+        </ol>
         <p v-else-if="content.text" class="text">{{ content.text }}</p>
         <p v-else class="state">{{ t("ocr.inspectorNoWords") }}</p>
       </div>
 
       <footer class="actions">
+        <div
+          v-if="content.text && content.items.length"
+          class="views"
+          role="group"
+          :aria-label="t('ocr.popoverViewLabel')"
+        >
+          <button
+            type="button"
+            class="view"
+            :class="{ on: view === 'text' }"
+            :aria-pressed="view === 'text'"
+            @click="view = 'text'"
+          >
+            {{ t("ocr.popoverViewText") }}
+          </button>
+          <button
+            type="button"
+            class="view"
+            :class="{ on: view === 'items' }"
+            :aria-pressed="view === 'items'"
+            @click="view = 'items'"
+          >
+            {{ t("ocr.popoverViewItems") }}
+          </button>
+        </div>
         <button
           v-if="content.notConfigured"
           type="button"
@@ -120,24 +226,36 @@ onBeforeUnmount(() => {
         >
           {{ t("ocr.engineGoConfig") }}
         </button>
+        <!-- 三个操作都是图标按钮，提示放在 title 里；复制完短暂换成对勾 -->
         <button
           v-if="content.text && !content.loading"
           type="button"
-          class="action"
+          class="icon"
+          :class="{ done: copied }"
+          :aria-label="copied ? t('ocr.copied') : t('ocr.copyAll')"
+          :title="copied ? t('ocr.copied') : t('ocr.copyAll')"
           @click="act({ kind: 'copy' })"
         >
-          {{ copied ? t("ocr.copied") : t("ocr.copyAll") }}
+          <AppIcon :name="copied ? 'check' : 'copy'" :size="16" />
         </button>
         <button
           v-if="!content.loading && !content.notConfigured"
           type="button"
-          class="action"
+          class="icon"
+          :aria-label="t('ocr.popoverRetry')"
+          :title="t('ocr.popoverRetry')"
           @click="act({ kind: 'retry' })"
         >
-          {{ t("ocr.popoverRetry") }}
+          <AppIcon name="refresh" :size="16" />
         </button>
-        <button type="button" class="action" @click="act({ kind: 'open' })">
-          {{ t("ocr.popoverOpen") }}
+        <button
+          type="button"
+          class="icon"
+          :aria-label="t('ocr.popoverOpen')"
+          :title="t('ocr.popoverOpen')"
+          @click="act({ kind: 'open' })"
+        >
+          <AppIcon name="external" :size="16" />
         </button>
       </footer>
     </template>
@@ -161,6 +279,9 @@ onBeforeUnmount(() => {
   gap: var(--space-2);
   flex-shrink: 0;
   padding: var(--space-2) var(--space-2) var(--space-1) var(--space-3);
+  /* 整条是拖动区；下拉和按钮各自是 pointer */
+  cursor: move;
+  user-select: none;
 }
 
 .engine {
@@ -173,7 +294,7 @@ onBeforeUnmount(() => {
 }
 
 .switch {
-  max-width: 11rem;
+  max-width: 9rem;
   height: 24px;
   padding: 0 var(--space-2);
   border: 1px solid var(--glass-control-border);
@@ -186,20 +307,65 @@ onBeforeUnmount(() => {
 
 .icon {
   appearance: none;
-  width: 24px;
-  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text-muted);
-  font-size: var(--text-md);
-  line-height: 1;
   cursor: pointer;
 }
 
 .icon:hover {
   background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+/* 置顶中：强调色加一层浅底，一眼看得出这个浮层浮在最前面 */
+.icon.on {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-text);
+}
+
+/* 刚复制完：图标换成对勾，用强调色 */
+.icon.done {
+  color: var(--accent-text);
+}
+
+/* 关闭悬浮红底白字，和主窗口的窗控一致 */
+.icon.close:hover {
+  background: var(--danger-solid);
+  color: #fff;
+}
+
+/* 全文 / 分条：外观和换引擎的下拉同一套；放在操作栏最左，其余按钮靠右 */
+.views {
+  display: inline-flex;
+  height: 26px;
+  margin-right: auto;
+  overflow: hidden;
+  border: 1px solid var(--glass-control-border);
+  border-radius: var(--radius);
+}
+
+.view {
+  appearance: none;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.view.on {
+  background: var(--paper);
   color: var(--text);
 }
 
@@ -216,6 +382,55 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
   user-select: text;
   line-height: 1.55;
+}
+
+.items {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* 每条一行、文字可选中：双击复制这一条。悬浮用手型光标，提示这一条能点 */
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 4px var(--space-2);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  cursor: pointer;
+  user-select: text;
+}
+
+.item:hover {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.index {
+  flex-shrink: 0;
+  min-width: 1.4em;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.9;
+}
+
+.item-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.done {
+  flex-shrink: 0;
+  color: var(--accent-text);
+  font-size: var(--text-xs);
+  line-height: 1.9;
 }
 
 .state {
@@ -246,32 +461,24 @@ onBeforeUnmount(() => {
 .actions {
   display: flex;
   flex-shrink: 0;
+  align-items: center;
   justify-content: flex-end;
-  gap: var(--space-1);
-  padding: var(--space-2);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
 }
 
-.action {
+/* 主按钮（「去配置」，操作栏里唯一的文字按钮）：颜色对齐主窗口 AppButton 的 primary */
+.action.primary {
   appearance: none;
   height: 28px;
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--on-accent);
   font: inherit;
   font-size: var(--text-md);
   cursor: pointer;
-}
-
-.action:hover {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-}
-
-/* 主按钮（如「去配置」）：颜色对齐主窗口 AppButton 的 primary */
-.action.primary {
-  background: var(--accent);
-  color: var(--on-accent);
 }
 
 .action.primary:hover {
@@ -280,7 +487,8 @@ onBeforeUnmount(() => {
 
 .action:focus-visible,
 .icon:focus-visible,
-.switch:focus-visible {
+.switch:focus-visible,
+.view:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

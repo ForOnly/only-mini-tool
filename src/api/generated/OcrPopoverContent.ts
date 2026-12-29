@@ -13,6 +13,10 @@ loading: boolean,
  */
 text: string, 
 /**
+ * 识别出的条目，每条能单独复制；浮层的分条视图按它排，识别中或失败时为空
+ */
+items: Array<string>, 
+/**
  * 失败原因，已经整理成给人看的文字；成功时为空
  */
 error?: string, 
