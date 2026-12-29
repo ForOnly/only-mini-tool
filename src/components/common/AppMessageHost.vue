@@ -21,7 +21,8 @@ const { dismiss } = useMessageStore();
   position: fixed;
   top: calc(var(--titlebar-height) + var(--space-2));
   inset-inline: 0;
-  z-index: var(--z-message);
+  /* 要压过确认框：遮罩 --z-dialog、内容 +1、下拉列表 +2，不然保存失败的提示被遮罩压暗 */
+  z-index: calc(var(--z-dialog) + 3);
   display: flex;
   flex-direction: column;
   align-items: center;

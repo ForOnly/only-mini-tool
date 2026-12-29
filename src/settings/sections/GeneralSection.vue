@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 通用：关闭行为、开机自启、系统通知、退出应用。 */
+/** 通用：关闭行为、开机自启、系统通知、启动器、退出应用。 */
 
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -9,6 +9,7 @@ import AppField from "@/components/common/AppField.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useAppSettingsStore, type CloseBehavior } from "@/composables/appSettingsStore";
 import { useMessageStore } from "@/composables/messageStore";
+import { useLauncherStore } from "@/platform/launcherStore";
 import { notify } from "@/platform/notifications";
 import { useTrayStore } from "@/platform/trayStore";
 import { useExitStore } from "@/shell/exitStore";
@@ -21,6 +22,7 @@ const NOTIFY_ITEMS: { flag: "script" | "ocr" | "update"; key: string }[] = [
 
 const { t } = useI18n();
 const settings = useAppSettingsStore();
+const launcher = useLauncherStore();
 const tray = useTrayStore();
 const exit = useExitStore();
 const { report, info } = useMessageStore();
@@ -30,6 +32,15 @@ const autostartBusy = ref(false);
 const closeOptions = computed<AppSelectOption<CloseBehavior>[]>(() => [
   { value: "tray", label: t("settings.closeTray") },
   { value: "quit", label: t("settings.closeQuit") },
+]);
+
+/** 启动器「全部」下每种类型露几条；0 表示不限。设置里存的是字符串，这里也用字符串 */
+const limitOptions = computed<AppSelectOption<string>[]>(() => [
+  ...[3, 5, 8, 10].map((count) => ({
+    value: String(count),
+    label: t("settings.launcherLimitItems", { count }),
+  })),
+  { value: "0", label: t("settings.launcherLimitAll") },
 ]);
 
 const closeHint = computed(() => {
@@ -142,6 +153,16 @@ function quit() {
       <div>
         <AppButton variant="ghost" @click="testNotify">{{ t("settings.notifyTest") }}</AppButton>
       </div>
+    </div>
+
+    <div class="group">
+      <AppField :label="t('settings.launcherLimit')" :hint="t('settings.launcherLimitHint')">
+        <AppSelect
+          :model-value="launcher.groupLimit"
+          :options="limitOptions"
+          @update:model-value="launcher.setGroupLimit"
+        />
+      </AppField>
     </div>
 
     <div class="group">

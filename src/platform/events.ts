@@ -11,11 +11,13 @@ import type {
   ScreenRegion,
   ScriptChanged,
 } from "@/api/types";
-import type { LauncherItem } from "@/platform/launcherProtocol";
+import type { LauncherContent } from "@/platform/launcherProtocol";
 
 type AppEventPayload = {
   "appearance-changed": AppearanceDto;
   "script-changed": ScriptChanged;
+  /** 运行时健康记录变了（后端启动补测后广播），无载荷 */
+  "runtimes-changed": null;
 };
 
 /** 订阅后端广播的应用事件，返回取消订阅函数。 */
@@ -28,7 +30,7 @@ export function onAppEvent<E extends AppEvent>(
 
 type InterWindowPayload = {
   "launcher-ready": null;
-  "launcher-items": LauncherItem[];
+  "launcher-items": LauncherContent;
   "launcher-command": LauncherCommand;
   "editor-dirty": EditorDirty;
   "screenshot-select": ScreenRegion;

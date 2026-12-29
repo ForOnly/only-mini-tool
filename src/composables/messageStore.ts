@@ -127,10 +127,7 @@ export const useMessageStore = defineStore("message", () => {
 
   /** 上报后端/IPC 错误：带码的走 i18n 文案（原文作细节），其余直接显示原文 */
   function report(err: unknown, options?: { duration?: number; key?: string }) {
-    return error(
-      formatAppError(err, (key, params) => i18n.global.t(key, params)),
-      options,
-    );
+    return error(formatAppError(err, i18n.global.t), options);
   }
 
   return {

@@ -4,26 +4,30 @@ import { defineStore } from "pinia";
 
 import type { LauncherCommand } from "@/api/types";
 import { useUpdaterStore } from "@/composables/updaterStore";
+import { usePersistedRef } from "@/composables/usePersistedRef";
 import { i18n } from "@/i18n";
 import { useActivityStore } from "@/platform/activityStore";
-import { useAppSettingsStore } from "@/composables/appSettingsStore";
 import { onInterWindowEvent } from "@/platform/events";
 import { hotkeyLabel } from "@/platform/hotkeys";
-import type { LauncherItem } from "@/platform/launcherProtocol";
+import {
+  DEFAULT_GROUP_LIMIT,
+  type LauncherItem,
+  LAUNCHER_GROUP_LIMIT_KEY,
+  parseGroupLimit,
+} from "@/platform/launcherProtocol";
 import { revealMainWindow } from "@/platform/mainWindow";
 import { useNotificationStore } from "@/platform/notificationStore";
 import {
   ensureLauncher,
   getLauncher,
   LAUNCHER_LABEL,
-  showLauncher,
+  toggleLauncher,
 } from "@/platform/quickLauncher";
 import { useScriptDirectoryStore } from "@/platform/scriptDirectoryStore";
 import { useToolSessionStore } from "@/platform/toolSessionStore";
 import { router, toolEntryPath } from "@/router";
 import { SETTINGS_SECTIONS, isSettingsSection } from "@/settings/sections";
 import { useMessageStore } from "@/composables/messageStore";
-import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import { tools } from "@/tools/registry";
 import { formatAppError } from "@/utils/error";
@@ -34,13 +38,16 @@ const { t } = i18n.global;
 const RUNNING_LIMIT = 3;
 const SCRIPT_TOOL = "scripts";
 
-/** 快速启动器：条目在这里汇总，启动器窗口选定的指令也在这里执行。
+/** 快速启动器：条目在这里汇总，选定的指令也在这里执行。
+ *  `dispatch` 是全应用共用的指令入口：全局快捷键、托盘菜单、标题栏按钮和启动器小窗发出的指令都走它。
  *  启动器窗口只管输入与选择，不直接碰任何工具。 */
 export const useLauncherStore = defineStore("launcher", () => {
   const activity = useActivityStore();
   const directory = useScriptDirectoryStore();
   const session = useToolSessionStore();
-  const settings = useAppSettingsStore();
+
+  /** 「全部」下每种类型默认露几条（设置 → 通用里改），记在本机；0 表示不限 */
+  const groupLimitPref = usePersistedRef(LAUNCHER_GROUP_LIMIT_KEY, String(DEFAULT_GROUP_LIMIT));
 
   const items = computed<LauncherItem[]>(() => {
     const out: LauncherItem[] = [];
@@ -80,21 +87,12 @@ export const useLauncherStore = defineStore("launcher", () => {
         command: { kind: "tool", toolId: tool.id },
       });
     }
-    out.push(
-      {
-        id: "command:shell:launcher",
-        group: "command",
-        title: t("launcher.title"),
-        hotkey: settings.launcherHotkey ? hotkeyLabel(settings.launcherHotkey) : undefined,
-        command: { kind: "command", toolId: null, commandId: "launcher" },
-      },
-      {
-        id: "command:shell:check-update",
-        group: "command",
-        title: t("launcher.checkUpdate"),
-        command: { kind: "command", toolId: null, commandId: "check-update" },
-      },
-    );
+    out.push({
+      id: "command:shell:check-update",
+      group: "command",
+      title: t("launcher.checkUpdate"),
+      command: { kind: "command", toolId: null, commandId: "check-update" },
+    });
     for (const tool of tools) {
       for (const command of tool.commands ?? []) {
         out.push({
@@ -111,6 +109,8 @@ export const useLauncherStore = defineStore("launcher", () => {
         id: `settings:${section.id}`,
         group: "settings",
         title: t(section.labelKey),
+        // 分区名里没有「设置」两个字：不带上它，输入「设置」找不到任何分区
+        keywords: [t("settings.title")],
         command: { kind: "settings", section: section.id },
       });
     }
@@ -139,30 +139,18 @@ export const useLauncherStore = defineStore("launcher", () => {
   /** 把人带到脚本的编辑页并落到运行模式。`run` 为假只切模式、不重跑：
    *  后台没跑起来时用——重跑多半还是同一个错，草稿有改动时还会先被保存 */
   async function focusScript(scriptId: number, run = true): Promise<void> {
-    const doc = useScriptDocStore();
-    const draft = doc.draft;
-    if (doc.dirty && draft && draft.id !== scriptId) {
-      // 编辑页里还压着别的脚本的改动：不能让它被悄悄换掉，先把人带回那一页
-      await revealMainWindow();
-      await session.open(SCRIPT_TOOL);
-      await router.push({ name: "page:scripts.editor", params: { scriptId: draft.id } });
-      useMessageStore().warning(t("launcher.unsavedBlocksOpen", { name: draft.name }));
-      return;
-    }
+    if (!directory.list.some((item) => item.id === scriptId)) return;
     await revealMainWindow();
     await session.open(SCRIPT_TOOL);
     const scripts = useScriptsStore();
-    if (run) {
-      await scripts.requestRun(scriptId);
-    } else {
-      await scripts.requestFocus(scriptId);
-    }
-    await router.push({ name: "page:scripts.editor", params: { scriptId } });
+    // 编辑页里压着别的脚本的未保存改动时它不换过去（会提示），去的是那一稿的编辑页
+    const landed = run ? await scripts.requestRun(scriptId) : await scripts.requestFocus(scriptId);
+    await router.push({ name: "page:scripts.editor", params: { scriptId: landed } });
   }
 
   async function runCommand(toolId: string | null, commandId: string): Promise<void> {
     // 呼出启动器不用带出主窗口：收在托盘里时也能只开小窗
-    if (commandId === "launcher") {
+    if (toolId === null && commandId === "launcher") {
       await toggle();
       return;
     }
@@ -178,11 +166,7 @@ export const useLauncherStore = defineStore("launcher", () => {
         // 通知发不出去（开关关着）时提示常驻：它是这次失败唯一的记录
         // 通知这一步自己抛错也不该吞掉原始错误：按没发出去处理
         const notified = await useNotificationStore()
-          .push(
-            tool.activity?.notify?.category ?? null,
-            t(tool.labelKey),
-            formatAppError(err, (key, params) => t(key, params)),
-          )
+          .push(tool.activity?.notify?.category ?? null, t(tool.labelKey), formatAppError(err, t))
           .catch(() => false);
         if (notified) {
           useMessageStore().report(err);
@@ -192,7 +176,6 @@ export const useLauncherStore = defineStore("launcher", () => {
       }
       return;
     }
-    await revealMainWindow();
     if (toolId === null) {
       if (commandId === "check-update") {
         await openSettings("about");
@@ -200,7 +183,9 @@ export const useLauncherStore = defineStore("launcher", () => {
       }
       return;
     }
+    // 不认识的直接忽略，不把主窗口叫出来
     if (!tool || !command) return;
+    await revealMainWindow();
     await session.open(tool.id);
     const target = await command.run();
     if (target) await router.push(target);
@@ -258,19 +243,31 @@ export const useLauncherStore = defineStore("launcher", () => {
 
   async function pushItems(): Promise<void> {
     if (await getLauncher()) {
-      await emitTo(LAUNCHER_LABEL, "launcher-items", items.value);
+      // 每种露几条也一起发过去：小窗不自己去读本机存储，主窗口改了设置就重发
+      await emitTo(LAUNCHER_LABEL, "launcher-items", {
+        items: items.value,
+        groupLimit: parseGroupLimit(groupLimitPref.value),
+      });
     }
   }
 
+  /** 条目发不出去只提示：下一次条目变化会再发一遍 */
+  function syncItems(): void {
+    void pushItems().catch((err: unknown) => useMessageStore().report(err));
+  }
+
+  function setGroupLimit(value: string): void {
+    groupLimitPref.value = value;
+    syncItems();
+  }
+
+  // 小窗没建出来时 pushItems 自己会跳过。建在 setup 里而不是 init 里：
+  // init 是 AppShell 挂载后才调的，那时已经不在 store 的作用域里，store 销毁时停不掉
+  watch(items, syncItems);
+
   /** 呼出或收起。收起后再呼出，输入框是空的。 */
   async function toggle(): Promise<void> {
-    const window = await getLauncher();
-    if (window && (await window.isVisible())) {
-      await window.hide();
-      return;
-    }
-    await showLauncher();
-    await pushItems();
+    if (await toggleLauncher()) await pushItems();
   }
 
   /** 启动时接好往来，并把小窗先建出来加载好：第一次呼出不用等 */
@@ -278,7 +275,7 @@ export const useLauncherStore = defineStore("launcher", () => {
     if (wired) return;
     const stops: UnlistenFn[] = [];
     try {
-      stops.push(await onInterWindowEvent("launcher-ready", () => void pushItems()));
+      stops.push(await onInterWindowEvent("launcher-ready", syncItems));
       stops.push(
         await onInterWindowEvent("launcher-command", (event) => void dispatch(event.payload)),
       );
@@ -288,7 +285,6 @@ export const useLauncherStore = defineStore("launcher", () => {
     }
     unlisten = stops;
     wired = true;
-    watch(items, () => void pushItems());
     await ensureLauncher();
   }
 
@@ -298,5 +294,16 @@ export const useLauncherStore = defineStore("launcher", () => {
     wired = false;
   }
 
-  return { items, dispatch, runScript, focusScript, openSettings, toggle, init, dispose };
+  return {
+    items,
+    dispatch,
+    runScript,
+    focusScript,
+    openSettings,
+    toggle,
+    init,
+    dispose,
+    groupLimit: computed(() => groupLimitPref.value),
+    setGroupLimit,
+  };
 });

@@ -268,7 +268,7 @@ async function boot() {
       sessionClosed.value = true;
     } else {
       console.error("[terminal] boot failed:", err);
-      loadError.value = formatAppError(err, (key) => t(key));
+      loadError.value = formatAppError(err, t);
     }
   }
 }

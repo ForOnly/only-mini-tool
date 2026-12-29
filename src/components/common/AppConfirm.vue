@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   AlertDialogContent,
@@ -24,6 +24,8 @@ const props = withDefaults(
     danger?: boolean;
     /** 表单类弹窗：放宽宽度，字段排得下两列 */
     wide?: boolean;
+    /** 初始焦点落在哪个钮；不传按 danger 定（危险落取消，其余落确认） */
+    initialFocus?: "confirm" | "cancel" | "neutral";
   }>(),
   {
     message: "",
@@ -32,6 +34,7 @@ const props = withDefaults(
     neutralLabel: "",
     danger: false,
     wide: false,
+    initialFocus: undefined,
   },
 );
 
@@ -46,6 +49,21 @@ const { t } = useI18n();
 const resolvedConfirmLabel = computed(() => props.confirmLabel ?? t("common.confirm"));
 const resolvedCancelLabel = computed(() => props.cancelLabel ?? t("common.cancel"));
 
+/** AppButton 的根元素是 <button>；自定义 actions 插槽时拿不到，退回 Reka 的默认聚焦 */
+const cancelButton = ref<{ $el?: HTMLButtonElement } | null>(null);
+const confirmButton = ref<{ $el?: HTMLButtonElement } | null>(null);
+const neutralButton = ref<{ $el?: HTMLButtonElement } | null>(null);
+
+/** Reka 默认聚焦内容里第一个可聚焦元素：三键危险框会落在「丢弃」上，顺手回车就是丢改动。
+ *  危险时改聚焦取消钮、其余聚焦确认钮；确认钮会盖掉当前内容的框（「采用远端」）由调用方指定 */
+function onOpenAutoFocus(event: Event): void {
+  const wanted = props.initialFocus ?? (props.danger ? "cancel" : "confirm");
+  const target = { confirm: confirmButton, cancel: cancelButton, neutral: neutralButton }[wanted];
+  if (!target.value?.$el) return;
+  event.preventDefault();
+  target.value.$el.focus();
+}
+
 /** Esc 经 Reka 回到 update:open(false)，按取消处理；点遮罩不会关闭（AlertDialog 拦下了） */
 function onOpenChange(open: boolean) {
   if (!open) {
@@ -58,7 +76,11 @@ function onOpenChange(open: boolean) {
   <AlertDialogRoot :open="open" @update:open="onOpenChange">
     <AlertDialogPortal>
       <AlertDialogOverlay class="overlay glass-scrim" />
-      <AlertDialogContent class="dialog glass glass-strong" :class="{ wide }">
+      <AlertDialogContent
+        class="dialog glass glass-strong"
+        :class="{ wide }"
+        @open-auto-focus="onOpenAutoFocus"
+      >
         <AlertDialogTitle class="title">{{ title }}</AlertDialogTitle>
         <AlertDialogDescription v-if="message" class="message">
           {{ message }}
@@ -68,13 +90,24 @@ function onOpenChange(open: boolean) {
         </div>
         <div class="actions">
           <slot name="actions">
-            <AppButton v-if="neutralLabel" variant="ghost" class="neutral" @click="emit('neutral')">
+            <AppButton
+              v-if="neutralLabel"
+              ref="neutralButton"
+              variant="ghost"
+              class="neutral"
+              @click="emit('neutral')"
+            >
               {{ neutralLabel }}
             </AppButton>
-            <AppButton variant="ghost" @click="emit('cancel')">
+            <AppButton ref="cancelButton" variant="ghost" @click="emit('cancel')">
               {{ resolvedCancelLabel }}
             </AppButton>
-            <AppButton variant="primary" :class="{ danger }" @click="emit('confirm')">
+            <AppButton
+              ref="confirmButton"
+              variant="primary"
+              :class="{ danger }"
+              @click="emit('confirm')"
+            >
               {{ resolvedConfirmLabel }}
             </AppButton>
           </slot>

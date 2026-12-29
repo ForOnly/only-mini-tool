@@ -40,7 +40,7 @@ export default {
     closeConfirmTitle: "Close this tool?",
     closeConfirmMessage: "Closing discards this tool’s session. The next open starts clean.",
     title: "Quick launcher",
-    placeholder: "Search scripts, tools, commands…",
+    placeholder: "Search scripts, tools, commands, settings…",
     newScript: "New script",
     importScript: "Import script",
     checkUpdate: "Check for updates",
@@ -51,7 +51,11 @@ export default {
     openScript: "Open script",
     unsavedBlocksOpen: "“{name}” still has unsaved changes — deal with it first",
     noMatches: "Nothing matches “{query}”.",
-    hint: "↑↓ select · Enter run · → or Ctrl+Enter open script · Esc close",
+    emptyFilter: "Nothing in this type yet.",
+    filterLabel: "Filter by type",
+    filterAll: "All",
+    showAll: "Show all ({count} more)",
+    hint: "↑↓ select · Enter run · Tab switch type · → or Ctrl+Enter open script · Esc close",
     group: {
       running: "Running",
       script: "Script",
@@ -162,6 +166,11 @@ export default {
     notifyTestBody: "If you can read this, system notifications are working.",
     notifyTestSent:
       "Test notification sent. If nothing showed up, check the hint above or Windows Settings → System → Notifications.",
+    launcherLimit: "Items per type in the quick launcher",
+    launcherLimitHint:
+      "In “All”, each type shows at most this many items; the rest sit behind “Show all”, which switches to that type and lists everything in it. A single type is never cut off.",
+    launcherLimitItems: "{count}",
+    launcherLimitAll: "No limit",
     quitHint:
       "Before quitting, everything that would be interrupted is listed: running scripts, unsaved scripts, open terminals.",
     quitApp: "Quit the app",
@@ -181,15 +190,14 @@ export default {
     localeHint:
       "Follows the system language by default; your choice is remembered and applies immediately.",
     ocrSection: "OCR recognition",
-    ocrKeyringHint:
-      "Engine secrets are stored in the OS credential store (Windows Credential Manager).",
+    ocrSecretsHint: "Engine secrets are stored in the local app database.",
     ocrEngine: "Active engine",
     ocrEngine_baidu: "Baidu handwriting",
     ocrEngine_paddle: "PaddleOCR official API",
     ocrField_api_key: "API Key",
     ocrField_secret_key: "Secret Key",
     ocrField_access_token: "Access Token",
-    ocrField_model: "Model (optional, default PP-OCRv5)",
+    ocrField_model: "Model (default PP-OCRv5)",
     ocrFieldOptional: "optional",
     ocrFieldHelp: "How to get it",
     ocrTimeout: "Timeout (ms)",
@@ -558,6 +566,9 @@ export default {
     runtimeMissing: "No runtime",
     runtimeMissingHint:
       "This language has no default runtime and the script binds none, so running will fail. Add a runtime for it in the settings.",
+    runtimeUnusableHint: "Runtime “{name}” is unusable: {detail}",
+    runtimeUnusableShort: "Runtime unavailable",
+    runtimeUnusableGo: "Fix it",
     paramDefault: "Default",
     paramType: "Parameter type",
     paramPassAs: "Pass as",
@@ -676,7 +687,7 @@ export default {
     ocr: {
       not_configured: "Configure the current OCR engine keys in the tool settings first",
       network: "Network error — check connection and retry",
-      engine: "OCR engine returned an error",
+      engine: "OCR engine returned an error: {detail}",
       timeout: "Recognition timed out",
       bad_image: "Could not read this image",
       clipboard_empty: "No image in the clipboard",

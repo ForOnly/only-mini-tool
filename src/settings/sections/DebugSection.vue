@@ -21,7 +21,7 @@ const debugHint = ref<string | null>(null);
 const busy = ref(false);
 
 function report(err: unknown) {
-  error(formatAppError(err, (key) => t(key)));
+  error(formatAppError(err, t));
 }
 
 onMounted(() => {

@@ -24,7 +24,7 @@ export function useWindowControls() {
   function reportFailure(err: unknown) {
     // 浏览器预览下本就没有窗口可控，不算失败
     if (isTauri()) {
-      error(formatAppError(err, (key) => t(key)));
+      error(formatAppError(err, t));
     }
   }
 

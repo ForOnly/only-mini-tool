@@ -60,7 +60,7 @@ async function onLoad() {
   try {
     await load(props.scriptId);
   } catch (err) {
-    loadError.value = formatAppError(err, (key, params) => t(key, params));
+    loadError.value = formatAppError(err, t);
   }
 }
 
@@ -156,6 +156,7 @@ function confirmCloseDiscard() {
       :confirm-label="t('scripts.useRemote')"
       :cancel-label="t('common.cancel')"
       :neutral-label="t('scripts.keepLocal')"
+      initial-focus="neutral"
       @confirm="useRemote"
       @neutral="keepLocal"
       @cancel="dismissRemote"

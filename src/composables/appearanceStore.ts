@@ -8,9 +8,7 @@ import { onAppEvent } from "@/platform/events";
 import { UI_THEME } from "@/settings/system/keys";
 import { formatAppError } from "@/utils/error";
 
-// 启动引导在 createApp 之前就会调用本 store，取不到组件内的 useI18n
-const tr = (key: string) => i18n.global.t(key);
-
+// 启动引导在 createApp 之前就会调用本 store，取不到组件内的 useI18n，只能走全局实例
 function applyDocumentScheme(scheme: ColorScheme) {
   document.documentElement.dataset.scheme = scheme;
 }
@@ -27,7 +25,7 @@ export const useAppearanceStore = defineStore("appearance", () => {
       }
       errorMessage.value = null;
     } catch (error) {
-      errorMessage.value = formatAppError(error, tr);
+      errorMessage.value = formatAppError(error, i18n.global.t);
     }
   }
 
@@ -37,7 +35,7 @@ export const useAppearanceStore = defineStore("appearance", () => {
       await refresh();
       errorMessage.value = null;
     } catch (error) {
-      errorMessage.value = formatAppError(error, tr);
+      errorMessage.value = formatAppError(error, i18n.global.t);
     }
   }
 

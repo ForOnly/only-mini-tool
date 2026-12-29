@@ -58,7 +58,7 @@ export interface ToolActivity {
   };
 }
 
-/** 贡献到快速启动器与托盘菜单的命令。壳先显示主窗口、打开工具会话，再调 `run` 并按返回值导航。
+/** 贡献到快速启动器的命令（托盘菜单里的识别动作也按 id 调到它们）。壳先显示主窗口、打开工具会话，再调 `run` 并按返回值导航。
  *  `background` 的命令反过来：人在别的窗口里发起的（截图识别这类），只把工具会话备好，不拉主窗口。 */
 export interface ToolCommand {
   id: string;
@@ -87,7 +87,7 @@ export interface ToolDefinition {
   /** 工具级状态；关闭工具时整体 $dispose，下次使用即全新实例 */
   stores?: StoreDefinition[];
   session?: ToolSessionController;
-  /** 快速启动器与托盘菜单里的命令 */
+  /** 快速启动器里的命令；托盘菜单的识别动作也按 id 调它们 */
   commands?: ToolCommand[];
   /** 进行中的任务，驱动标题栏徽标、活动面板、托盘状态与启动器 */
   activity?: ToolActivity;

@@ -106,20 +106,20 @@ onBeforeUnmount(() => {
         </p>
         <template v-else-if="content.error">
           <p class="state error">{{ content.error }}</p>
-          <button
-            v-if="content.notConfigured"
-            type="button"
-            class="action"
-            @click="act({ kind: 'configure' })"
-          >
-            {{ t("ocr.engineGoConfig") }}
-          </button>
         </template>
         <p v-else-if="content.text" class="text">{{ content.text }}</p>
         <p v-else class="state">{{ t("ocr.inspectorNoWords") }}</p>
       </div>
 
       <footer class="actions">
+        <button
+          v-if="content.notConfigured"
+          type="button"
+          class="action primary"
+          @click="act({ kind: 'configure' })"
+        >
+          {{ t("ocr.engineGoConfig") }}
+        </button>
         <button
           v-if="content.text && !content.loading"
           type="button"
@@ -266,6 +266,16 @@ onBeforeUnmount(() => {
 
 .action:hover {
   background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+/* 主按钮（如「去配置」）：颜色对齐主窗口 AppButton 的 primary */
+.action.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.action.primary:hover {
+  background: var(--accent-hover);
 }
 
 .action:focus-visible,

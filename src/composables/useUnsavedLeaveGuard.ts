@@ -3,7 +3,8 @@ import { ref } from "vue";
 
 /** 离开确认：有未保存改动时拦下路由，三分支——保存并离开 / 丢弃并离开 / 取消。
  *  弹窗由调用方用返回的 open 渲染；舞台停用时调用 close() 收起。
- *  discard 自行处理自己的失败（不抛错）：丢了之后总是离开，否则重新加载失败会把人困在页面上。 */
+ *  discard 自行处理自己的失败（不抛错）：丢了之后总是离开，否则重新加载失败会把人困在页面上；
+ *  save 返回 false 时确认框回来，人留在原页。 */
 export function useUnsavedLeaveGuard(options: {
   isDirty: () => boolean;
   /** 返回是否保存成功，失败则留在原页 */
@@ -41,6 +42,10 @@ export function useUnsavedLeaveGuard(options: {
   async function saveAndLeave() {
     const next = takeTarget();
     if (!(await options.save())) {
+      // 没存下去就把确认框请回来：不然只剩一条会消失的提示，下次离开又被拦，像在原地打转。
+      // 存不下去的原因由页面的 save 提示
+      open.value = true;
+      target = next;
       return;
     }
     if (next) await router.push(next);
