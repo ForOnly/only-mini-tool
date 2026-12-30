@@ -47,6 +47,7 @@ export function usePanelResize(options: UsePanelResizeOptions): {
   onPointerDown: (event: PointerEvent) => void;
   onKeydown: (event: KeyboardEvent) => void;
   reclamp: () => void;
+  reset: () => void;
 } {
   const { storageKey, axis, getMin, getMax, defaultValue } = options;
 
@@ -75,6 +76,13 @@ export function usePanelResize(options: UsePanelResizeOptions): {
   function reclamp() {
     value.value = applyClamp(value.value);
     boundsEpoch.value += 1;
+  }
+
+  /** 回到默认尺寸并记下（分隔条双击） */
+  function reset() {
+    value.value = applyClamp(defaultValue());
+    boundsEpoch.value += 1;
+    persist();
   }
 
   function endDrag(target: HTMLElement | null, pointerId: number | null) {
@@ -173,5 +181,5 @@ export function usePanelResize(options: UsePanelResizeOptions): {
     }
   });
 
-  return { value, dragging, atMax, onPointerDown, onKeydown, reclamp };
+  return { value, dragging, atMax, onPointerDown, onKeydown, reclamp, reset };
 }

@@ -15,6 +15,7 @@ import {
   deleteScript,
   duplicateScript,
   getScript,
+  importScriptContent,
   importScriptFile,
   listLanguages,
   listRuntimes,
@@ -223,12 +224,15 @@ export const useScriptsStore = defineStore("scripts", () => {
     name: string,
     languageId: string,
     template: ScriptTemplate = "blank",
+    description?: string,
   ): Promise<{ dto: ScriptDto; landed: number }> {
-    // 示例是带着参数定义的小工具：描述照抄示例的，新建后进编辑页改
+    // 示例是带着参数定义的小工具：描述默认照抄示例的，新建时自己填了就用自己填的
     const example = template === "example" ? exampleFor(languageId, i18n.global.t) : undefined;
     const dto = await createScript({
       name,
-      description: example ? i18n.global.t(`scripts.example.${example.id}.description`) : "",
+      description:
+        description?.trim() ||
+        (example ? i18n.global.t(`scripts.example.${example.id}.description`) : ""),
       body: templateBody(languageId, template),
       languageId,
       paramsSchema: example?.paramsSchema ?? [],
@@ -254,6 +258,13 @@ export const useScriptsStore = defineStore("scripts", () => {
   /** `.json` 当脚本包；代码文件按扩展名认语言，认不出时由调用方选好再传 `languageId` */
   async function importFile(path: string, languageId?: string) {
     const dto = await importScriptFile(path, languageId);
+    await refreshList();
+    return dto;
+  }
+
+  /** 粘贴的脚本包 JSON（导入对话框的「粘贴导入」） */
+  async function importContent(content: string) {
+    const dto = await importScriptContent(content);
     await refreshList();
     return dto;
   }
@@ -402,6 +413,7 @@ export const useScriptsStore = defineStore("scripts", () => {
     togglePin,
     duplicate,
     importFile,
+    importContent,
     rename,
     remove,
   };

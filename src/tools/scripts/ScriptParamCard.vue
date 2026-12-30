@@ -27,13 +27,19 @@ const props = withDefaults(
     invalid?: boolean;
     /** 就地显示的校验提示 */
     issue?: string;
+    /** key 的即时校验问题（与后端保存校验同一口径），显示在 key 输入框下 */
+    keyIssue?: string | null;
+    /** 语言的参数模块能给这个参数的取值写法：显示「插入到正文」 */
+    insertable?: boolean;
   }>(),
-  { editable: true, value: undefined, issue: undefined },
+  { editable: true, value: undefined, issue: undefined, keyIssue: null, insertable: false },
 );
 
 const emit = defineEmits<{
   toggle: [];
   remove: [];
+  /** 把这个参数在正文里的取值写法插到编辑器光标处（页面做） */
+  insert: [];
   "update:def": [partial: Partial<ScriptParamDef>];
   "update:value": [value: string];
 }>();
@@ -132,15 +138,29 @@ function onTypeChange(type: ScriptParamType) {
     </div>
 
     <div v-if="expanded && editable" class="def-editor">
-      <label class="field">
-        <span class="mini">key</span>
-        <AppInput
-          :model-value="def.key"
-          :placeholder="t('scripts.paramKey')"
-          :aria-label="t('scripts.paramKey')"
-          @update:model-value="emit('update:def', { key: $event.trim() })"
-        />
-      </label>
+      <div class="key-field" :class="{ invalid: keyIssue }">
+        <label class="field">
+          <span class="mini">key</span>
+          <AppInput
+            :model-value="def.key"
+            :placeholder="t('scripts.paramKey')"
+            :aria-label="t('scripts.paramKey')"
+            :aria-invalid="keyIssue ? 'true' : undefined"
+            @update:model-value="emit('update:def', { key: $event.trim() })"
+          />
+        </label>
+        <AppButton
+          v-if="insertable"
+          variant="ghost"
+          icon
+          class="insert"
+          :label="t('scripts.insertParamRef')"
+          @click="emit('insert')"
+        >
+          <AppIcon name="code" :size="14" />
+        </AppButton>
+      </div>
+      <p v-if="keyIssue" class="error" role="alert">{{ keyIssue }}</p>
       <label class="field">
         <span class="mini">{{ t("scripts.paramLabel") }}</span>
         <AppInput
@@ -262,11 +282,12 @@ function onTypeChange(type: ScriptParamType) {
             />
             <AppButton
               variant="ghost"
+              icon
               class="shrink"
-              :aria-label="t('scripts.remove')"
+              :label="t('scripts.remove')"
               @click="emit('update:def', { options: def.options.filter((_, i) => i !== index) })"
             >
-              ×
+              <AppIcon name="close" :size="14" />
             </AppButton>
           </li>
         </ul>
@@ -399,6 +420,33 @@ function onTypeChange(type: ScriptParamType) {
 .field > :deep(.app-select) {
   flex: 1;
   min-width: 0;
+}
+
+.key-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.key-field > .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.key-field .insert {
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: var(--space-1);
+}
+
+.key-field.invalid :deep(.app-input) {
+  border-color: var(--danger);
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-xs, 12px);
 }
 
 .mini {

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /** 脚本详情页顶栏：返回 / 模式切换 / 脚本名（点开切换脚本）与状态 / 生效运行时，右侧是终端、保存、运行。
- *  编辑模式多出拖出编辑器与配置入口；运行模式只留运行相关的东西。 */
+ *  编辑模式多出拖出编辑器与配置入口；运行模式只留运行相关的东西。
+ *  保存 / 运行 / 停止 / 切换脚本的快捷键在页面级处理（ScriptEditorPage），这里只在提示里写出来。 */
 
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
@@ -10,6 +11,8 @@ import AppIcon from "@/components/common/AppIcon.vue";
 import AppSegmented from "@/components/common/AppSegmented.vue";
 import type { DetailMode } from "@/tools/scripts/viewMode";
 import ScriptSwitcher from "@/tools/scripts/ScriptSwitcher.vue";
+import { keyHint } from "@/utils/keyHint";
+import { vTip } from "@/components/common/tooltip";
 
 withDefaults(
   defineProps<{
@@ -49,6 +52,13 @@ const modeOptions = computed<{ value: DetailMode; label: string }[]>(() => [
   { value: "run", label: t("scripts.modeRun") },
   { value: "edit", label: t("scripts.modeEdit") },
 ]);
+
+const switcher = ref<InstanceType<typeof ScriptSwitcher> | null>(null);
+
+/** 页面级 Ctrl+P */
+defineExpose({
+  openSwitcher: () => switcher.value?.open(),
+});
 </script>
 
 <template>
@@ -73,12 +83,22 @@ const modeOptions = computed<{ value: DetailMode; label: string }[]>(() => [
       :label="t('scripts.modeSwitch')"
       @update:model-value="emit('update:mode', $event)"
     />
-    <ScriptSwitcher :script-id="scriptId" :name="name" @switch="emit('switch', $event)" />
+    <ScriptSwitcher
+      ref="switcher"
+      :script-id="scriptId"
+      :name="name"
+      @switch="emit('switch', $event)"
+    />
     <span v-if="statusText" class="status" :class="{ dirty }">
       <i v-if="dirty" class="dot" aria-hidden="true" />
       {{ statusText }}
     </span>
-    <span v-if="runtimeLabel !== undefined" class="runtime" :class="{ missing: !runtimeLabel }">
+    <span
+      v-if="runtimeLabel !== undefined"
+      class="runtime"
+      :class="{ missing: !runtimeLabel }"
+      v-tip="runtimeLabel || t('scripts.runtimeMissing')"
+    >
       {{ runtimeLabel || t("scripts.runtimeMissing") }}
     </span>
     <div class="spacer" />
@@ -87,14 +107,30 @@ const modeOptions = computed<{ value: DetailMode; label: string }[]>(() => [
       <AppButton variant="ghost" icon :label="t('scripts.openConfig')" @click="emit('config')">
         <AppIcon name="gear" />
       </AppButton>
-      <AppButton variant="ghost" :disabled="saving || !dirty" @click="emit('save')">
+      <AppButton
+        variant="ghost"
+        :label="keyHint(t('scripts.save'), 'Ctrl+S')"
+        :disabled="saving || !dirty"
+        @click="emit('save')"
+      >
         {{ t("scripts.save") }}
       </AppButton>
     </template>
-    <AppButton v-if="!running" variant="primary" :disabled="saving" @click="emit('run')">
+    <AppButton
+      v-if="!running"
+      variant="primary"
+      :label="keyHint(t('scripts.run'), 'F5 / Ctrl+Enter')"
+      :disabled="saving"
+      @click="emit('run')"
+    >
       {{ t("scripts.run") }}
     </AppButton>
-    <AppButton v-else variant="primary" @click="emit('cancel')">
+    <AppButton
+      v-else
+      variant="primary"
+      :label="keyHint(t('scripts.cancelRun'), 'Shift+F5')"
+      @click="emit('cancel')"
+    >
       {{ t("scripts.cancelRun") }}
     </AppButton>
   </header>

@@ -65,6 +65,11 @@ export function importScriptFile(path: string, languageId?: string): Promise<Scr
   return invoke<ScriptDto>("import_script_file", { path, languageId: languageId ?? null });
 }
 
+/** 粘贴导入：正文就是脚本包 JSON，校验与 `.json` 文件导入同一条路。 */
+export function importScriptContent(content: string): Promise<ScriptDto> {
+  return invoke<ScriptDto>("import_script_content", { content });
+}
+
 /** 脚本的实际运行环境（与运行同一条 cwd / 运行时解析链）。没有可用运行时不报错，
  *  runtimeId 为空，点运行才报。
  *  ensureCwd：开终端前置 true（PTY 不接受不存在的目录）；只为显示生效环境时保持 false。 */

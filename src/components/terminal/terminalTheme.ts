@@ -1,5 +1,5 @@
 /** xterm 主题：背景/前景/光标取自 design tokens（随 data-scheme 切换），
- *  ANSI 16 色用与应用配色同族的固定色板（亮暗各一套）。 */
+ *  ANSI 16 色用与应用配色同族的固定色板（亮暗各一套）；脚本日志的 ANSI 着色也用这一套（ansiPalette）。 */
 
 import type { Terminal } from "@xterm/xterm";
 
@@ -7,19 +7,28 @@ import type { ColorScheme } from "@/api/types";
 
 type ITheme = NonNullable<ConstructorParameters<typeof Terminal>[0]>["theme"];
 
-/** 读取根元素上的 CSS token（运行时取值，随主题切换刷新）。 */
-function token(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
+type AnsiColorName =
+  | "black"
+  | "red"
+  | "green"
+  | "yellow"
+  | "blue"
+  | "magenta"
+  | "cyan"
+  | "white"
+  | "brightBlack"
+  | "brightRed"
+  | "brightGreen"
+  | "brightYellow"
+  | "brightBlue"
+  | "brightMagenta"
+  | "brightCyan"
+  | "brightWhite";
 
-function palette(scheme: ColorScheme): ITheme {
+/** ANSI 16 色（键名与 xterm 主题一致）。终端与脚本日志共用，改色只改这里 */
+export function ansiPalette(scheme: ColorScheme): Record<AnsiColorName, string> {
   if (scheme === "dark") {
     return {
-      background: token("--terminal-bg"),
-      foreground: token("--text"),
-      cursor: token("--accent"),
-      cursorAccent: token("--on-accent"),
-      selectionBackground: `${token("--accent")}55`,
       black: "#1e293b",
       red: "#f87171",
       green: "#4ade80",
@@ -39,11 +48,6 @@ function palette(scheme: ColorScheme): ITheme {
     };
   }
   return {
-    background: token("--terminal-bg"),
-    foreground: token("--text"),
-    cursor: token("--accent"),
-    cursorAccent: token("--on-accent"),
-    selectionBackground: `${token("--accent")}44`,
     black: "#0f172a",
     red: "#dc2626",
     green: "#16a34a",
@@ -61,6 +65,22 @@ function palette(scheme: ColorScheme): ITheme {
     brightMagenta: "#be185d",
     brightCyan: "#0e7490",
     brightWhite: "#0f172a",
+  };
+}
+
+/** 读取根元素上的 CSS token（运行时取值，随主题切换刷新）。 */
+function token(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function palette(scheme: ColorScheme): ITheme {
+  return {
+    background: token("--terminal-bg"),
+    foreground: token("--text"),
+    cursor: token("--accent"),
+    cursorAccent: token("--on-accent"),
+    selectionBackground: `${token("--accent")}${scheme === "dark" ? "55" : "44"}`,
+    ...ansiPalette(scheme),
   };
 }
 

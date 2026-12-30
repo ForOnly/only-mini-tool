@@ -153,9 +153,11 @@ onMounted(() => {
           @update:duplicates="(keys) => (envDuplicateKeys = keys)"
         />
       </div>
-      <AppButton variant="primary" :disabled="busy" @click="onSave">
-        {{ t("scripts.saveSettings") }}
-      </AppButton>
+      <div>
+        <AppButton variant="primary" :disabled="busy" @click="onSave">
+          {{ t("scripts.saveSettings") }}
+        </AppButton>
+      </div>
     </section>
 
     <ScriptLanguageSection />
@@ -198,7 +200,8 @@ onMounted(() => {
 }
 
 .section h2 {
-  font-size: var(--text-lg);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-title);
 }
 
 .block {

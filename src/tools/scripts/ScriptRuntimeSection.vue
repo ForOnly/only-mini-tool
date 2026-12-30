@@ -33,6 +33,7 @@ import { joinArgs } from "@/tools/scripts/runtimeArgs";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import { formatUtcShort } from "@/utils/dateTime";
 import { formatAppError } from "@/utils/error";
+import { vTip } from "@/components/common/tooltip";
 
 const props = defineProps<{
   /** 表单里当前的默认 workspace（未保存的值也算）：运行时终端的 cwd */
@@ -61,6 +62,8 @@ const editing = ref(false);
 /** 表单数据；关闭后留着，下次打开时替换 */
 const form = ref<RuntimeForm | null>(null);
 const probing = ref(false);
+/** 正在跑行内「测试」的运行时；非空时所有行的「测试」都禁用，避免并发探测互相刷掉结果 */
+const rowProbingId = ref<number | null>(null);
 /** 「测试」的序号：要测的命令变了、弹窗关了或换了表单，还在路上的结果就作废 */
 let probeSeq = 0;
 /** 「测试」通过时的版本文字；失败的原因显示在弹窗按钮区上方 */
@@ -275,6 +278,7 @@ async function confirmDelete() {
 
 /** 行内「测试」：跑这条运行时保存着的程序，结果记在这条运行时上（成没成都刷新列表） */
 async function onProbeRow(rt: RuntimeDto) {
+  rowProbingId.value = rt.id;
   try {
     const version = await probeRuntime(rt.languageId, rt.program, joinArgs(rt.args), rt.id);
     success(t("scripts.runtimeUsable", { name: rt.name, version }));
@@ -282,6 +286,7 @@ async function onProbeRow(rt: RuntimeDto) {
     report(err);
   } finally {
     await refreshRuntimes().catch(report);
+    rowProbingId.value = null;
   }
 }
 
@@ -435,7 +440,7 @@ onBeforeUnmount(() => {
               v-if="health"
               class="health"
               :class="health.ok ? 'ok' : 'bad'"
-              :title="health.text"
+              v-tip="health.text"
             >
               {{ health.text }}
             </span>
@@ -446,7 +451,12 @@ onBeforeUnmount(() => {
           <AppButton v-if="!rt.isDefault" variant="ghost" type="button" @click="onSetDefault(rt)">
             {{ t("scripts.runtimeSetDefault") }}
           </AppButton>
-          <AppButton variant="ghost" type="button" @click="onProbeRow(rt)">
+          <AppButton
+            variant="ghost"
+            type="button"
+            :disabled="rowProbingId !== null"
+            @click="onProbeRow(rt)"
+          >
             {{ t("scripts.runtimeTest") }}
           </AppButton>
           <AppButton variant="ghost" type="button" @click="openTerminal(rt)">
@@ -485,7 +495,7 @@ onBeforeUnmount(() => {
               <span v-if="item.runtimeId != null" class="tag">
                 {{ t("scripts.runtimeDetectedRegistered") }}
               </span>
-              <span v-else-if="item.error" class="health bad" :title="item.error">
+              <span v-else-if="item.error" class="health bad" v-tip="item.error">
                 {{ t("scripts.runtimeDetectedFailed") }}
               </span>
             </label>
@@ -648,7 +658,8 @@ onBeforeUnmount(() => {
 }
 
 .section h2 {
-  font-size: var(--text-lg);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-title);
 }
 
 .group h3 {

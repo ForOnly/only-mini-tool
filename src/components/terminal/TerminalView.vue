@@ -48,6 +48,9 @@ const { ensureSession, markExited, reapSession, scheduleExitCleanup, disposeSess
 
 const host = ref<HTMLDivElement | null>(null);
 const loadError = ref<string | null>(null);
+/** xterm 首开要等 chunk 加载；超过 150ms 才亮占位，快的时候不闪 */
+const booting = ref(false);
+let bootTimer: ReturnType<typeof setTimeout> | undefined;
 const exited = ref(false);
 const exitCode = ref<number | null>(null);
 /** 会话已被销毁（如拖出窗口后关闭）——与自然退出区分文案，可重建 */
@@ -217,6 +220,9 @@ async function boot() {
   exited.value = false;
   exitCode.value = null;
   sessionClosed.value = false;
+  bootTimer = setTimeout(() => {
+    booting.value = true;
+  }, 150);
   try {
     const bundle = await loadXterm();
     const terminal = new bundle.Terminal({
@@ -232,6 +238,8 @@ async function boot() {
     terminal.loadAddon(fitAddon);
     terminal.loadAddon(new bundle.WebLinksAddon());
     terminal.open(host.value);
+    clearTimeout(bootTimer);
+    booting.value = false;
     term = terminal;
     fit = fitAddon;
     selectionDisposable = terminal.onSelectionChange(() => {
@@ -270,6 +278,8 @@ async function boot() {
       console.error("[terminal] boot failed:", err);
       loadError.value = formatAppError(err, t);
     }
+    clearTimeout(bootTimer);
+    booting.value = false;
   }
 }
 
@@ -304,6 +314,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.clearTimeout(fitTimer);
+  clearTimeout(bootTimer);
   resizeObserver?.disconnect();
   resizeObserver = null;
   teardownTerm();
@@ -336,6 +347,10 @@ defineExpose({ focus, restart, isEnded });
     </div>
     <template v-else>
       <div ref="host" class="host" />
+      <div v-if="booting" class="boot">
+        <i class="ring" aria-hidden="true" />
+        {{ t("common.loading") }}
+      </div>
       <div v-if="exited || sessionClosed" class="overlay glass-scrim">
         <span class="overlay-text">{{
           sessionClosed
@@ -376,6 +391,32 @@ defineExpose({ focus, restart, isEnded });
 .host {
   flex: 1;
   min-height: 0;
+}
+
+.boot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.ring {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
+  border-top-color: var(--accent-text);
+  border-radius: 50%;
+  animation: terminal-spin 0.7s linear infinite;
+}
+
+@keyframes terminal-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .state {

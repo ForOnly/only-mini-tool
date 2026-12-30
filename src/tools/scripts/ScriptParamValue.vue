@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 参数值控件：按参数类型渲染（布尔勾选 / 下拉 / 路径带浏览 / 数字 / 多行文本 / 掩码输入）。
- *  说明显示在控件下方；校验没过时红框加一句原因。
+ *  说明显示在控件下方；校验没过时红框加一句原因。填过与默认值不同的值时，旁边给「恢复默认值」。
  *  展开与否都常显——改参数值、重跑是最高频的操作。 */
 
 import { computed } from "vue";
@@ -8,6 +8,7 @@ import { useI18n } from "vue-i18n";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import AppButton from "@/components/common/AppButton.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import type { ScriptParamDef } from "@/api/types";
@@ -31,7 +32,25 @@ const options = computed<AppSelectOption[]>(() =>
   (props.def.options ?? []).filter((opt) => opt.trim()).map((opt) => ({ value: opt, label: opt })),
 );
 
-const checked = computed(() => props.modelValue === "true" || props.modelValue === "1");
+/** 空值在运行时按默认值算（withSchemaDefaults）：没碰过的布尔参数要显示出默认值的状态 */
+const checked = computed(
+  () =>
+    props.modelValue === "true" ||
+    props.modelValue === "1" ||
+    (!props.modelValue && props.def.default === "true"),
+);
+
+/** 有默认值、且填了一个与它不同的值：清空就回到默认 */
+const canReset = computed(() => {
+  const fallback = props.def.default;
+  return (
+    fallback != null &&
+    fallback !== "" &&
+    props.modelValue != null &&
+    props.modelValue !== "" &&
+    props.modelValue !== fallback
+  );
+});
 
 const inputType = computed(() =>
   props.def.type === "number" ? "number" : props.def.type === "secret" ? "password" : "text",
@@ -98,6 +117,16 @@ async function pickPath() {
       :aria-invalid="invalid ? 'true' : undefined"
       @update:model-value="emit('update:modelValue', $event)"
     />
+    <AppButton
+      v-if="canReset"
+      variant="ghost"
+      icon
+      class="reset"
+      :label="t('scripts.paramResetDefault')"
+      @click="emit('update:modelValue', '')"
+    >
+      <AppIcon name="reset" :size="14" />
+    </AppButton>
     <p v-if="def.description" class="desc">{{ def.description }}</p>
     <p v-if="issue" class="error" role="alert">{{ issue }}</p>
   </div>
@@ -120,6 +149,13 @@ async function pickPath() {
 
 .shrink {
   flex-shrink: 0;
+}
+
+/* 图标钮贴着输入框，高度对齐；带 .param-value 提高特异性，压过 AppButton 自己的尺寸 */
+.param-value .reset {
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: var(--space-1);
 }
 
 .check {

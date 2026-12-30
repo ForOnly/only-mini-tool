@@ -282,6 +282,7 @@ pub fn run() {
             commands::duplicate_script,
             commands::export_script,
             commands::import_script_file,
+            commands::import_script_content,
             commands::resolve_script_env,
             commands::get_scripts_settings,
             commands::save_scripts_settings,

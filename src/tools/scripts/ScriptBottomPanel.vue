@@ -101,7 +101,16 @@ function showRunOutput(runId: string) {
   if (record) void showSnapshot(record);
 }
 
-defineExpose({ showRunOutput });
+const logPanel = ref<InstanceType<typeof ScriptLogPanel> | null>(null);
+const historyPane = ref<InstanceType<typeof ScriptRunHistoryPane> | null>(null);
+
+/** 页面级 Ctrl+F：焦点落在底栏里时，交给当前页签的搜索框 */
+function focusSearch() {
+  if (activeTab.value === "log") logPanel.value?.focusSearch();
+  else historyPane.value?.focusSearch();
+}
+
+defineExpose({ showRunOutput, focusSearch });
 
 watch(
   () => props.running,
@@ -126,6 +135,7 @@ const {
   atMax,
   onPointerDown,
   onKeydown,
+  reset,
 } = usePanelResize({
   storageKey: STORAGE_KEY,
   axis: "y",
@@ -152,9 +162,10 @@ const {
       :aria-label="t('scripts.logResize')"
       :aria-valuenow="height"
       :aria-valuemin="MIN_HEIGHT"
-      :aria-valuemax="MAX_HEIGHT"
+      :aria-valuemax="getMax()"
       @pointerdown="onPointerDown"
       @keydown="onKeydown"
+      @dblclick="reset"
     />
     <header class="head">
       <AppTabs
@@ -187,6 +198,7 @@ const {
     <div class="content">
       <ScriptLogPanel
         v-show="activeTab === 'log'"
+        ref="logPanel"
         :script-id="scriptId"
         :running="running"
         :file-name="fileName"
@@ -195,7 +207,9 @@ const {
       />
       <ScriptRunHistoryPane
         v-show="activeTab === 'history'"
+        ref="historyPane"
         :script-id="scriptId"
+        :script-name="fileName"
         :running="running"
         @rerun="(params) => emit('rerun', params)"
         @fill="(params) => emit('fillParams', params)"

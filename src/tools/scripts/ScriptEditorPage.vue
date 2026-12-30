@@ -4,7 +4,16 @@
  *  编辑模式是原来的布局：左栏（参数 / 配置 / 环境变量）+ 编辑器 + 底栏。 */
 
 import { storeToRefs } from "pinia";
-import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -12,7 +21,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import EnvRowsEditor, { type EnvRow } from "@/components/common/EnvRowsEditor.vue";
 import { terminalCreate, terminalDispose } from "@/api/terminal";
-import { resolveScriptEnv } from "@/api/scripts";
+import { getScriptsSettings, resolveScriptEnv } from "@/api/scripts";
 import type { ScriptDto, ScriptParamDef, ScriptRunEnv } from "@/api/types";
 import { useMessageStore } from "@/composables/messageStore";
 import { usePersistedRef } from "@/composables/usePersistedRef";
@@ -26,7 +35,8 @@ import ScriptEditorHeader from "@/tools/scripts/ScriptEditorHeader.vue";
 import ScriptParamList from "@/tools/scripts/ScriptParamList.vue";
 import ScriptSection from "@/tools/scripts/ScriptSection.vue";
 import { editorLanguageOf } from "@/tools/scripts/languages";
-import { formIssues } from "@/tools/scripts/paramValues";
+import { formIssues, keyIssues } from "@/tools/scripts/paramValues";
+import { paramRef } from "@/tools/scripts/paramRef";
 import { useScriptDocStore } from "@/tools/scripts/scriptDocStore";
 import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
@@ -35,8 +45,10 @@ import { type DetailMode, loadMode, saveMode } from "@/tools/scripts/viewMode";
 import { usePanelResize } from "@/tools/scripts/usePanelResize";
 
 const { t } = useI18n();
-const { success, error, report } = useMessageStore();
+const { success, error, info, report } = useMessageStore();
 const router = useRouter();
+const headerEl = ref<InstanceType<typeof ScriptEditorHeader> | null>(null);
+const editorEl = ref<InstanceType<typeof ScriptEditor> | null>(null);
 
 /** 左栏宽度：窄窗安全 clamp（min 不大于 max，避免挤爆 Monaco） */
 const LEFT_STORAGE_KEY = "scripts.leftPanelWidth";
@@ -65,6 +77,7 @@ const {
   onPointerDown: onLeftResizePointerDown,
   onKeydown: onLeftResizeKeydown,
   reclamp: reclampLeft,
+  reset: resetLeft,
 } = usePanelResize({
   storageKey: LEFT_STORAGE_KEY,
   axis: "x",
@@ -283,7 +296,12 @@ onActivated(() => {
 });
 
 onMounted(() => {
+  window.addEventListener("keydown", onPageKeydown);
   void enter();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onPageKeydown);
 });
 
 // 页面开着的时候启动器、托盘、活动面板又叫了这个脚本：路由不动、enter 不会再跑，靠序号接到请求。
@@ -333,7 +351,12 @@ function markParamIssues(): boolean {
 }
 
 async function onRun() {
-  if (!draft.value || running.value) return;
+  if (!draft.value) return;
+  // 顶栏按钮运行中已经是「取消」，但编辑器里的 Ctrl+Enter、F5 还会触发：说一声，别让人以为没反应
+  if (running.value) {
+    info(t("scripts.runAlreadyRunning"));
+    return;
+  }
   if (hasDuplicateEnvKeys()) return;
   try {
     if (markParamIssues()) return;
@@ -358,6 +381,43 @@ async function onCancel() {
     await cancel(draft.value.id);
   } catch (err) {
     report(err);
+  }
+}
+
+/** 页面级快捷键：焦点落在参数表单、底栏，或者哪儿都不在（刚进页面）时也管用，所以挂在 window 上。
+ *  编辑器里 Monaco 命中自己的键位（Ctrl+S、Ctrl+Enter）会阻止冒泡，到不了这里，不会触发两次。
+ *  对话框、下拉这些弹层挂在 body 下，那里面的按键不归页面管；舞台停用期间（回桌面、去设置）也不管。 */
+function onPageKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented || !pageActive.value || !draft.value) return;
+  const target = event.target;
+  if (target instanceof Node && target !== document.body && !pageEl.value?.contains(target)) return;
+  const ctrl = event.ctrlKey || event.metaKey;
+  const plain = ctrl && !event.shiftKey && !event.altKey;
+  if (plain && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    if (dirty.value && !saving.value) void onSave();
+  } else if (event.key === "F5") {
+    event.preventDefault();
+    if (event.shiftKey) {
+      if (running.value) void onCancel();
+    } else {
+      void onRun();
+    }
+  } else if (ctrl && event.key === "Enter") {
+    event.preventDefault();
+    void onRun();
+  } else if (plain && event.key.toLowerCase() === "p") {
+    event.preventDefault();
+    headerEl.value?.openSwitcher();
+  } else if (
+    plain &&
+    event.key.toLowerCase() === "f" &&
+    event.target instanceof Node &&
+    bottomPanel.value?.$el.contains(event.target)
+  ) {
+    // 焦点在底栏里才接管：交给当前页签的搜索框（编辑器里的 Ctrl+F 是 Monaco 自己的查找）
+    event.preventDefault();
+    bottomPanel.value.focusSearch();
   }
 }
 
@@ -498,6 +558,37 @@ function onSchemaUpdate(schema: ScriptParamDef[]) {
   pruneParamValues(schema);
 }
 
+/** 参数 key 的即时校验，规则与后端保存校验同一口径 */
+const paramKeyIssues = computed(() =>
+  keyIssues(
+    draft.value?.paramsSchema ?? [],
+    languageOf(draft.value?.languageId ?? "")?.paramsModule === "python",
+    t,
+  ),
+);
+
+/** 语言的参数模块能给取值写法时，参数卡上才有「插入到正文」 */
+const paramInsertable = computed(() => {
+  const kind = languageOf(draft.value?.languageId ?? "")?.paramsModule;
+  return kind != null && kind !== "none";
+});
+
+/** 参数卡「插入到正文」：按语言参数模块的写法插到编辑器光标处。批处理取值要带设置里的环境变量前缀 */
+async function insertParamRef(def: ScriptParamDef) {
+  const kind = languageOf(draft.value?.languageId ?? "")?.paramsModule ?? "none";
+  let envPrefix = "PARAM_";
+  if (kind === "batch") {
+    try {
+      envPrefix = (await getScriptsSettings()).envPrefix || "PARAM_";
+    } catch (err) {
+      report(err);
+      return;
+    }
+  }
+  const ref = paramRef(kind, def, envPrefix);
+  if (ref) editorEl.value?.insertAtCursor(ref);
+}
+
 /** 顶栏齿轮：展开配置段并滚到可见处 */
 function openConfig() {
   configOpen.value = true;
@@ -551,6 +642,7 @@ function discardAndSwitchMode() {
 <template>
   <div v-if="draft" ref="pageEl" class="editor-page">
     <ScriptEditorHeader
+      ref="headerEl"
       :script-id="draft.id"
       :name="draft.name"
       :mode="mode"
@@ -596,8 +688,11 @@ function discardAndSwitchMode() {
             :values="paramValues"
             :issues="paramIssues"
             :editable="mode === 'edit'"
+            :key-issues="paramKeyIssues"
+            :insertable="paramInsertable"
             @update:schema="onSchemaUpdate"
             @change="setParamValue"
+            @insert="insertParamRef"
           />
           <!-- 配置与环境变量是写脚本时才动的：运行模式只留参数表单 -->
           <template v-if="mode === 'edit'">
@@ -645,9 +740,11 @@ function discardAndSwitchMode() {
         :aria-valuemax="leftMax()"
         @pointerdown="onLeftResizePointerDown"
         @keydown="onLeftResizeKeydown"
+        @dblclick="resetLeft"
       />
       <section class="center">
         <ScriptEditor
+          ref="editorEl"
           :model-value="draft.body"
           :language="editorLanguage"
           :script-id="draft.id"

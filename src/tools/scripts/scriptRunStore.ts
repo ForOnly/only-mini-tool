@@ -24,10 +24,13 @@ const FLUSH_INTERVAL_MS = 30;
 /** 活动面板里「最近完成」保留的条数 */
 const RECENT_LIMIT = 20;
 
-/** 截到最近 limit 个字符；截断点劈开代理对时丢掉开头的孤立低代理 */
+/** 截到最近 limit 个字符。优先落在换行处：行首不会被劈开的转义序列和代理对，
+ *  日志区按行解 ANSI 时不会漏出半截颜色码；一行就超过 limit 的才硬切 */
 function tail(text: string, limit: number): string {
   if (text.length <= limit) return text;
-  const cut = text.slice(text.length - limit);
+  const hard = text.length - limit;
+  const boundary = Math.max(text.lastIndexOf("\n", hard), text.lastIndexOf("\r", hard));
+  const cut = boundary >= 0 ? text.slice(boundary + 1) : text.slice(hard);
   const first = cut.charCodeAt(0);
   return first >= 0xdc00 && first <= 0xdfff ? cut.slice(1) : cut;
 }
@@ -191,11 +194,15 @@ export const useScriptRunStore = defineStore("scriptRun", () => {
       historyLoaded.value = false;
     }
     historyScriptId.value = scriptId;
-    const rows = await listScriptRuns(scriptId);
-    // 请求期间又切了脚本：这份结果作废
-    if (historyScriptId.value !== scriptId) return;
-    history.value = rows;
-    historyLoaded.value = true;
+    try {
+      const rows = await listScriptRuns(scriptId);
+      // 请求期间又切了脚本：这份结果作废
+      if (historyScriptId.value !== scriptId) return;
+      history.value = rows;
+    } finally {
+      // 失败也要置位：错误由调用方报，面板不能一直停在「加载中」
+      if (historyScriptId.value === scriptId) historyLoaded.value = true;
+    }
   }
 
   async function removeHistory(id: number) {

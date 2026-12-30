@@ -1,21 +1,29 @@
 <script setup lang="ts">
 /** 运行日志内容：工具条 + 输出区。运行中显示流式预览，结束后以完整结果为准，
- *  或显示从历史里打开的那次输出；贴底时自动跟随新输出，用户上滚后不抢滚动。
+ *  或显示从历史里打开的那次输出；贴底时自动跟随新输出，用户上滚后不抢滚动，
+ *  右下角给「回到底部」。输出里的 ANSI 颜色解成样式片段渲染，复制 / 另存用剥离后的纯文本。
  *  面板高度/标签头由 ScriptBottomPanel 承担。 */
 
+import { storeToRefs } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { save } from "@tauri-apps/plugin-dialog";
 
 import type { OutputTruncation } from "@/api/types";
+import { copyTextToClipboard } from "@/api/clipboard";
 import { writeTextFile } from "@/api/files";
 import AppButton from "@/components/common/AppButton.vue";
 import AppIcon from "@/components/common/AppIcon.vue";
 import AppInput from "@/components/common/AppInput.vue";
+import { ansiPalette } from "@/components/terminal/terminalTheme";
+import { useAppearanceStore } from "@/composables/appearanceStore";
 import { useMessageStore } from "@/composables/messageStore";
 import { usePersistedRef } from "@/composables/usePersistedRef";
+import { ansiCssVars, type AnsiSpan, stripAnsi, styledLines } from "@/tools/scripts/ansi";
 import { formatRunTime } from "@/tools/scripts/runFormat";
 import { type RunSnapshot, useScriptRunStore } from "@/tools/scripts/scriptRunStore";
+import { keyHint } from "@/utils/keyHint";
+import { vTip } from "@/components/common/tooltip";
 
 const props = defineProps<{
   scriptId: number;
@@ -48,40 +56,60 @@ const command = computed(() => {
 });
 
 interface Line {
+  spans: AnsiSpan[];
+  /** 去掉样式后的整行文字：过滤、复制与超长输出的尾段用 */
   text: string;
   stderr: boolean;
   heading: boolean;
 }
 
-function linesOf(text: string, stderr: boolean): Line[] {
-  if (!text) return [];
-  const rows = text.split("\n");
-  if (rows[rows.length - 1] === "") rows.pop();
-  return rows.map((row) => ({ text: row, stderr, heading: false }));
+/** 16 色随明暗主题取值，与终端共用一套色板：以 --ansi-* 变量挂在根元素上，片段样式里引用 */
+const { appearance } = storeToRefs(useAppearanceStore());
+const ansiStyle = computed(() => ansiCssVars(ansiPalette(appearance.value?.resolved ?? "light")));
+
+/** 按输出源各自解析：搜索词变化时不用重新解 ANSI */
+const stdoutSpans = computed(() => styledLines(output.value.stdout));
+const stderrSpans = computed(() => styledLines(output.value.stderr));
+
+function linesOf(spans: AnsiSpan[][], stderr: boolean): Line[] {
+  return spans.map((parts) => ({
+    spans: parts,
+    text: parts.map((part) => part.text).join(""),
+    stderr,
+    heading: false,
+  }));
 }
 
 function heading(text: string): Line {
-  return { text, stderr: false, heading: true };
+  return { spans: [], text, stderr: false, heading: true };
 }
 
 /** 两路都有输出时各加一个标题行分开；只有一路时不用标题，颜色已经说明了是哪路 */
 const allLines = computed<Line[]>(() => {
-  const { stdout, stderr } = output.value;
-  const both = Boolean(stdout && stderr);
   const lines: Line[] = [];
-  if (stdout) {
+  const out = stdoutSpans.value;
+  const err = stderrSpans.value;
+  const both = out.length > 0 && err.length > 0;
+  if (out.length) {
     if (both) lines.push(heading(t("scripts.logStdout")));
-    lines.push(...linesOf(stdout, false));
+    lines.push(...linesOf(out, false));
   }
-  if (stderr) {
+  if (err.length) {
     if (both) lines.push(heading(""), heading(t("scripts.logStderr")));
-    lines.push(...linesOf(stderr, true));
+    lines.push(...linesOf(err, true));
   }
   return lines;
 });
 
 const searchOpen = ref(false);
 const query = ref("");
+// 面板常驻（v-show）：换个脚本就把搜索词清掉，别拿旧词去滤新脚本的输出
+watch(
+  () => props.scriptId,
+  () => {
+    query.value = "";
+  },
+);
 const needle = computed(() => query.value.trim().toLowerCase());
 
 const matched = computed(() =>
@@ -132,23 +160,34 @@ const truncationText = computed(() => {
   return notes.join(" ");
 });
 
-/** 把一行按搜索词切成命中的与没命中的片段 */
-function segments(text: string): { text: string; hit: boolean }[] {
+interface Part {
+  text: string;
+  hit: boolean;
+  css?: string;
+}
+
+/** 一行切成要渲染的片段：有搜索词时在每个样式片段内部按命中切分，颜色不丢 */
+function partsOf(line: Line): Part[] {
+  if (line.heading) return [{ text: line.text, hit: false }];
   const n = needle.value;
-  if (!n) return [{ text, hit: false }];
-  const lower = text.toLowerCase();
-  const parts: { text: string; hit: boolean }[] = [];
-  let from = 0;
-  for (;;) {
-    const at = lower.indexOf(n, from);
-    if (at < 0) {
-      parts.push({ text: text.slice(from), hit: false });
-      return parts;
+  if (!n) return line.spans.map((span) => ({ ...span, hit: false }));
+  const parts: Part[] = [];
+  for (const span of line.spans) {
+    const lower = span.text.toLowerCase();
+    let from = 0;
+    for (;;) {
+      const at = lower.indexOf(n, from);
+      if (at < 0) {
+        if (from < span.text.length)
+          parts.push({ text: span.text.slice(from), hit: false, css: span.css });
+        break;
+      }
+      if (at > from) parts.push({ text: span.text.slice(from, at), hit: false, css: span.css });
+      parts.push({ text: span.text.slice(at, at + n.length), hit: true, css: span.css });
+      from = at + n.length;
     }
-    if (at > from) parts.push({ text: text.slice(from, at), hit: false });
-    parts.push({ text: text.slice(at, at + n.length), hit: true });
-    from = at + n.length;
   }
+  return parts;
 }
 
 const wrap = usePersistedRef<boolean>("scripts.log.wrap", true);
@@ -158,15 +197,45 @@ function toggleSearch() {
   if (!searchOpen.value) query.value = "";
 }
 
+const searchEl = ref<{ $el?: HTMLInputElement } | null>(null);
+
+/** 页面级 Ctrl+F：打开搜索并把焦点交给搜索框 */
+async function focusSearch() {
+  searchOpen.value = true;
+  await nextTick();
+  searchEl.value?.$el?.focus();
+}
+
 const bodyEl = ref<HTMLElement | null>(null);
 const follow = ref(true);
+/** 上滚之后新来的行数：给「回到底部」按钮提示 */
+const unseen = ref(0);
 
 function onScroll() {
   const el = bodyEl.value;
-  if (el) {
-    follow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-  }
+  if (!el) return;
+  follow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  if (follow.value) unseen.value = 0;
 }
+
+watch(
+  () => allLines.value.length,
+  (count, prev) => {
+    // 只在运行中累计：结束时输出从预览换成完整结果，行数的突变不算「新输出」
+    if (!follow.value && props.running && count > prev) unseen.value += count - prev;
+  },
+);
+
+const showJump = computed(() => !follow.value && (props.running || unseen.value > 0));
+
+function jumpToBottom() {
+  follow.value = true;
+  unseen.value = 0;
+  const el = bodyEl.value;
+  if (el) el.scrollTop = el.scrollHeight;
+}
+
+defineExpose({ focusSearch });
 
 watch(
   () => [output.value.stdout.length, output.value.stderr.length],
@@ -182,7 +251,9 @@ watch(
 watch(
   () => props.running,
   (isRunning) => {
-    if (isRunning) follow.value = true;
+    if (!isRunning) return;
+    follow.value = true;
+    unseen.value = 0;
   },
 );
 
@@ -191,35 +262,39 @@ watch(
   () => props.snapshot,
   async (snapshot) => {
     follow.value = true;
+    unseen.value = 0;
     await nextTick();
     const el = bodyEl.value;
     if (el) el.scrollTop = snapshot ? 0 : el.scrollHeight;
   },
 );
 
-/** 复制与另存用的正文：只有进程的输出，不带标题行 */
+/** 复制与另存用的正文：只有进程的输出，不带标题行和转义序列 */
 function rawText(): string {
   const { stdout, stderr } = output.value;
-  if (!stdout) return stderr;
-  return `${stdout}${stdout.endsWith("\n") ? "" : "\n"}${stderr}`;
+  const out = stripAnsi(stdout);
+  const err = stripAnsi(stderr);
+  if (!out) return err;
+  return `${out}${stdout.endsWith("\n") ? "" : "\n"}${err}`;
 }
 
 async function copyCommand() {
   if (!command.value) return;
   try {
-    await navigator.clipboard.writeText(command.value);
+    await copyTextToClipboard(command.value);
     success(t("scripts.commandCopied"));
-  } catch {
-    /* 剪贴板不可用时静默 */
+  } catch (err) {
+    report(err);
   }
 }
 
 async function copyOutput() {
+  if (!hasOutput.value) return;
   try {
-    await navigator.clipboard.writeText(rawText());
+    await copyTextToClipboard(rawText());
     success(t("scripts.outputCopied"));
-  } catch {
-    /* 剪贴板不可用时静默 */
+  } catch (err) {
+    report(err);
   }
 }
 
@@ -239,7 +314,7 @@ async function saveOutput() {
 </script>
 
 <template>
-  <div class="log-body">
+  <div class="log-body" :style="ansiStyle">
     <div class="toolbar">
       <template v-if="snapshot">
         <span class="snapshot-note">
@@ -249,27 +324,30 @@ async function saveOutput() {
           {{ t("scripts.snapshotBack") }}
         </AppButton>
       </template>
-      <template v-else>
+      <!-- 运行中没有等效命令（结束后才有）：这一组先不占位 -->
+      <template v-else-if="command">
         <span class="command-label">{{ t("scripts.commandLabel") }}</span>
-        <code class="command-text" :title="command">{{ command }}</code>
-        <AppButton variant="ghost" type="button" :disabled="!command" @click="copyCommand">
+        <code class="command-text" v-tip="command">{{ command }}</code>
+        <AppButton variant="ghost" type="button" @click="copyCommand">
           {{ t("scripts.copyCommand") }}
         </AppButton>
       </template>
       <span class="spacer" />
       <AppInput
         v-if="searchOpen"
+        ref="searchEl"
         v-model="query"
         class="search"
         type="text"
         :placeholder="t('scripts.logSearchPlaceholder')"
-        :aria-label="t('scripts.logSearch')"
+        :aria-label="keyHint(t('scripts.logSearch'), 'Ctrl+F')"
+        @keydown.esc.prevent="toggleSearch"
       />
       <AppButton
         variant="ghost"
         icon
         type="button"
-        :label="t('scripts.logSearch')"
+        :label="keyHint(t('scripts.logSearch'), 'Ctrl+F')"
         :aria-pressed="searchOpen"
         :class="{ active: searchOpen }"
         @click="toggleSearch"
@@ -326,8 +404,9 @@ async function saveOutput() {
           class="line"
           :class="{ stderr: line.stderr, heading: line.heading }"
         >
-          <template v-for="(part, partIndex) in segments(line.text)" :key="partIndex">
-            <mark v-if="part.hit">{{ part.text }}</mark>
+          <template v-for="(part, partIndex) in partsOf(line)" :key="partIndex">
+            <mark v-if="part.hit" :style="part.css">{{ part.text }}</mark>
+            <span v-else-if="part.css" :style="part.css">{{ part.text }}</span>
             <template v-else>{{ part.text }}</template>
           </template>
         </div>
@@ -336,11 +415,16 @@ async function saveOutput() {
       </template>
       <template v-else>{{ placeholder }}</template>
     </div>
+    <AppButton v-if="showJump" class="jump" variant="ghost" type="button" @click="jumpToBottom">
+      <AppIcon name="chevronDown" :size="14" />
+      {{ unseen > 0 ? t("scripts.logNewLines", { count: unseen }) : t("scripts.logJumpBottom") }}
+    </AppButton>
   </div>
 </template>
 
 <style scoped>
 .log-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -445,5 +529,19 @@ mark {
   color: inherit;
   background: color-mix(in srgb, var(--warning) 45%, transparent);
   border-radius: 3px;
+}
+
+/* 浮在输出区右下角；选择器带上 .log-body 是为了压过 AppButton 自己的 position: relative */
+.log-body .jump {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-2);
+  min-height: 26px;
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs, 12px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-shadow: var(--shadow-menu);
 }
 </style>

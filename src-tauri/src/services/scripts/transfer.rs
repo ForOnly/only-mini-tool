@@ -108,6 +108,18 @@ impl ScriptsService {
         }
     }
 
+    /// 粘贴导入：正文就是脚本包 JSON，与 `.json` 文件走同一条校验与落库路径。
+    /// 大小上限与文件导入一致——命令在主线程同步跑。
+    pub fn import_text(db: &Database, text: &str) -> Result<ScriptDto, AppError> {
+        if text.len() > MAX_IMPORT_BYTES {
+            return Err(AppError::coded(
+                "scripts.import_too_large",
+                text.len().to_string(),
+            ));
+        }
+        Self::import_package(db, text.trim_start_matches('\u{feff}'))
+    }
+
     fn import_package(db: &Database, text: &str) -> Result<ScriptDto, AppError> {
         let package: ScriptPackage = serde_json::from_str(text)
             .map_err(|e| AppError::coded("scripts.import_invalid", e.to_string()))?;
@@ -421,6 +433,25 @@ mod tests {
         assert_eq!(
             code_of(ScriptsService::import_file(&db, &missing, None)),
             "scripts.import_unreadable"
+        );
+    }
+
+    #[test]
+    fn pasted_package_text_imports_like_a_json_file() {
+        let (_dir, db) = test_db();
+        let package = r#"{"format":"only-mini-tool/script","version":1,"name":"pasted","description":"","language":{"id":"python","definition":null},"paramsSchema":[],"env":{},"body":"print(1)"}"#;
+        let imported =
+            ScriptsService::import_text(&db, &format!("\u{feff}{package}")).expect("import");
+        assert_eq!(imported.name, "pasted");
+        assert_eq!(imported.body, "print(1)");
+        assert_eq!(
+            code_of(ScriptsService::import_text(&db, "{ not json")),
+            "scripts.import_invalid"
+        );
+        let big = "x".repeat(MAX_IMPORT_BYTES + 1);
+        assert_eq!(
+            code_of(ScriptsService::import_text(&db, &big)),
+            "scripts.import_too_large"
         );
     }
 

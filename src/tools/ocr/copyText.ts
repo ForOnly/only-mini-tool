@@ -1,10 +1,5 @@
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-
-/** 将文本写入系统剪贴板。走 tauri 插件而不是 navigator.clipboard：后者要求调用方文档有焦点，
- *  焦点在结果浮层上时主窗口里复制会直接报 Document is not focused。 */
-export async function copyTextToClipboard(text: string): Promise<void> {
-  await writeText(text);
-}
+// 复制到剪贴板挪到了 api/clipboard（脚本日志、运行历史也用它），这里留个出口给既有的引用
+export { copyTextToClipboard } from "@/api/clipboard";
 
 /** 从 PasteEvent 的 clipboardData 提取第一张图片。 */
 export function extractClipboardImageBlob(data: DataTransfer | null): Blob | null {

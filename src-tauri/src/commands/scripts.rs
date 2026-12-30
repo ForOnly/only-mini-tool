@@ -132,6 +132,19 @@ pub fn import_script_file(
     Ok(created)
 }
 
+/// 粘贴导入：`content` 是脚本包 JSON 的正文（不落文件），校验与 `.json` 文件导入同一条路。
+#[tauri::command]
+pub fn import_script_content(
+    app: AppHandle,
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    content: String,
+) -> Result<ScriptDto, AppError> {
+    let created = ScriptsService::import_text(&state.db, &content)?;
+    notify_script_changed(&app, &window, created.id);
+    Ok(created)
+}
+
 /// 脚本增删改后广播，供其他窗口刷新（origin = 发起变更的窗口）。
 fn notify_script_changed(app: &AppHandle, window: &tauri::Window, script_id: i64) {
     events::emit(

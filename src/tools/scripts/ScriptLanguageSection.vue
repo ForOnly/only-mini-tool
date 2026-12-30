@@ -393,13 +393,16 @@ onMounted(() => {
           </AppField>
         </div>
         <AppField compact :label="t('scripts.langProbe')" :hint="t('scripts.langProbeHint')">
-          <textarea
-            v-model="form.probe"
-            class="area"
-            rows="2"
-            spellcheck="false"
-            :disabled="busy"
-          />
+          <template #default="{ controlId }">
+            <textarea
+              :id="controlId"
+              v-model="form.probe"
+              class="area"
+              rows="2"
+              spellcheck="false"
+              :disabled="busy"
+            />
+          </template>
         </AppField>
 
         <AppButton
@@ -435,13 +438,16 @@ onMounted(() => {
             {{ t("scripts.langBom") }}
           </label>
           <AppField compact :label="t('scripts.langPrelude')" :hint="t('scripts.langPreludeHint')">
-            <textarea
-              v-model="form.prelude"
-              class="area"
-              rows="2"
-              spellcheck="false"
-              :disabled="busy"
-            />
+            <template #default="{ controlId }">
+              <textarea
+                :id="controlId"
+                v-model="form.prelude"
+                class="area"
+                rows="2"
+                spellcheck="false"
+                :disabled="busy"
+              />
+            </template>
           </AppField>
           <AppField compact :label="t('scripts.langEnv')" :hint="t('scripts.langEnvHint')">
             <EnvRowsEditor
@@ -527,7 +533,8 @@ onMounted(() => {
 .section h2 {
   margin: 0;
   color: var(--text);
-  font-size: var(--text-lg);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-title);
 }
 
 .hint {

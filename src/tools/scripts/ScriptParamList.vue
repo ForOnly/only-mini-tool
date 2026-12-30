@@ -19,13 +19,18 @@ const props = withDefaults(
     issues: Map<string, string>;
     /** 能不能改定义；运行模式只填值 */
     editable?: boolean;
+    /** key 的即时校验问题，与 schema 同序（paramValues.keyIssues） */
+    keyIssues?: (string | null)[];
+    /** 语言的参数模块能给出取值写法：卡片上显示「插入到正文」 */
+    insertable?: boolean;
   }>(),
-  { editable: true },
+  { editable: true, keyIssues: undefined, insertable: false },
 );
 
 const emit = defineEmits<{
   "update:schema": [schema: ScriptParamDef[]];
   change: [key: string, value: string];
+  insert: [def: ScriptParamDef];
 }>();
 
 const { t } = useI18n();
@@ -85,8 +90,11 @@ function removeParam(index: number) {
       :value="values[def.key]"
       :invalid="issues.has(def.key)"
       :issue="issues.get(def.key)"
+      :key-issue="keyIssues?.[index] ?? null"
+      :insertable="insertable"
       @toggle="toggleParam(index)"
       @remove="removeParam(index)"
+      @insert="emit('insert', def)"
       @update:def="
         (partial) =>
           emit(

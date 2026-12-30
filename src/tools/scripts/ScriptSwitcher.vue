@@ -11,6 +11,8 @@ import AppIcon from "@/components/common/AppIcon.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import { languageLabel } from "@/tools/scripts/languages";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
+import { keyHint } from "@/utils/keyHint";
+import { vTip } from "@/components/common/tooltip";
 
 const props = defineProps<{
   scriptId: number;
@@ -55,6 +57,13 @@ function pick(id: number) {
   open.value = false;
 }
 
+/** 页面级 Ctrl+P 打开切换器 */
+defineExpose({
+  open: () => {
+    open.value = true;
+  },
+});
+
 /** 搜索框里 ↑↓ / Home / End 挪高亮，Enter 选中；Esc 由 Popover 自己收 */
 function onSearchKeydown(event: KeyboardEvent) {
   const count = items.value.length;
@@ -91,8 +100,8 @@ function onSearchKeydown(event: KeyboardEvent) {
       <button
         type="button"
         class="switcher"
-        :title="t('scripts.switchScript')"
-        :aria-label="t('scripts.switchScript')"
+        v-tip="keyHint(t('scripts.switchScript'), 'Ctrl+P')"
+        :aria-label="`${name} · ${t('scripts.switchScript')}`"
         aria-haspopup="listbox"
       >
         <span class="name">{{ name }}</span>
@@ -132,7 +141,7 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="item"
               :class="{ active: index === active, current: item.id === scriptId }"
-              :title="item.description || item.name"
+              v-tip="item.description || item.name"
               @mouseenter="active = index"
               @click="pick(item.id)"
             >
@@ -269,5 +278,41 @@ function onSearchKeydown(event: KeyboardEvent) {
   border: 1px solid var(--glass-control-border);
   border-radius: calc(var(--radius) - 2px);
   box-shadow: var(--glass-edge-shadow), var(--shadow-menu);
+  /* 定位在外层包裹层上，这里的位移动画不与它打架；进出场与右键菜单同一套 */
+  animation: pop-enter var(--motion-fast) both;
+}
+
+.content[data-state="closed"] {
+  animation: pop-out var(--motion-fast) both;
+}
+
+@keyframes pop-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-enter-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+:root[data-motion="off"] .content {
+  animation-name: pop-enter-fade;
 }
 </style>

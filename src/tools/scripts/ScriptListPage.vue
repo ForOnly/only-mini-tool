@@ -29,10 +29,12 @@ import {
   type ScriptTemplate,
 } from "@/tools/scripts/languages";
 import { formatRunTime, runStatusLabel } from "@/tools/scripts/runFormat";
+import { scriptFileStem } from "@/tools/scripts/fileNames";
 import ScriptImportDialog from "@/tools/scripts/ScriptImportDialog.vue";
 import { useScriptRunStore } from "@/tools/scripts/scriptRunStore";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import { formatAppError, getErrorCode } from "@/utils/error";
+import { vTip } from "@/components/common/tooltip";
 
 const { t } = useI18n();
 const { success, report } = useMessageStore();
@@ -42,12 +44,13 @@ const { list, listLoaded, languages, query } = storeToRefs(store);
 // 搜索后的列表；搜索词记在 store 里，从编辑页回来还在
 const { filteredList: items } = storeToRefs(store);
 const { refreshList, refreshLanguages, createNew, rename, remove, openEditor, languageOf } = store;
-const { requestRun, togglePin, duplicate, importFile, takeListAction } = store;
+const { requestRun, togglePin, duplicate, importFile, importContent, takeListAction } = store;
 const { pendingListAction } = storeToRefs(store);
 const runStore = useScriptRunStore();
 
 const createOpen = ref(false);
 const createName = ref("");
+const createDescription = ref("");
 const createLanguage = ref("");
 const createTemplate = ref<ScriptTemplate>("blank");
 const createError = ref("");
@@ -163,9 +166,18 @@ onMounted(() => {
 
 onUnmounted(unbindDrop);
 
+/** 搜索词记在 store 里：清空后焦点留在输入框，接着打字 */
+const searchEl = ref<{ $el?: HTMLInputElement } | null>(null);
+
+function clearSearch() {
+  query.value = "";
+  searchEl.value?.$el?.focus();
+}
+
 /** `template` 省略时用当前语言的第一个模板；当前语言没有这种模板（如示例）就换一种有的 */
 function startCreate(template?: ScriptTemplate) {
   createName.value = "";
+  createDescription.value = "";
   createError.value = "";
   if (template && !templatesFor(createLanguage.value).includes(template)) {
     const language = languages.value.find((def) => templatesFor(def.id).includes(template));
@@ -184,7 +196,12 @@ async function confirmCreate() {
   }
   creating.value = true;
   try {
-    const { landed } = await createNew(name, createLanguage.value, createTemplate.value);
+    const { landed } = await createNew(
+      name,
+      createLanguage.value,
+      createTemplate.value,
+      createDescription.value,
+    );
     success(t("scripts.created"));
     createOpen.value = false;
     await router.push({ name: "page:scripts.editor", params: { scriptId: landed } });
@@ -327,7 +344,7 @@ async function confirmExport() {
   try {
     const item = list.value.find((entry) => entry.id === id);
     const path = await save({
-      defaultPath: `${packageFileName(item?.name ?? "script")}.json`,
+      defaultPath: `${scriptFileStem(item?.name ?? "script")}.json`,
       filters: [{ name: t("scripts.exportFilter"), extensions: ["json"] }],
     });
     if (typeof path !== "string") return;
@@ -336,12 +353,6 @@ async function confirmExport() {
   } catch (err) {
     report(err);
   }
-}
-
-/** 脚本名直接当文件名：换掉 Windows 路径里不能用的字符 */
-function packageFileName(name: string): string {
-  const cleaned = name.replace(/[\\/:*?"<>|]/g, "_").trim();
-  return cleaned || "script";
 }
 
 // 导入：.json 当脚本包，代码文件按扩展名认语言。按钮先弹模板说明，「选择文件…」才进选择器
@@ -359,6 +370,17 @@ async function pickImportFile() {
       filters: [{ name: t("scripts.importFilter"), extensions: importExtensions.value }],
     });
     if (typeof selected === "string") await importOne(selected);
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** 导入对话框里粘贴的脚本包：成功才关对话框；失败把错误报出来、对话框留着，改完再导 */
+async function importPasted(text: string) {
+  try {
+    const dto = await importContent(text);
+    importOpen.value = false;
+    success(t("scripts.imported", { name: dto.name }));
   } catch (err) {
     report(err);
   }
@@ -470,11 +492,23 @@ onActivated(() => {
       <div class="search">
         <AppIcon name="search" />
         <AppInput
+          ref="searchEl"
           :model-value="query"
           :placeholder="t('scripts.searchPlaceholder')"
           :aria-label="t('scripts.searchPlaceholder')"
           @update:model-value="query = $event"
+          @keydown.esc.prevent="clearSearch"
         />
+        <button
+          v-if="query"
+          type="button"
+          class="clear"
+          :aria-label="t('scripts.clearSearch')"
+          v-tip="t('scripts.clearSearch')"
+          @click="clearSearch"
+        >
+          <AppIcon name="close" :size="14" />
+        </button>
       </div>
       <AppButton variant="ghost" @click="importOpen = true">{{ t("scripts.import") }}</AppButton>
       <AppButton variant="primary" @click="startCreate()">{{ t("scripts.new") }}</AppButton>
@@ -502,7 +536,7 @@ onActivated(() => {
             <span v-if="extensionOf(item.languageId)" class="ext">
               .{{ extensionOf(item.languageId) }}
             </span>
-            <kbd v-if="item.hotkey" class="hotkey" :title="t('scripts.hotkeyBound')">
+            <kbd v-if="item.hotkey" class="hotkey" v-tip="t('scripts.hotkeyBound')">
               {{ hotkeyLabel(item.hotkey) }}
             </kbd>
           </span>
@@ -586,6 +620,15 @@ onActivated(() => {
         />
       </AppField>
       <p v-if="createError" class="field-error" role="alert">{{ createError }}</p>
+      <AppField :label="t('scripts.description')">
+        <AppInput
+          v-model="createDescription"
+          :placeholder="t('scripts.descriptionPlaceholder')"
+          :aria-label="t('scripts.description')"
+          :disabled="creating"
+          @keydown.enter.prevent="confirmCreate"
+        />
+      </AppField>
       <AppField :label="t('scripts.language')">
         <AppSelect
           v-model="createLanguage"
@@ -636,7 +679,12 @@ onActivated(() => {
       @cancel="deleteId = null"
     />
 
-    <ScriptImportDialog :open="importOpen" @pick="pickImportFile" @close="importOpen = false" />
+    <ScriptImportDialog
+      :open="importOpen"
+      @pick="pickImportFile"
+      @import-text="importPasted"
+      @close="importOpen = false"
+    />
 
     <AppConfirm
       :open="exportId != null"
@@ -715,6 +763,33 @@ onActivated(() => {
 .search > :deep(.app-input) {
   width: 240px;
   padding-left: calc(var(--space-2) * 2 + 16px);
+  padding-right: calc(var(--space-2) + 24px);
+}
+
+/* 清空钮浮在输入框右端，不占头部本就紧张的宽度 */
+.search > .clear {
+  position: absolute;
+  right: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: calc(var(--radius) - 4px);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.search > .clear:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.search > .clear:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .empty-wrap {
@@ -753,6 +828,9 @@ onActivated(() => {
   border-radius: var(--radius);
   box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
   overflow: hidden;
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-fast);
 }
 
 /* 悬停提亮整张卡片，与启动器卡片同一套；只染 .main 的话它止于操作区左侧，卡片会分截 */

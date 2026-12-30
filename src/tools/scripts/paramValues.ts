@@ -85,3 +85,71 @@ export function formIssues(
   }
   return issues;
 }
+
+const PARAM_KEY_MAX_LEN = 64;
+const PARAM_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Python 关键字：参数模块是 Python dataclass 时字段名不能是它们（与后端 params/python.rs 同一张表） */
+const PYTHON_KEYWORDS = new Set([
+  "False",
+  "None",
+  "True",
+  "and",
+  "as",
+  "assert",
+  "async",
+  "await",
+  "break",
+  "class",
+  "continue",
+  "def",
+  "del",
+  "elif",
+  "else",
+  "except",
+  "finally",
+  "for",
+  "from",
+  "global",
+  "if",
+  "import",
+  "in",
+  "is",
+  "lambda",
+  "nonlocal",
+  "not",
+  "or",
+  "pass",
+  "raise",
+  "return",
+  "try",
+  "while",
+  "with",
+  "yield",
+]);
+
+/** 参数 key 的即时校验：按 schema 顺序给出问题文案，没有问题的是 null。
+ *  规则与后端保存校验同一口径（services/scripts/validate.rs），改完 key 不用点保存就知道会不会被拒；
+ *  重复的 key 每一处都标出来。 */
+export function keyIssues(
+  schema: ScriptParamDef[],
+  pythonModule: boolean,
+  t: ErrorTranslate,
+): (string | null)[] {
+  const counts = new Map<string, number>();
+  for (const def of schema) {
+    const key = def.key.trim();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return schema.map((def) => {
+    const key = def.key.trim();
+    if (!key) return t("errors.scripts.param_key_required", {});
+    if (key.length > PARAM_KEY_MAX_LEN || !PARAM_KEY_PATTERN.test(key)) {
+      return t("errors.scripts.param_key_invalid", { detail: key });
+    }
+    if (pythonModule && PYTHON_KEYWORDS.has(key)) {
+      return t("errors.scripts.param_key_python_keyword", { detail: key });
+    }
+    if ((counts.get(key) ?? 0) > 1) return t("errors.scripts.param_key_duplicate", { detail: key });
+    return null;
+  });
+}
