@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import { openDevtools } from "@/api/debug";
 import { clearAppLog, getLogsDir, openLogsDir, readAppLog } from "@/api/logs";
 import AppButton from "@/components/common/AppButton.vue";
+import AppConfirm from "@/components/common/AppConfirm.vue";
 import { useDebugStore } from "@/composables/debugStore";
 import { useMessageStore } from "@/composables/messageStore";
 import { formatAppError } from "@/utils/error";
@@ -19,6 +20,7 @@ const logText = ref("");
 const logsPath = ref("");
 const debugHint = ref<string | null>(null);
 const busy = ref(false);
+const confirmClear = ref(false);
 
 function report(err: unknown) {
   error(formatAppError(err, t));
@@ -63,6 +65,7 @@ async function refreshLogs() {
 }
 
 async function onClearLogs() {
+  confirmClear.value = false;
   if (!debugEnabled.value) {
     return;
   }
@@ -99,6 +102,7 @@ async function onOpenDevtools() {
 
 <template>
   <div class="debug-section glass">
+    <h2>{{ t("settings.section.debug") }}</h2>
     <label class="field check">
       <input type="checkbox" :checked="debugEnabled" @change="onDebugToggle" />
       <span>{{ t("settings.debugEnable") }}</span>
@@ -107,7 +111,7 @@ async function onOpenDevtools() {
 
     <div v-if="debugEnabled" class="debug-panel">
       <div class="debug-head">
-        <h2>{{ t("settings.logsTitle") }}</h2>
+        <h3>{{ t("settings.logsTitle") }}</h3>
         <div class="actions">
           <AppButton variant="ghost" :disabled="busy" @click="onOpenDevtools">
             {{ t("settings.debugOpenDevtools") }}
@@ -118,7 +122,7 @@ async function onOpenDevtools() {
           <AppButton variant="ghost" :disabled="busy" @click="onOpenLogsDir">
             {{ t("settings.logsOpenDir") }}
           </AppButton>
-          <AppButton variant="ghost" :disabled="busy" @click="onClearLogs">
+          <AppButton variant="ghost" :disabled="busy" @click="confirmClear = true">
             {{ t("settings.logsClear") }}
           </AppButton>
         </div>
@@ -126,6 +130,17 @@ async function onOpenDevtools() {
       <p v-if="logsPath" class="path">{{ logsPath }}</p>
       <pre class="log" data-scrollbar="thin">{{ logText || t("settings.logsEmpty") }}</pre>
     </div>
+
+    <AppConfirm
+      :open="confirmClear"
+      :title="t('settings.logsClearTitle')"
+      :message="t('settings.logsClearMessage')"
+      :confirm-label="t('settings.logsClear')"
+      :cancel-label="t('common.cancel')"
+      danger
+      @confirm="onClearLogs"
+      @cancel="confirmClear = false"
+    />
   </div>
 </template>
 
@@ -149,7 +164,7 @@ async function onOpenDevtools() {
 .hint {
   margin: 0;
   color: var(--text-muted);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 
@@ -167,11 +182,19 @@ async function onOpenDevtools() {
   flex-wrap: wrap;
 }
 
-h2 {
+h2,
+h3 {
   margin: 0;
-  font-size: var(--text-base);
   font-weight: var(--font-weight-title);
   color: var(--text);
+}
+
+h2 {
+  font-size: var(--text-base);
+}
+
+h3 {
+  font-size: var(--text-md);
 }
 
 .actions {

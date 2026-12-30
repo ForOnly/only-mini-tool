@@ -8,11 +8,13 @@ import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import AppPanel from "@/components/common/AppPanel.vue";
 import AppTabs from "@/components/common/AppTabs.vue";
 import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
+import { useAppearanceStore } from "@/composables/appearanceStore";
 import { useMessageStore } from "@/composables/messageStore";
 import { formatElapsed } from "@/tools/ocr/format";
 import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
+import { vTip } from "@/components/common/tooltip";
 
 defineOptions({ name: "ResultInspector" });
 
@@ -41,6 +43,7 @@ const {
 const { inspectorPlacement } = storeToRefs(useOcrSettingsStore());
 const { widthPx, heightPx, collapsed, tab: resultTab } = storeToRefs(useInspectorPrefsStore());
 const { setWidth, setHeight, resetSize } = useInspectorPrefsStore();
+const { motionReduced } = storeToRefs(useAppearanceStore());
 
 /** 导出菜单锚在「保存」按钮左下 */
 const saveMenuOpen = ref(false);
@@ -202,7 +205,10 @@ watch(revealSeq, async () => {
     return;
   }
   const item = root.querySelector<HTMLElement>(`[data-word-index="${index}"]`);
-  item?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  item?.scrollIntoView({
+    block: "nearest",
+    behavior: motionReduced.value ? "auto" : "smooth",
+  });
 });
 
 function workspaceHeight(): number {
@@ -225,28 +231,72 @@ function onResizePointerDown(event: PointerEvent) {
 
   target.setPointerCapture(event.pointerId);
 
+  // pointermove 一帧能来好几次，而 setWidth / setHeight 每次都写存储：只记最新值，每帧落一次
+  let frame = 0;
+  let pendingW: number | null = null;
+  let pendingH: number | null = null;
+  const applyPending = () => {
+    frame = 0;
+    if (pendingH !== null) {
+      setHeight(pendingH, workspaceHeight());
+      pendingH = null;
+    }
+    if (pendingW !== null) {
+      setWidth(pendingW);
+      pendingW = null;
+    }
+  };
+
   const onMove = (e: PointerEvent) => {
     if (placement === "bottom") {
-      setHeight(startH + (startY - e.clientY), workspaceHeight());
-      return;
+      pendingH = startH + (startY - e.clientY);
+    } else if (placement === "left") {
+      pendingW = startW + (e.clientX - startX);
+    } else {
+      pendingW = startW + (startX - e.clientX);
     }
-    if (placement === "left") {
-      setWidth(startW + (e.clientX - startX));
-      return;
-    }
-    setWidth(startW + (startX - e.clientX));
+    frame ||= requestAnimationFrame(applyPending);
   };
 
   const onUp = (e: PointerEvent) => {
-    target.releasePointerCapture(e.pointerId);
     target.removeEventListener("pointermove", onMove);
     target.removeEventListener("pointerup", onUp);
     target.removeEventListener("pointercancel", onUp);
+    // 快速点按就松开时最后一帧可能还没落，终值不能丢
+    if (frame) {
+      cancelAnimationFrame(frame);
+      applyPending();
+    }
+    target.releasePointerCapture(e.pointerId);
   };
 
   target.addEventListener("pointermove", onMove);
   target.addEventListener("pointerup", onUp);
   target.addEventListener("pointercancel", onUp);
+}
+
+/** 分隔条聚焦后用方向键调尺寸：朝「面板变大」的方向为正，步长同脚本页分隔条 */
+function onResizeKeydown(event: KeyboardEvent) {
+  const step = event.shiftKey ? 32 : 8;
+  const placement = inspectorPlacement.value;
+  let delta = 0;
+  if (placement === "bottom") {
+    if (event.key === "ArrowUp") delta = step;
+    else if (event.key === "ArrowDown") delta = -step;
+  } else if (placement === "left") {
+    if (event.key === "ArrowRight") delta = step;
+    else if (event.key === "ArrowLeft") delta = -step;
+  } else {
+    if (event.key === "ArrowLeft") delta = step;
+    else if (event.key === "ArrowRight") delta = -step;
+  }
+  if (delta === 0) return;
+  event.preventDefault();
+  if (placement === "bottom") {
+    setHeight((heightPx.value ?? Math.round(workspaceHeight() * 0.4)) + delta, workspaceHeight());
+  } else {
+    setWidth(widthPx.value + delta);
+  }
 }
 </script>
 
@@ -260,7 +310,7 @@ function onResizePointerDown(event: PointerEvent) {
       v-if="!open"
       type="button"
       class="handle glass glass-soft"
-      :title="t('ocr.inspectorExpand')"
+      v-tip="t('ocr.inspectorExpand')"
       :aria-label="t('ocr.inspectorExpand')"
       @click="toggle"
     >
@@ -275,8 +325,11 @@ function onResizePointerDown(event: PointerEvent) {
       role="separator"
       :aria-orientation="inspectorPlacement === 'bottom' ? 'horizontal' : 'vertical'"
       :aria-label="t('ocr.inspectorResize')"
-      :title="t('ocr.inspectorResetSize')"
+      :aria-valuenow="inspectorPlacement === 'bottom' ? (heightPx ?? undefined) : widthPx"
+      v-tip="t('ocr.inspectorResetSize')"
+      tabindex="0"
       @pointerdown="onResizePointerDown"
+      @keydown="onResizeKeydown"
       @dblclick="resetSize(workspaceHeight())"
     />
 
@@ -454,8 +507,15 @@ function onResizePointerDown(event: PointerEvent) {
 }
 
 .resize-handle:hover,
-.resize-handle:active {
+.resize-handle:active,
+.resize-handle:focus-visible {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* 4px 的条光靠底色不够显眼；描边画在条内，免得被面板的 overflow 裁掉 */
+.resize-handle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .resize-handle.edge-right {
@@ -735,11 +795,9 @@ li.active {
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .status-spinner {
-    animation: none;
-    border-top-color: color-mix(in srgb, var(--accent) 28%, transparent);
-    border-color: var(--accent-text);
-  }
+:root[data-motion="off"] .status-spinner {
+  animation: none;
+  border-top-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  border-color: var(--accent-text);
 }
 </style>

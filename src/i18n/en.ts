@@ -127,6 +127,9 @@ export default {
     logsRefresh: "Refresh",
     logsOpenDir: "Open folder",
     logsClear: "Clear",
+    logsClearTitle: "Clear app logs?",
+    logsClearMessage:
+      "The log file will be deleted and cannot be recovered; later runs write a new one.",
     logsEmpty: "(no logs yet)",
     aboutTitle: "About & Updates",
     aboutVersion: "Version {version}",
@@ -638,9 +641,6 @@ export default {
     unsavedBeforeRunMode:
       "The editor is hidden in run mode. Save before switching, or discard changes?",
     unsavedBeforeSwitch: "Save before switching scripts, or discard changes?",
-    timeout: "Timeout",
-    timeoutFollowDefault: "Use global default",
-    timeoutHint: "In seconds, from 1 second to 24 hours",
     runAlreadyRunning: "The script is already running — wait for it or stop it first",
     logJumpBottom: "Scroll to bottom",
     logNewLines: "{count} new lines",
@@ -671,6 +671,9 @@ export default {
     exportHistory: "Export history…",
     historyExported: "Run history exported to {path}",
     historyExportFilter: "Run history (JSON)",
+    timeout: "Timeout",
+    timeoutFollowDefault: "Use global default",
+    timeoutHint: "In seconds, from 1 second to 24 hours",
     defaultTimeout: "Default timeout",
     saveOutput: "Save output after each run",
     saveOutputHint:

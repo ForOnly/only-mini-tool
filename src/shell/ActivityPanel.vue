@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 活动面板：进行中的任务（名称、已用时、取消）与最近完成（点开看结果）。贴在标题栏下方。 */
 
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
@@ -25,18 +25,27 @@ const activity = useActivityStore();
 
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
+const panelEl = ref<HTMLElement | null>(null);
+/** 打开前焦点在哪（通常是标题栏的活动钮），关面板时还回去 */
+let returnFocusTo: HTMLElement | null = null;
 
 watch(
   () => props.open,
-  (open) => {
+  async (open) => {
     if (open) {
       now.value = Date.now();
       timer ??= setInterval(() => {
         now.value = Date.now();
       }, 1000);
+      returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      // 焦点进面板，Esc 才有人收
+      await nextTick();
+      panelEl.value?.focus();
     } else {
       clearInterval(timer);
       timer = undefined;
+      returnFocusTo?.focus();
+      returnFocusTo = null;
     }
   },
   { immediate: true },
@@ -70,64 +79,68 @@ async function openRow(row: ActivityRow) {
 </script>
 
 <template>
-  <section
-    v-if="open"
-    class="activity glass glass-strong"
-    role="dialog"
-    :aria-label="t('activity.title')"
-    @keydown.esc="emit('close')"
-  >
-    <header class="head">
-      <h2>{{ t("activity.title") }}</h2>
-      <AppButton variant="ghost" icon :label="t('common.close')" @click="emit('close')">
-        <AppIcon name="close" />
-      </AppButton>
-    </header>
+  <Transition name="pop">
+    <section
+      v-if="open"
+      ref="panelEl"
+      class="activity glass glass-strong"
+      role="dialog"
+      tabindex="-1"
+      :aria-label="t('activity.title')"
+      @keydown.esc="emit('close')"
+    >
+      <header class="head">
+        <h2>{{ t("activity.title") }}</h2>
+        <AppButton variant="ghost" icon :label="t('common.close')" @click="emit('close')">
+          <AppIcon name="close" />
+        </AppButton>
+      </header>
 
-    <div class="scroll" data-scrollbar="thin">
-      <p v-if="empty" class="empty">{{ t("activity.empty") }}</p>
+      <div class="scroll" data-scrollbar="thin">
+        <p v-if="empty" class="empty">{{ t("activity.empty") }}</p>
 
-      <template v-if="activity.running.length">
-        <h3>{{ t("activity.running") }}</h3>
-        <ul class="list">
-          <li v-for="row in activity.running" :key="`${row.toolId}:${row.task.id}`" class="row">
-            <span class="title">{{ row.task.title }}</span>
-            <span class="meta live">
-              {{ t("scripts.runTimer", { secs: elapsedOf(row) }) }}
-            </span>
-            <AppButton variant="ghost" @click="cancel(row)">{{ t("common.cancel") }}</AppButton>
-          </li>
-        </ul>
-      </template>
-
-      <template v-if="activity.recent.length">
-        <h3>{{ t("activity.recent") }}</h3>
-        <ul class="list">
-          <li v-for="row in activity.recent" :key="`${row.toolId}:${row.task.id}`">
-            <button type="button" class="row main" @click="openRow(row)">
-              <span class="status" :class="row.task.status">
-                {{ runStatusLabel(row.task.status) }}
-              </span>
+        <template v-if="activity.running.length">
+          <h3>{{ t("activity.running") }}</h3>
+          <ul class="list">
+            <li v-for="row in activity.running" :key="`${row.toolId}:${row.task.id}`" class="row">
               <span class="title">{{ row.task.title }}</span>
-              <span class="meta">
-                <!-- 有结束语的任务（识别出多少字）显示它，没有的显示退出码与耗时 -->
-                <template v-if="row.task.note">{{ row.task.note }}</template>
-                <template v-else>
-                  {{
-                    runDetailText(
-                      row.task.status,
-                      row.task.exitCode ?? null,
-                      row.task.durationMs ?? 0,
-                    )
-                  }}
-                </template>
+              <span class="meta live">
+                {{ t("scripts.runTimer", { secs: elapsedOf(row) }) }}
               </span>
-            </button>
-          </li>
-        </ul>
-      </template>
-    </div>
-  </section>
+              <AppButton variant="ghost" @click="cancel(row)">{{ t("common.cancel") }}</AppButton>
+            </li>
+          </ul>
+        </template>
+
+        <template v-if="activity.recent.length">
+          <h3>{{ t("activity.recent") }}</h3>
+          <ul class="list">
+            <li v-for="row in activity.recent" :key="`${row.toolId}:${row.task.id}`">
+              <button type="button" class="row main" @click="openRow(row)">
+                <span class="status" :class="row.task.status">
+                  {{ runStatusLabel(row.task.status) }}
+                </span>
+                <span class="title">{{ row.task.title }}</span>
+                <span class="meta">
+                  <!-- 有结束语的任务（识别出多少字）显示它，没有的显示退出码与耗时 -->
+                  <template v-if="row.task.note">{{ row.task.note }}</template>
+                  <template v-else>
+                    {{
+                      runDetailText(
+                        row.task.status,
+                        row.task.exitCode ?? null,
+                        row.task.durationMs ?? 0,
+                      )
+                    }}
+                  </template>
+                </span>
+              </button>
+            </li>
+          </ul>
+        </template>
+      </div>
+    </section>
+  </Transition>
 </template>
 
 <style scoped>
@@ -152,6 +165,32 @@ async function openRow(row: ActivityRow) {
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-1) var(--space-3);
+}
+
+/* 焦点进面板只是为了让 Esc 生效；容器不画焦点环，免得鼠标打开时整个面板被圈住 */
+.activity:focus {
+  outline: none;
+}
+
+.pop-enter-active,
+.pop-leave-active {
+  transition:
+    opacity var(--motion-fast),
+    transform var(--motion-fast);
+}
+
+/* 离场的 120ms 里面板还在文档里，别让它挡住下面的点击 */
+.pop-leave-active {
+  pointer-events: none;
+}
+
+.pop-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.pop-leave-to {
+  opacity: 0;
 }
 
 h2 {

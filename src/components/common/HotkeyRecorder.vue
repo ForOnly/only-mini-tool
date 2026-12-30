@@ -65,7 +65,7 @@ onBeforeUnmount(stopRecording);
     <button
       type="button"
       class="value"
-      :class="{ recording }"
+      :class="{ recording, bound: !!modelValue && !recording }"
       :aria-pressed="recording"
       :disabled="disabled"
       @click="toggle"
@@ -111,6 +111,11 @@ onBeforeUnmount(stopRecording);
 
 .value:not(.recording):not(:disabled):hover {
   border-color: var(--accent);
+}
+
+/* 已绑定的值是真实配置，用正文色；未绑定才保持灰色 */
+.value.bound {
+  color: var(--text);
 }
 
 .value.recording {

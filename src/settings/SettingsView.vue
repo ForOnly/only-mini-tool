@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { markRaw, nextTick, onMounted, watch, type Component } from "vue";
+import { markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 
@@ -23,6 +23,9 @@ const SECTIONS: { id: SettingsSection; component: Component }[] = [
 
 const { t } = useI18n();
 const route = useRoute();
+const rootEl = ref<HTMLElement | null>(null);
+/** 顶部胶囊当前指着的分区 */
+const current = ref<SettingsSection>("appearance");
 
 function sectionOf(value: unknown): SettingsSection | null {
   return typeof value === "string" && isSettingsSection(value) ? value : null;
@@ -32,10 +35,42 @@ async function scrollToSection(value: unknown) {
   const section = sectionOf(value);
   if (!section) return;
   await nextTick();
+  // 点胶囊后先认它：最后几段矮得顶不到页首，按位置算会落到别的段上；等这次滚动落定再交还给滚动
+  suppressUntil = performance.now() + 350;
+  current.value = section;
   document.getElementById(`settings-${section}`)?.scrollIntoView({ block: "start" });
 }
 
-onMounted(() => void scrollToSection(route.query.section));
+/** 最后一个顶到页首附近的分区为当前。阈值 = .anchor 的 scroll-margin-top + 1，点胶囊滚到位后刚好落在它里面；
+ *  不能取大，否则矮分区（关着的「调试」）会被紧随其后的分区盖掉 */
+const TOP_THRESHOLD = 13;
+
+let raf = 0;
+let suppressUntil = 0;
+
+function updateCurrent() {
+  raf = 0;
+  const root = rootEl.value;
+  if (!root || performance.now() < suppressUntil) return;
+  const anchors = root.querySelectorAll<HTMLElement>(".anchor");
+  let index = 0;
+  anchors.forEach((anchor, i) => {
+    if (anchor.getBoundingClientRect().top <= TOP_THRESHOLD) index = i;
+  });
+  // 最后一段可能矮得顶不到页首：滚到底就认它
+  if (root.scrollTop + root.clientHeight >= root.scrollHeight - 2) index = anchors.length - 1;
+  current.value = SECTIONS[index].id;
+}
+
+function onScroll() {
+  raf ||= requestAnimationFrame(updateCurrent);
+}
+
+onMounted(() => {
+  updateCurrent();
+  void scrollToSection(route.query.section);
+});
+onBeforeUnmount(() => cancelAnimationFrame(raf));
 watch(
   () => route.query.section,
   (value) => void scrollToSection(value),
@@ -43,7 +78,7 @@ watch(
 </script>
 
 <template>
-  <section class="settings" data-scrollbar="thin">
+  <section ref="rootEl" class="settings" data-scrollbar="thin" @scroll.passive="onScroll">
     <div class="settings-inner">
       <header class="head">
         <h1>{{ t("settings.title") }}</h1>
@@ -53,6 +88,7 @@ watch(
             :key="section.id"
             type="button"
             class="jump-item"
+            :aria-current="current === section.id ? 'true' : undefined"
             @click="scrollToSection(section.id)"
           >
             {{ t(`settings.section.${section.id}`) }}
@@ -119,6 +155,13 @@ h1 {
 
 .jump-item:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* 当前分区：与页签徽标、运行时徽标同一套强调色 */
+.jump-item[aria-current="true"] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-text);
 }
 
 .jump-item:focus-visible {

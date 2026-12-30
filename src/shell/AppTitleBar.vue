@@ -37,15 +37,13 @@ const { isMaximized, minimize, toggleMaximize, close } = useWindowControls();
 const updater = useUpdaterStore();
 
 const showSettings = computed(() => route.name !== "settings");
-const showBack = computed(() => route.name !== "home");
+const showHome = computed(() => route.name !== "home");
 const updateAvailable = computed(() => updater.status === "available");
 const settingsLabel = computed(() =>
   updateAvailable.value
     ? t("settings.updateBadge", { version: updater.version })
     : t("settings.title"),
 );
-
-const backLabel = computed(() => (route.meta.tool ? t("shell.backHome") : t("settings.back")));
 
 const titleText = computed(() => {
   if (route.name === "settings") {
@@ -63,15 +61,18 @@ const titleText = computed(() => {
   return t("app.name");
 });
 
-/** 工具内的返回键回桌面而不是上一页；其余视图有历史就走历史 */
-function goBack() {
-  if (route.meta.tool) {
-    void router.push("/");
-  } else if (router.options.history.state.back) {
-    router.back();
-  } else {
-    void router.replace("/");
+/** 回桌面。「上一级」交给工具自己的头部：脚本编辑页的「返回列表」、工具配置页的「返回 {工具}」 */
+function goHome() {
+  void router.push("/");
+}
+
+/** 齿轮常显；已经在设置页时点它回到页首 */
+function goSettings() {
+  if (route.name !== "settings") {
+    void router.push({ name: "settings" });
+    return;
   }
+  document.querySelector(".settings")?.scrollTo({ top: 0 });
 }
 </script>
 
@@ -80,14 +81,14 @@ function goBack() {
   <header class="titlebar glass-bar">
     <div class="leading">
       <AppButton
-        v-if="showBack"
+        v-if="showHome"
         class="icon-btn"
         variant="ghost"
         icon
-        :label="backLabel"
-        @click="goBack"
+        :label="t('shell.backHome')"
+        @click="goHome"
       >
-        <AppIcon name="back" />
+        <AppIcon name="home" />
       </AppButton>
     </div>
 
@@ -122,13 +123,12 @@ function goBack() {
       </AppButton>
 
       <AppButton
-        v-if="showSettings"
         class="icon-btn"
-        :class="{ 'has-update': updateAvailable }"
+        :class="{ 'has-update': updateAvailable, active: !showSettings }"
         variant="ghost"
         icon
         :label="settingsLabel"
-        @click="router.push({ name: 'settings' })"
+        @click="goSettings"
       >
         <AppIcon name="gear" />
       </AppButton>
@@ -220,8 +220,9 @@ function goBack() {
   background: var(--accent);
 }
 
-/* 运行徽标：数字挂在按钮右上角 */
-.titlebar .icon-btn.activity.active {
+/* 运行徽标 / 设置页上的齿轮：数字挂在按钮右上角，所在视图的按钮高亮 */
+.titlebar .icon-btn.activity.active,
+.titlebar .icon-btn.active {
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 

@@ -93,6 +93,12 @@ onActivated(() => {
   min-height: 0;
 }
 
+/* 左右停靠时给画布至少留 240px：存的面板宽度再大也不把画布挤没。只限显示，不改存储，窗口变宽即恢复 */
+.workspace.placement-right .inspector-slot,
+.workspace.placement-left .inspector-slot {
+  max-width: calc(100% - 240px);
+}
+
 /* 底部展开：高度由内联 style */
 .workspace.placement-bottom .inspector-slot {
   width: 100%;
