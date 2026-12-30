@@ -16,6 +16,7 @@ import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
 import { startScreenshot } from "@/tools/ocr/screenshotFlow";
 import { useOcrActions } from "@/tools/ocr/useOcrActions";
+import { vTip } from "@/components/common/tooltip";
 
 defineOptions({ name: "ImageCanvas" });
 
@@ -243,19 +244,19 @@ onDeactivated(unbindKeys);
         <button
           type="button"
           class="zoom-btn glass glass-strong"
-          :title="t('ocr.zoomOut')"
+          v-tip="t('ocr.zoomOut')"
           :aria-label="t('ocr.zoomOut')"
           @click="zoomOut"
         >
           −
         </button>
-        <span class="zoom-readout glass glass-strong" :title="t('ocr.zoomLevel')">
+        <span class="zoom-readout glass glass-strong" v-tip="t('ocr.zoomLevel')">
           {{ zoomReadout }}
         </span>
         <button
           type="button"
           class="zoom-btn glass glass-strong"
-          :title="t('ocr.zoomIn')"
+          v-tip="t('ocr.zoomIn')"
           :aria-label="t('ocr.zoomIn')"
           @click="zoomIn"
         >
@@ -264,7 +265,7 @@ onDeactivated(unbindKeys);
         <button
           type="button"
           class="zoom-btn fit glass glass-strong"
-          :title="`${t('ocr.zoomFit')} (Ctrl+0)`"
+          v-tip="`${t('ocr.zoomFit')} (Ctrl+0)`"
           :aria-label="t('ocr.zoomFit')"
           @click="onFitClick"
         >
@@ -273,7 +274,7 @@ onDeactivated(unbindKeys);
         <button
           type="button"
           class="zoom-btn fit glass glass-strong"
-          :title="`${t('ocr.zoomActual')} (Ctrl+1)`"
+          v-tip="`${t('ocr.zoomActual')} (Ctrl+1)`"
           :aria-label="t('ocr.zoomActual')"
           @click="resetView"
         >
@@ -284,7 +285,7 @@ onDeactivated(unbindKeys);
         <button
           type="button"
           class="zoom-btn glass glass-strong"
-          :title="
+          v-tip="
             appSettings.screenshotHotkey
               ? `${t('ocr.screenshot')} (${screenshotHotkeyLabel})`
               : t('ocr.screenshot')
@@ -297,7 +298,7 @@ onDeactivated(unbindKeys);
         <button
           type="button"
           class="zoom-btn glass glass-strong"
-          :title="t('ocr.openFolder')"
+          v-tip="t('ocr.openFolder')"
           :aria-label="t('ocr.openFolder')"
           :disabled="busy"
           @click="openFolder"
@@ -307,7 +308,7 @@ onDeactivated(unbindKeys);
         <button
           type="button"
           class="zoom-btn glass glass-strong"
-          :title="t('ocr.historyTitle')"
+          v-tip="t('ocr.historyTitle')"
           :aria-label="t('ocr.historyTitle')"
           :aria-pressed="historyOpen"
           @click="historyOpen = !historyOpen"
@@ -552,11 +553,9 @@ onDeactivated(unbindKeys);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .busy-spinner {
-    animation: none;
-    border-top-color: color-mix(in srgb, var(--accent) 28%, transparent);
-    border-color: var(--accent-text);
-  }
+:root[data-motion="off"] .busy-spinner {
+  animation: none;
+  border-top-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  border-color: var(--accent-text);
 }
 </style>

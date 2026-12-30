@@ -12,6 +12,7 @@ import AppIcon from "@/components/common/AppIcon.vue";
 import { usePersistedRef } from "@/composables/usePersistedRef";
 import { onInterWindowEvent } from "@/platform/events";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
+import { vTip } from "@/components/common/tooltip";
 
 const { t, te } = useI18n();
 const win = getCurrentWindow();
@@ -147,7 +148,7 @@ onBeforeUnmount(() => {
           :class="{ on: pinned }"
           :aria-pressed="pinned"
           :aria-label="pinned ? t('ocr.popoverUnpin') : t('ocr.popoverPin')"
-          :title="pinned ? t('ocr.popoverUnpin') : t('ocr.popoverPin')"
+          v-tip="pinned ? t('ocr.popoverUnpin') : t('ocr.popoverPin')"
           @click="togglePinned"
         >
           <AppIcon name="pin" :size="16" />
@@ -156,7 +157,7 @@ onBeforeUnmount(() => {
           type="button"
           class="icon close"
           :aria-label="t('common.close')"
-          :title="t('common.close')"
+          v-tip="t('common.close')"
           @click="act({ kind: 'close' })"
         >
           <AppIcon name="close" :size="16" />
@@ -177,7 +178,7 @@ onBeforeUnmount(() => {
             v-for="(item, index) in content.items"
             :key="index"
             class="item"
-            :title="t('ocr.popoverItemCopy')"
+            v-tip="t('ocr.popoverItemCopy')"
             @mousedown="onItemMousedown"
             @dblclick="copyItem(index)"
           >
@@ -233,7 +234,7 @@ onBeforeUnmount(() => {
           class="icon"
           :class="{ done: copied }"
           :aria-label="copied ? t('ocr.copied') : t('ocr.copyAll')"
-          :title="copied ? t('ocr.copied') : t('ocr.copyAll')"
+          v-tip="copied ? t('ocr.copied') : t('ocr.copyAll')"
           @click="act({ kind: 'copy' })"
         >
           <AppIcon :name="copied ? 'check' : 'copy'" :size="16" />
@@ -243,7 +244,7 @@ onBeforeUnmount(() => {
           type="button"
           class="icon"
           :aria-label="t('ocr.popoverRetry')"
-          :title="t('ocr.popoverRetry')"
+          v-tip="t('ocr.popoverRetry')"
           @click="act({ kind: 'retry' })"
         >
           <AppIcon name="refresh" :size="16" />
@@ -252,7 +253,7 @@ onBeforeUnmount(() => {
           type="button"
           class="icon"
           :aria-label="t('ocr.popoverOpen')"
-          :title="t('ocr.popoverOpen')"
+          v-tip="t('ocr.popoverOpen')"
           @click="act({ kind: 'open' })"
         >
           <AppIcon name="external" :size="16" />
@@ -499,9 +500,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
+:root[data-motion="off"] .spinner {
+  animation: none;
 }
 </style>

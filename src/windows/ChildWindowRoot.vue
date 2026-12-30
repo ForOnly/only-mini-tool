@@ -3,6 +3,7 @@
  *  `bare` 的窗口（截图覆盖窗）要透出桌面，不挂不透明的玻璃底层，也不挂提示宿主。 */
 
 import AppMessageHost from "@/components/common/AppMessageHost.vue";
+import AppTooltipHost from "@/components/common/AppTooltipHost.vue";
 import GlassBackdrop from "@/components/common/GlassBackdrop.vue";
 import type { ChildWindowSpec } from "@/windows";
 
@@ -18,6 +19,7 @@ defineProps<{
       <component :is="spec.component" v-bind="spec.props" />
     </div>
     <AppMessageHost v-if="!spec.bare" />
+    <AppTooltipHost v-if="!spec.bare" />
   </div>
 </template>
 

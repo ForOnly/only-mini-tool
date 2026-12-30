@@ -240,9 +240,7 @@ function cancelClose() {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .menu {
-    animation: none;
-  }
+:root[data-motion="off"] .menu {
+  animation: none;
 }
 </style>

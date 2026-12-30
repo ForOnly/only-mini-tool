@@ -69,16 +69,14 @@ const { dismiss } = useMessageStore();
   width: min(400px, calc(100vw - 2 * var(--space-4)));
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .msg-enter-active,
-  .msg-leave-active,
-  .msg-move {
-    transition: opacity var(--motion-fast);
-  }
+:root[data-motion="off"] .msg-enter-active,
+:root[data-motion="off"] .msg-leave-active,
+:root[data-motion="off"] .msg-move {
+  transition: opacity var(--motion-fast);
+}
 
-  .msg-enter-from,
-  .msg-leave-to {
-    transform: none;
-  }
+:root[data-motion="off"] .msg-enter-from,
+:root[data-motion="off"] .msg-leave-to {
+  transform: none;
 }
 </style>

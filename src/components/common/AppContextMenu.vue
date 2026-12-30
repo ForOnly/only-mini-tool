@@ -239,9 +239,7 @@ function onSelect(item: ContextMenuItem) {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .menu {
-    animation-name: ctx-enter-fade;
-  }
+:root[data-motion="off"] .menu {
+  animation-name: ctx-enter-fade;
 }
 </style>

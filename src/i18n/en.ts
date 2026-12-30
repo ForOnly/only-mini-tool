@@ -111,7 +111,13 @@ export default {
     themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",
-    back: "Back",
+    motion: "Interface motion",
+    motionSystem: "System",
+    motionOn: "Always on",
+    motionOff: "Always off",
+    motionHint:
+      'With "System", transitions are turned off while the OS asks to reduce animation; pick "Always on" to ignore that.',
+    backToTool: "Back to {tool}",
     debugEnable: "Enable debug",
     debugRestartHint:
       "Debug enabled. Full DEBUG level applies after restart. Use the button below to open DevTools.",

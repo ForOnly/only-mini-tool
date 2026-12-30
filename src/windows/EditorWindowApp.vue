@@ -23,6 +23,7 @@ import ScriptEditor from "@/tools/scripts/ScriptEditor.vue";
 import { editorLanguageOf } from "@/tools/scripts/languages";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import ChildWindowTitleBar from "@/windows/ChildWindowTitleBar.vue";
+import { vTip } from "@/components/common/tooltip";
 
 const props = defineProps<{
   scriptId: number;
@@ -114,7 +115,7 @@ function confirmCloseDiscard() {
         class="dirty-dot"
         role="status"
         :aria-label="t('scripts.dirty')"
-        :title="t('scripts.dirty')"
+        v-tip="t('scripts.dirty')"
       />
       <div class="spacer" />
       <AppButton variant="ghost" type="button" :disabled="saving || !dirty" @click="onSave">

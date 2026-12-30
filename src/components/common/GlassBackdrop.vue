@@ -1,14 +1,15 @@
 <script setup lang="ts">
 /** 液态玻璃的流光底层：实底底色 + 三个缓慢漂移的色斑 + 极淡颗粒。
  *  色斑用渐变自带的衰减而不是 filter: blur——大面积模糊很贵。
- *  随鼠标轻微偏移；系统「减少动画」时不漂移、不跟随。 */
+ *  随鼠标轻微偏移；动效关着（设置里的「界面动效」）时不漂移、不跟随。 */
 
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { storeToRefs } from "pinia";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+
+import { useAppearanceStore } from "@/composables/appearanceStore";
 
 const driftEl = ref<HTMLElement | null>(null);
-
-const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-let reduceMotion = motionQuery.matches;
+const { motionReduced } = storeToRefs(useAppearanceStore());
 let frame = 0;
 let targetX = 0;
 let targetY = 0;
@@ -16,7 +17,7 @@ let x = 0;
 let y = 0;
 
 function onPointerMove(event: PointerEvent) {
-  if (reduceMotion) {
+  if (motionReduced.value) {
     return;
   }
   targetX = (event.clientX / window.innerWidth - 0.5) * 24;
@@ -35,20 +36,18 @@ function tick() {
   frame = Math.abs(targetX - x) + Math.abs(targetY - y) > 0.1 ? requestAnimationFrame(tick) : 0;
 }
 
-function onMotionChange(event: MediaQueryListEvent) {
-  reduceMotion = event.matches;
-  if (reduceMotion && driftEl.value) {
+// 色斑自己的漂移由 data-motion="off" 的 CSS 分支停掉；这里把鼠标偏移归零
+watch(motionReduced, (reduced) => {
+  if (reduced && driftEl.value) {
     driftEl.value.style.transform = "";
   }
-}
+});
 
 onMounted(() => {
-  motionQuery.addEventListener("change", onMotionChange);
   window.addEventListener("pointermove", onPointerMove);
 });
 
 onBeforeUnmount(() => {
-  motionQuery.removeEventListener("change", onMotionChange);
   window.removeEventListener("pointermove", onPointerMove);
   cancelAnimationFrame(frame);
 });
@@ -121,9 +120,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .blob {
-    animation: none;
-  }
+:root[data-motion="off"] .blob {
+  animation: none;
 }
 </style>

@@ -29,8 +29,8 @@
   --toolbar-height: 48px;
   --inspector-width: 320px;
   --launcher-icon-size: 44px;
-  --launcher-card-min: 100px;
-  --launcher-card-max: 116px;
+  --launcher-card-min: 136px;
+  --launcher-card-max: 152px;
   --launcher-gap: 12px;
 
   /* 品牌色作底色（主按钮，白字 5.47:1）；作线条 / 图标 / 文字时用 --accent-text，按明暗各取一档 */
@@ -54,7 +54,6 @@
   --motion-fast: 120ms ease;
   --motion-normal: 160ms ease;
   --motion-spring: 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  --transition: var(--motion-normal);
 
   /* 滚动条（::-webkit-scrollbar；派生自 --text-muted，随 data-scheme 自动切换）。
      禁用标准 scrollbar-width/scrollbar-color（Chromium 121+ 会覆盖伪元素方案）。 */

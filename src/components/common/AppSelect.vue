@@ -194,5 +194,41 @@ function onUpdate(value: AcceptableValue) {
   border-radius: var(--radius);
   box-shadow: var(--glass-edge-shadow), var(--shadow-menu);
   overflow: hidden;
+  /* 定位在外层包裹层上，这里的位移动画不与它打架；进出场与右键菜单同一套 */
+  animation: pop-enter var(--motion-fast) both;
+}
+
+.content[data-state="closed"] {
+  animation: pop-out var(--motion-fast) both;
+}
+
+@keyframes pop-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-enter-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+:root[data-motion="off"] .content {
+  animation-name: pop-enter-fade;
 }
 </style>

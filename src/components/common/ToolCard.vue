@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component } from "vue";
+import { vTip } from "@/components/common/tooltip";
 
 defineProps<{
   title: string;
@@ -11,16 +12,18 @@ defineProps<{
 
 <template>
   <!-- 菜单触发、展开态与键盘操作由外层 DropdownMenuTrigger 经属性透传接管 -->
-  <button type="button" class="card glass glass-soft" :title="description || undefined">
+  <button type="button" class="card glass glass-soft" v-tip="description || undefined">
     <span class="icon-wrap">
       <component :is="icon" />
       <span
         class="status"
         :class="running ? 'on' : 'off'"
+        role="img"
         :aria-label="running ? $t('launcher.running') : $t('launcher.stopped')"
       />
     </span>
     <span class="label">{{ title }}</span>
+    <span v-if="description" class="desc">{{ description }}</span>
   </button>
 </template>
 
@@ -140,10 +143,21 @@ defineProps<{
   white-space: nowrap;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .card:hover,
-  .card[aria-expanded="true"]:hover {
-    transform: none;
-  }
+/* 描述最多两行；放不下的靠卡片 title 兜底 */
+.desc {
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  text-align: center;
+}
+
+:root[data-motion="off"] .card:hover,
+:root[data-motion="off"] .card[aria-expanded="true"]:hover {
+  transform: none;
 }
 </style>

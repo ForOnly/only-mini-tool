@@ -22,7 +22,10 @@ export type IconName =
   | "eye"
   | "trash"
   | "close"
-  | "check";
+  | "check"
+  | "reset"
+  | "code"
+  | "home";
 
 withDefaults(
   defineProps<{
@@ -37,6 +40,10 @@ withDefaults(
 
 const PATHS: Record<IconName, string[]> = {
   back: ["M9 14L4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H14"],
+  home: [
+    "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
+    "M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  ],
   external: [
     "M15 3h6v6",
     "M10 14L21 3",
@@ -91,6 +98,8 @@ const PATHS: Record<IconName, string[]> = {
   ],
   close: ["M6 6l12 12", "M18 6L6 18"],
   check: ["M5 12.5l4.5 4.5L19 7"],
+  reset: ["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5"],
+  code: ["m16 18 6-6-6-6", "m8 6-6 6 6 6"],
 };
 </script>
 

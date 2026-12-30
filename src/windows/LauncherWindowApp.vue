@@ -24,6 +24,7 @@ import {
   rememberRecentItem,
 } from "@/platform/launcherProtocol";
 import { LAUNCHER_WIDTH, launcherTop } from "@/platform/quickLauncher";
+import { vTip } from "@/components/common/tooltip";
 
 const PADDING = 8;
 const INPUT_HEIGHT = 48;
@@ -416,7 +417,7 @@ onBeforeUnmount(() => {
               v-if="entry.row.item.alt"
               type="button"
               class="alt"
-              :title="t('launcher.openScript')"
+              v-tip="t('launcher.openScript')"
               :aria-label="t('launcher.openScript')"
               @click.stop="run(entry.row.item, entry.row.item.alt)"
             >

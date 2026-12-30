@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import GlassBackdrop from "@/components/common/GlassBackdrop.vue";
 import AppMessageHost from "@/components/common/AppMessageHost.vue";
+import AppTooltipHost from "@/components/common/AppTooltipHost.vue";
 import { useMessageStore } from "@/composables/messageStore";
 import { useMainCloseGuard } from "@/composables/useMainCloseGuard";
 import { useUpdaterStore } from "@/composables/updaterStore";
@@ -79,7 +80,7 @@ function openLauncher() {
   void launcher.dispatch({ kind: "command", toolId: null, commandId: "launcher" });
 }
 
-// 进出工具舞台都即时切换：终端、编辑器不做淡入淡出。
+// 进出工具舞台都即时切换：终端、编辑器不做淡入淡出，且保持 out-in（并行时旧视图会在流内多停一帧）。
 // Transition 的离场沿用新一次渲染的 name，所以要同时看来源和目标
 const toolInvolved = ref(!!route.meta.tool);
 const removeAfterEach = router.afterEach((to, from, failure) => {
@@ -109,7 +110,7 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
 
       <div class="body">
         <RouterView v-slot="{ Component }">
-          <Transition :name="transitionName" mode="out-in">
+          <Transition :name="transitionName" :mode="toolInvolved ? 'out-in' : undefined">
             <KeepAlive :include="['ToolStageView']">
               <component :is="Component" :key="viewKey" />
             </KeepAlive>
@@ -119,6 +120,7 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
     </div>
 
     <AppMessageHost />
+    <AppTooltipHost />
 
     <AppConfirm
       :open="exit.open"
@@ -152,11 +154,18 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
 .body {
   flex: 1;
   min-height: 0;
+  position: relative;
 }
 
-.view-fade-enter-active,
-.view-fade-leave-active {
+/* 普通视图之间交叉淡入：离场的视图脱离文档流盖在上面，新视图紧接着进场，总时长只有一段进场 */
+.view-fade-enter-active {
   transition: opacity var(--motion-normal);
+}
+
+.view-fade-leave-active {
+  position: absolute;
+  inset: 0;
+  transition: opacity var(--motion-fast);
 }
 
 .view-fade-enter-from,
@@ -164,10 +173,8 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
   opacity: 0;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .view-fade-enter-active,
-  .view-fade-leave-active {
-    transition: none;
-  }
+:root[data-motion="off"] .view-fade-enter-active,
+:root[data-motion="off"] .view-fade-leave-active {
+  transition: none;
 }
 </style>

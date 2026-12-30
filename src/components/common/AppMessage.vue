@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 
+import AppIcon from "@/components/common/AppIcon.vue";
 import type { MessageItem } from "@/composables/messageStore";
+import { vTip } from "@/components/common/tooltip";
 
 defineProps<{
   item: MessageItem;
@@ -26,11 +28,11 @@ const { t } = useI18n();
       v-if="item.closable"
       type="button"
       class="close"
-      :title="t('shell.messageClose')"
+      v-tip="t('shell.messageClose')"
       :aria-label="t('shell.messageClose')"
       @click="$emit('close')"
     >
-      ×
+      <AppIcon name="close" :size="14" />
     </button>
   </div>
 </template>
@@ -70,6 +72,9 @@ const { t } = useI18n();
 .close {
   flex-shrink: 0;
   box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 24px;
   height: 24px;
   margin: -2px -4px -2px 0;
@@ -78,8 +83,6 @@ const { t } = useI18n();
   border-radius: calc(var(--radius) - 2px);
   background: transparent;
   color: var(--text-muted);
-  font-size: var(--text-base);
-  line-height: 1;
   cursor: pointer;
 }
 

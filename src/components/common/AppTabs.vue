@@ -6,6 +6,10 @@
 import { useI18n } from "vue-i18n";
 import { TabsList, TabsRoot, TabsTrigger } from "reka-ui";
 
+import { vTip } from "@/components/common/tooltip";
+
+import AppIcon from "@/components/common/AppIcon.vue";
+
 export interface AppTabItem {
   value: string;
   label: string;
@@ -44,9 +48,10 @@ const { t } = useI18n();
           type="button"
           class="close"
           :aria-label="t('common.close')"
+          v-tip="t('common.close')"
           @click="emit('close', item.value)"
         >
-          ×
+          <AppIcon name="close" :size="12" />
         </button>
       </div>
     </TabsList>
@@ -120,8 +125,6 @@ const { t } = useI18n();
   justify-content: center;
   border-radius: var(--radius);
   background: transparent;
-  font-size: 13px;
-  line-height: 1;
   color: var(--text-muted);
   cursor: pointer;
 }

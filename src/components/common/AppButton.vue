@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vTip } from "@/components/common/tooltip";
+
 withDefaults(
   defineProps<{
     variant?: "primary" | "ghost";
@@ -18,7 +20,7 @@ withDefaults(
 </script>
 
 <template>
-  <button class="btn" :class="[variant, { icon }]" :type="type" :title="label" :aria-label="label">
+  <button v-tip="label" class="btn" :class="[variant, { icon }]" :type="type" :aria-label="label">
     <slot />
   </button>
 </template>

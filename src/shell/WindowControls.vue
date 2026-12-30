@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vTip } from "@/components/common/tooltip";
 defineProps<{
   isMaximized: boolean;
 }>();
@@ -15,7 +16,8 @@ const emit = defineEmits<{
     <button
       type="button"
       class="ctrl"
-      :title="$t('shell.windowMinimize')"
+      v-tip="$t('shell.windowMinimize')"
+      :aria-label="$t('shell.windowMinimize')"
       @click="emit('minimize')"
     >
       <!-- Lucide Minus 形 -->
@@ -32,7 +34,8 @@ const emit = defineEmits<{
     <button
       type="button"
       class="ctrl"
-      :title="isMaximized ? $t('shell.windowRestore') : $t('shell.windowMaximize')"
+      v-tip="isMaximized ? $t('shell.windowRestore') : $t('shell.windowMaximize')"
+      :aria-label="isMaximized ? $t('shell.windowRestore') : $t('shell.windowMaximize')"
       @click="emit('toggle-maximize')"
     >
       <!-- Lucide Copy 形（还原） -->
@@ -80,7 +83,8 @@ const emit = defineEmits<{
     <button
       type="button"
       class="ctrl close"
-      :title="$t('shell.windowClose')"
+      v-tip="$t('shell.windowClose')"
+      :aria-label="$t('shell.windowClose')"
       @click="emit('close')"
     >
       <!-- Lucide X 形 -->

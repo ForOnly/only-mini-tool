@@ -93,7 +93,7 @@ select {
    - 自定义伪元素会禁用 WebView2 可能启用的 overlay/fluent 滚动条，强制经典
      占位式——可预测性的来源，非兼容性损失
    - 禁用标准 scrollbar-width/scrollbar-color（Chromium 121+ 会静默覆盖本方案）
-   - 仅颜色过渡、无运动学内容，故不设 prefers-reduced-motion 分支 */
+   - 仅颜色过渡、无运动学内容，故不设 data-motion="off" 分支 */
 ::-webkit-scrollbar {
   width: var(--scrollbar-size);
   height: var(--scrollbar-size);
@@ -123,12 +123,12 @@ select {
   border-radius: calc(var(--scrollbar-size-thin) / 2);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+/* 减少动效：不看系统的 prefers-reduced-motion，看 appearanceStore 写在 <html> 上的 data-motion
+   （跟随系统 / 始终开 / 始终关 三档由用户在设置里选），各组件自己的 data-motion="off" 分支同理 */
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }

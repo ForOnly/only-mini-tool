@@ -15,6 +15,7 @@ import { useOcrStore } from "@/tools/ocr/ocrStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 import { formatUtcStamp } from "@/utils/dateTime";
 import { formatAppError } from "@/utils/error";
+import { vTip } from "@/components/common/tooltip";
 
 /** 一次最多列这么多条；保留策略默认 200 条 */
 const HISTORY_LIMIT = 200;
@@ -150,93 +151,121 @@ async function clearHistory(): Promise<void> {
 </script>
 
 <template>
-  <aside v-if="open" class="history glass" :aria-label="t('ocr.historyTitle')">
-    <header class="head">
-      <h3>{{ t("ocr.historyTitle") }}</h3>
-      <AppButton variant="ghost" :aria-label="t('common.close')" @click="emit('close')">
-        ×
-      </AppButton>
-    </header>
-    <input
-      v-model="search"
-      type="search"
-      class="search"
-      :placeholder="t('ocr.historySearch')"
-      :aria-label="t('ocr.historySearch')"
-    />
-    <p v-if="!settings.historyEnabled" class="hint">{{ t("ocr.historyDisabled") }}</p>
+  <Transition name="pop">
+    <aside v-if="open" class="history glass" :aria-label="t('ocr.historyTitle')">
+      <header class="head">
+        <h3>{{ t("ocr.historyTitle") }}</h3>
+        <AppButton variant="ghost" :aria-label="t('common.close')" @click="emit('close')">
+          ×
+        </AppButton>
+      </header>
+      <input
+        v-model="search"
+        type="search"
+        class="search"
+        :placeholder="t('ocr.historySearch')"
+        :aria-label="t('ocr.historySearch')"
+      />
+      <p v-if="!settings.historyEnabled" class="hint">{{ t("ocr.historyDisabled") }}</p>
 
-    <ul class="list" data-scrollbar="thin">
-      <li v-for="entry in entries" :key="entry.id" :class="{ active: entry.id === historyId }">
-        <button type="button" class="entry" :title="t('ocr.historyOpen')" @click="openEntry(entry)">
-          <img
-            class="thumb"
-            :src="imageUrl(entry)"
-            alt=""
-            draggable="false"
-            @error="onImgError(entry)"
-          />
-          <span class="body">
-            <span class="text">{{ entry.text || t("ocr.historyNoText") }}</span>
-            <span class="meta">
-              {{ formatUtcStamp(entry.createdAt) }} · {{ engineLabel(entry.engine) }} ·
-              {{ t(`ocr.source.${entry.source}`) }}
+      <ul v-if="!empty" class="list" data-scrollbar="thin">
+        <li v-for="entry in entries" :key="entry.id" :class="{ active: entry.id === historyId }">
+          <button
+            type="button"
+            class="entry"
+            v-tip="t('ocr.historyOpen')"
+            @click="openEntry(entry)"
+          >
+            <img
+              class="thumb"
+              :src="imageUrl(entry)"
+              alt=""
+              draggable="false"
+              @error="onImgError(entry)"
+            />
+            <span class="body">
+              <span class="text">{{ entry.text || t("ocr.historyNoText") }}</span>
+              <span class="meta">
+                {{ formatUtcStamp(entry.createdAt) }} · {{ engineLabel(entry.engine) }} ·
+                {{ t(`ocr.source.${entry.source}`) }}
+              </span>
             </span>
-          </span>
-        </button>
-        <div class="row-actions">
-          <button
-            type="button"
-            class="row-btn"
-            :title="t('ocr.historyRecognizeAgain')"
-            :aria-label="t('ocr.historyRecognizeAgain')"
-            @click="recognizeAgain(entry)"
-          >
-            ↻
           </button>
-          <button
-            type="button"
-            class="row-btn"
-            :title="t('ocr.copyAll')"
-            :aria-label="t('ocr.copyAll')"
-            :disabled="!entry.text"
-            @click="onCopy(entry)"
-          >
-            ⧉
-          </button>
-          <button
-            type="button"
-            class="row-btn danger"
-            :title="t('common.delete')"
-            :aria-label="t('common.delete')"
-            @click="onDelete(entry)"
-          >
-            ×
-          </button>
-        </div>
-      </li>
-    </ul>
-    <p v-if="empty" class="hint">{{ t("ocr.historyEmpty") }}</p>
+          <div class="row-actions">
+            <button
+              type="button"
+              class="row-btn"
+              v-tip="t('ocr.historyRecognizeAgain')"
+              :aria-label="t('ocr.historyRecognizeAgain')"
+              @click="recognizeAgain(entry)"
+            >
+              ↻
+            </button>
+            <button
+              type="button"
+              class="row-btn"
+              v-tip="t('ocr.copyAll')"
+              :aria-label="t('ocr.copyAll')"
+              :disabled="!entry.text"
+              @click="onCopy(entry)"
+            >
+              ⧉
+            </button>
+            <button
+              type="button"
+              class="row-btn danger"
+              v-tip="t('common.delete')"
+              :aria-label="t('common.delete')"
+              @click="onDelete(entry)"
+            >
+              ×
+            </button>
+          </div>
+        </li>
+      </ul>
+      <p v-else class="hint empty-hint">{{ t("ocr.historyEmpty") }}</p>
 
-    <footer v-if="entries.length" class="foot">
-      <AppButton variant="ghost" @click="clearing = true">
-        {{ t("settings.ocrHistoryClear") }}
-      </AppButton>
-    </footer>
+      <footer v-if="entries.length" class="foot">
+        <AppButton variant="ghost" @click="clearing = true">
+          {{ t("settings.ocrHistoryClear") }}
+        </AppButton>
+      </footer>
 
-    <AppConfirm
-      :open="clearing"
-      :title="t('settings.ocrHistoryClear')"
-      :message="t('settings.ocrHistoryClearConfirm')"
-      :confirm-label="t('settings.ocrHistoryClear')"
-      :cancel-label="t('common.cancel')"
-      @confirm="clearHistory"
-      @cancel="clearing = false"
-    />
-  </aside>
+      <AppConfirm
+        :open="clearing"
+        :title="t('settings.ocrHistoryClear')"
+        :message="t('settings.ocrHistoryClearConfirm')"
+        :confirm-label="t('settings.ocrHistoryClear')"
+        :cancel-label="t('common.cancel')"
+        @confirm="clearHistory"
+        @cancel="clearing = false"
+      />
+    </aside>
+  </Transition>
 </template>
 
 <style scoped>
+.pop-enter-active,
+.pop-leave-active {
+  transition:
+    opacity var(--motion-fast),
+    transform var(--motion-fast);
+}
+
+/* 离场的 120ms 里面板还在文档里，别让它挡住下面的点击 */
+.pop-leave-active {
+  pointer-events: none;
+}
+
+.pop-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.pop-leave-to {
+  opacity: 0;
+}
+
 .history {
   position: absolute;
   top: var(--space-2);
@@ -395,6 +424,15 @@ h3 {
   margin: var(--space-2);
   font-size: var(--text-sm);
   color: var(--text-muted);
+}
+
+/* 没有记录时占着列表的位置，文案落在面板正中 */
+.empty-hint {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  text-align: center;
 }
 
 .foot {

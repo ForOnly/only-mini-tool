@@ -7,6 +7,7 @@ import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import { useOcrStore, type QueueStatus } from "@/tools/ocr/ocrStore";
+import { vTip } from "@/components/common/tooltip";
 
 const { t } = useI18n();
 const { queue, queuePaused, queueSummary, imagePath } = storeToRefs(useOcrStore());
@@ -70,7 +71,7 @@ function statusLabel(status: QueueStatus): string {
         <button
           type="button"
           class="thumb"
-          :title="item.status === 'failed' ? (item.error ?? item.name) : item.name"
+          v-tip="item.status === 'failed' ? (item.error ?? item.name) : item.name"
           :aria-label="item.name"
           @click="showQueueItem(item.id)"
         >
@@ -81,7 +82,7 @@ function statusLabel(status: QueueStatus): string {
           v-if="item.status === 'failed'"
           type="button"
           class="row-btn"
-          :title="t('ocr.retry')"
+          v-tip="t('ocr.retry')"
           :aria-label="t('ocr.retry')"
           @click="retryQueueItem(item.id)"
         >
@@ -90,7 +91,7 @@ function statusLabel(status: QueueStatus): string {
         <button
           type="button"
           class="row-btn"
-          :title="t('ocr.queueRemove')"
+          v-tip="t('ocr.queueRemove')"
           :aria-label="t('ocr.queueRemove')"
           @click="removeQueueItem(item.id)"
         >

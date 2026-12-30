@@ -9,6 +9,7 @@ import { useRouter } from "vue-router";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
+import { vTip } from "@/components/common/tooltip";
 
 const { t, te } = useI18n();
 const router = useRouter();
@@ -60,10 +61,10 @@ function goConfigure() {
         :options="options"
         :disabled="busy"
         :aria-label="t('ocr.engineLabel')"
-        :title="t('ocr.engineSessionHint')"
+        v-tip="t('ocr.engineSessionHint')"
         @update:model-value="switchEngine"
       />
-      <span v-if="temporary" class="tag" :title="tempHint">
+      <span v-if="temporary" class="tag" v-tip="tempHint">
         {{ t("ocr.engineTempTag") }}
       </span>
     </div>

@@ -229,10 +229,8 @@ function onOpenChange(open: boolean) {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .overlay,
-  .dialog {
-    animation: none;
-  }
+:root[data-motion="off"] .overlay,
+:root[data-motion="off"] .dialog {
+  animation: none;
 }
 </style>

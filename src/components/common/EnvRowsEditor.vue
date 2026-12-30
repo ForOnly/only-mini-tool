@@ -6,6 +6,7 @@
 import { computed, ref, watch } from "vue";
 
 import AppButton from "@/components/common/AppButton.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import AppInput from "@/components/common/AppInput.vue";
 import {
   duplicateEnvKeys,
@@ -83,7 +84,7 @@ function removeRow(index: number) {
         @update:model-value="setRow(index, { value: $event })"
       />
       <AppButton variant="ghost" icon class="shrink" :label="removeLabel" @click="removeRow(index)">
-        ✕
+        <AppIcon name="close" :size="14" />
       </AppButton>
     </div>
     <AppButton variant="ghost" class="add" @click="addRow">{{ addLabel }}</AppButton>
