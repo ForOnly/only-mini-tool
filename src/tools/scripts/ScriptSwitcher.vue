@@ -112,7 +112,7 @@ function onSearchKeydown(event: KeyboardEvent) {
       <!-- 弹层根元素由 Reka 经 Teleport 渲染，根是定位用的包裹层：scoped 的作用域属性传不到它上，
            这一处和 AppSelect 一样改用 CSS Modules；插槽里的搜索框和列表仍走 scoped -->
       <PopoverContent
-        :class="[$style.content, 'glass', 'glass-strong']"
+        :class="[$style.content, 'glass', 'glass-strong', 'popup-motion']"
         align="start"
         :side-offset="6"
         @open-auto-focus="
@@ -174,6 +174,7 @@ function onSearchKeydown(event: KeyboardEvent) {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--motion-fast);
 }
 
 .switcher:hover,
@@ -206,14 +207,15 @@ function onSearchKeydown(event: KeyboardEvent) {
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: 6px var(--space-2);
+  padding: var(--space-2);
   border: 0;
-  border-radius: calc(var(--radius) - 4px);
+  border-radius: calc(var(--radius) - 2px);
   background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--motion-fast);
 }
 
 .item.active {
@@ -278,41 +280,5 @@ function onSearchKeydown(event: KeyboardEvent) {
   border: 1px solid var(--glass-control-border);
   border-radius: calc(var(--radius) - 2px);
   box-shadow: var(--glass-edge-shadow), var(--shadow-menu);
-  /* 定位在外层包裹层上，这里的位移动画不与它打架；进出场与右键菜单同一套 */
-  animation: pop-enter var(--motion-fast) both;
-}
-
-.content[data-state="closed"] {
-  animation: pop-out var(--motion-fast) both;
-}
-
-@keyframes pop-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes pop-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes pop-enter-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-:root[data-motion="off"] .content {
-  animation-name: pop-enter-fade;
 }
 </style>

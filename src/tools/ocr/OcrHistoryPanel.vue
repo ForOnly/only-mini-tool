@@ -9,6 +9,7 @@ import { clearOcrHistory, deleteOcrHistory, listOcrHistory } from "@/api/ocr";
 import type { OcrHistoryEntry } from "@/api/types";
 import AppButton from "@/components/common/AppButton.vue";
 import AppConfirm from "@/components/common/AppConfirm.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import { useMessageStore } from "@/composables/messageStore";
 import { copyTextToClipboard } from "@/tools/ocr/copyText";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
@@ -152,11 +153,11 @@ async function clearHistory(): Promise<void> {
 
 <template>
   <Transition name="pop">
-    <aside v-if="open" class="history glass" :aria-label="t('ocr.historyTitle')">
+    <aside v-if="open" class="history glass glass-strong" :aria-label="t('ocr.historyTitle')">
       <header class="head">
         <h3>{{ t("ocr.historyTitle") }}</h3>
-        <AppButton variant="ghost" :aria-label="t('common.close')" @click="emit('close')">
-          ×
+        <AppButton variant="ghost" icon :label="t('common.close')" @click="emit('close')">
+          <AppIcon name="close" />
         </AppButton>
       </header>
       <input
@@ -168,7 +169,9 @@ async function clearHistory(): Promise<void> {
       />
       <p v-if="!settings.historyEnabled" class="hint">{{ t("ocr.historyDisabled") }}</p>
 
-      <ul v-if="!empty" class="list" data-scrollbar="thin">
+      <p v-if="loading && !entries.length" class="hint empty-hint">{{ t("common.loading") }}</p>
+
+      <ul v-else-if="!empty" class="list" data-scrollbar="thin">
         <li v-for="entry in entries" :key="entry.id" :class="{ active: entry.id === historyId }">
           <button
             type="button"
@@ -184,7 +187,9 @@ async function clearHistory(): Promise<void> {
               @error="onImgError(entry)"
             />
             <span class="body">
-              <span class="text">{{ entry.text || t("ocr.historyNoText") }}</span>
+              <span class="text" v-tip="entry.text">{{
+                entry.text || t("ocr.historyNoText")
+              }}</span>
               <span class="meta">
                 {{ formatUtcStamp(entry.createdAt) }} · {{ engineLabel(entry.engine) }} ·
                 {{ t(`ocr.source.${entry.source}`) }}
@@ -199,7 +204,7 @@ async function clearHistory(): Promise<void> {
               :aria-label="t('ocr.historyRecognizeAgain')"
               @click="recognizeAgain(entry)"
             >
-              ↻
+              <AppIcon name="refresh" :size="14" />
             </button>
             <button
               type="button"
@@ -209,7 +214,7 @@ async function clearHistory(): Promise<void> {
               :disabled="!entry.text"
               @click="onCopy(entry)"
             >
-              ⧉
+              <AppIcon name="copy" :size="14" />
             </button>
             <button
               type="button"
@@ -218,7 +223,7 @@ async function clearHistory(): Promise<void> {
               :aria-label="t('common.delete')"
               @click="onDelete(entry)"
             >
-              ×
+              <AppIcon name="close" :size="14" />
             </button>
           </div>
         </li>
@@ -245,15 +250,15 @@ async function clearHistory(): Promise<void> {
 </template>
 
 <style scoped>
-.pop-enter-active,
-.pop-leave-active {
+.pop-enter-active {
   transition:
-    opacity var(--motion-fast),
-    transform var(--motion-fast);
+    opacity var(--motion-enter),
+    transform var(--motion-enter);
 }
 
-/* 离场的 120ms 里面板还在文档里，别让它挡住下面的点击 */
+/* 离场时面板还在文档里，别让它挡住下面的点击 */
 .pop-leave-active {
+  transition: opacity var(--motion-exit);
   pointer-events: none;
 }
 
@@ -320,6 +325,7 @@ h3 {
   align-items: center;
   gap: var(--space-1);
   border-radius: var(--radius);
+  transition: background-color var(--motion-fast);
 }
 
 .list li.active {
@@ -384,6 +390,7 @@ h3 {
   display: flex;
   flex-shrink: 0;
   opacity: 0;
+  transition: opacity var(--motion-fast);
 }
 
 .list li:hover .row-actions,
@@ -397,6 +404,9 @@ h3 {
   width: 24px;
   height: 24px;
   padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -404,6 +414,10 @@ h3 {
   font-size: var(--text-md);
   line-height: 1;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast),
+    opacity var(--motion-fast);
 }
 
 .row-btn:hover {

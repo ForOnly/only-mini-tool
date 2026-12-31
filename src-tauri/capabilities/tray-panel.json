@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray-panel",
+  "description": "Tray menu events and dismissing the panel",
+  "windows": ["tray-panel"],
+  "permissions": ["core:default", "core:window:allow-hide"]
+}

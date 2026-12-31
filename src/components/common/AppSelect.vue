@@ -87,7 +87,7 @@ function onUpdate(value: AcceptableValue) {
         <!-- 弹层根元素由 Reka 经 Teleport 渲染，且 SelectContent 的根是片段：scoped 的作用域属性传不到它上，
              这一处改用 CSS Modules（类名直接写在元素上）。插槽里的选项仍走 scoped -->
         <SelectContent
-          :class="[$style.content, 'glass', 'glass-strong']"
+          :class="[$style.content, 'glass', 'glass-strong', 'popup-motion']"
           position="popper"
           :side-offset="4"
         >
@@ -100,7 +100,9 @@ function onUpdate(value: AcceptableValue) {
               class="item"
             >
               <SelectItemText>{{ opt.label }}</SelectItemText>
-              <SelectItemIndicator class="indicator" aria-hidden="true">✓</SelectItemIndicator>
+              <SelectItemIndicator class="indicator" aria-hidden="true">
+                <AppIcon name="check" :size="16" />
+              </SelectItemIndicator>
             </SelectItem>
           </SelectViewport>
         </SelectContent>
@@ -125,21 +127,32 @@ function onUpdate(value: AcceptableValue) {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   border: 1px solid var(--glass-control-border);
-  background: color-mix(in srgb, var(--paper) 55%, transparent);
+  background: var(--control-fill);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1.25;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-fast),
+    border-color var(--motion-fast),
+    opacity var(--motion-fast);
 }
 
 .trigger:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent-text) 45%, var(--glass-control-border));
 }
 
+.trigger[data-state="open"] {
+  border-color: var(--accent-text);
+  background-color: var(--paper);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .trigger:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: var(--input-focus-offset);
 }
 
 .trigger:disabled {
@@ -151,7 +164,15 @@ function onUpdate(value: AcceptableValue) {
   color: var(--text-muted);
 }
 
+.trigger[data-state="open"] .icon {
+  transform: rotate(180deg);
+  color: var(--accent-text);
+}
+
 .icon {
+  transition:
+    transform var(--motion-spring),
+    color var(--motion-fast);
   display: inline-flex;
   flex-shrink: 0;
   width: 16px;
@@ -174,10 +195,18 @@ function onUpdate(value: AcceptableValue) {
   color: var(--text);
   cursor: pointer;
   outline: none;
+  transition: background-color var(--motion-fast);
 }
 
 .item[data-highlighted] {
   background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.item[data-state="checked"] {
+  color: var(--accent-text);
+}
+.item[data-state="checked"][data-highlighted] {
+  background: color-mix(in srgb, var(--accent-text) 10%, transparent);
 }
 
 .indicator {
@@ -194,41 +223,5 @@ function onUpdate(value: AcceptableValue) {
   border-radius: var(--radius);
   box-shadow: var(--glass-edge-shadow), var(--shadow-menu);
   overflow: hidden;
-  /* 定位在外层包裹层上，这里的位移动画不与它打架；进出场与右键菜单同一套 */
-  animation: pop-enter var(--motion-fast) both;
-}
-
-.content[data-state="closed"] {
-  animation: pop-out var(--motion-fast) both;
-}
-
-@keyframes pop-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes pop-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes pop-enter-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-:root[data-motion="off"] .content {
-  animation-name: pop-enter-fade;
 }
 </style>

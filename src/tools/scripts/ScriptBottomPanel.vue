@@ -246,6 +246,7 @@ const {
   user-select: none;
   outline: none;
   background: color-mix(in srgb, var(--border) 70%, transparent);
+  transition: background-color var(--motion-fast);
 }
 
 .handle:hover,

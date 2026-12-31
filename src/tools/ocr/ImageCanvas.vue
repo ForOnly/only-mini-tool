@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import AppButton from "@/components/common/AppButton.vue";
 import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import AppEmpty from "@/components/common/AppEmpty.vue";
+import { useFrameDrag } from "@/composables/useFrameDrag";
 import { useAppSettingsStore } from "@/composables/appSettingsStore";
 import { useMessageStore } from "@/composables/messageStore";
 import { hotkeyLabel } from "@/platform/hotkeys";
@@ -124,18 +125,18 @@ function onWheel(event: WheelEvent) {
     return;
   }
   event.preventDefault();
-  const el = event.currentTarget as HTMLElement;
-  const rect = el.getBoundingClientRect();
-  const x = event.clientX - rect.left;
-  const y = event.clientY - rect.top;
-
   if (event.ctrlKey) {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
     const delta = event.deltaY > 0 ? -0.1 : 0.1;
     zoomAt(zoom.value + delta, x, y);
     return;
   }
   panBy(-(event.deltaX || 0), -event.deltaY);
 }
+
+const startPan = useFrameDrag();
 
 function onPointerDown(event: PointerEvent) {
   if (!hasImage.value || event.button !== 0) {
@@ -145,23 +146,12 @@ function onPointerDown(event: PointerEvent) {
   if (target?.closest?.(".box") || target?.closest?.(".canvas-bar")) {
     return;
   }
-  const startX = event.clientX;
-  const startY = event.clientY;
   const originX = panX.value;
   const originY = panY.value;
-  const move = (e: PointerEvent) => {
-    panX.value = originX + (e.clientX - startX);
-    panY.value = originY + (e.clientY - startY);
-  };
-  const up = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
-    window.removeEventListener("pointercancel", up);
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", up);
-  // 触摸拖拽被系统接管时来的是 pointercancel，只摘 pointerup 会留下监听
-  window.addEventListener("pointercancel", up);
+  startPan(event, (dx, dy) => {
+    panX.value = originX + dx;
+    panY.value = originY + dy;
+  });
 }
 
 function onImgLoad(event: Event) {
@@ -319,6 +309,7 @@ onDeactivated(unbindKeys);
     </div>
 
     <AppEmpty
+      icon="image"
       v-if="!hasImage"
       :title="t('ocr.placeholderTitle')"
       :description="t('ocr.placeholderBody')"
@@ -367,12 +358,14 @@ onDeactivated(unbindKeys);
       </div>
     </div>
 
-    <div v-if="hasImage && busy" class="busy-layer" aria-live="polite" aria-busy="true">
-      <span class="busy-spinner" aria-hidden="true" />
-      <span class="busy-label glass glass-strong">
-        {{ t("ocr.statusBusy") }} · {{ formatElapsed(elapsedMs) }}
-      </span>
-    </div>
+    <Transition name="fade">
+      <div v-if="hasImage && busy" class="busy-layer" aria-live="polite" aria-busy="true">
+        <span class="busy-spinner" aria-hidden="true" />
+        <span class="busy-label glass glass-strong">
+          {{ t("ocr.statusBusy") }} · {{ formatElapsed(elapsedMs) }}
+        </span>
+      </div>
+    </Transition>
 
     <AppContextMenu
       :open="menuOpen"
@@ -475,6 +468,7 @@ onDeactivated(unbindKeys);
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+  transition: opacity var(--motion-fast);
 }
 
 .zoom-btn.fit {

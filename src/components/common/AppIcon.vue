@@ -2,6 +2,13 @@
 /** 界面图标：24 网格、1.5 描边、随文字颜色。窗控与工具图标另有来源，不走这里。 */
 
 export type IconName =
+  | "activity"
+  | "grid"
+  | "terminal"
+  | "bolt"
+  | "power"
+  | "scan"
+  | "image"
   | "back"
   | "external"
   | "chevronRight"
@@ -39,6 +46,19 @@ withDefaults(
 );
 
 const PATHS: Record<IconName, string[]> = {
+  activity: ["M2 12h5l3-9 4 18 3-9h5"],
+  grid: ["M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"],
+  scan: [
+    "M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M3 12h18",
+  ],
+  terminal: ["M4 6l6 6-6 6M12 18h8"],
+  bolt: ["M14 2 4 14h7l-1 8 10-12h-7z"],
+  power: ["M12 3v9M6.4 5.6a9 9 0 1 0 11.2 0"],
+  image: [
+    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
+    "M3 17l5-5 4 4 4-5 5 6",
+    "M15 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z",
+  ],
   back: ["M9 14L4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H14"],
   home: [
     "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",

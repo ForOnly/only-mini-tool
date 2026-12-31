@@ -415,10 +415,12 @@ async function saveOutput() {
       </template>
       <template v-else>{{ placeholder }}</template>
     </div>
-    <AppButton v-if="showJump" class="jump" variant="ghost" type="button" @click="jumpToBottom">
-      <AppIcon name="chevronDown" :size="14" />
-      {{ unseen > 0 ? t("scripts.logNewLines", { count: unseen }) : t("scripts.logJumpBottom") }}
-    </AppButton>
+    <Transition name="fade">
+      <AppButton v-if="showJump" class="jump" variant="ghost" type="button" @click="jumpToBottom">
+        <AppIcon name="chevronDown" :size="14" />
+        {{ unseen > 0 ? t("scripts.logNewLines", { count: unseen }) : t("scripts.logJumpBottom") }}
+      </AppButton>
+    </Transition>
   </div>
 </template>
 
@@ -445,7 +447,7 @@ async function saveOutput() {
 .toolbar :deep(.btn:not(.icon)) {
   min-height: 26px;
   padding: 0 var(--space-2);
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-sm);
 }
 
 .toolbar :deep(.btn.icon.active) {

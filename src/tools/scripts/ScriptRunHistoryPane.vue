@@ -189,16 +189,18 @@ defineExpose({ focusSearch });
           autocomplete="off"
           @keydown.esc.prevent="clearSearch"
         />
-        <button
-          v-if="query"
-          type="button"
-          class="clear"
-          :aria-label="t('scripts.clearSearch')"
-          v-tip="t('scripts.clearSearch')"
-          @click="clearSearch"
-        >
-          <AppIcon name="close" :size="14" />
-        </button>
+        <Transition name="fade">
+          <button
+            v-if="query"
+            type="button"
+            class="clear"
+            :aria-label="t('scripts.clearSearch')"
+            v-tip="t('scripts.clearSearch')"
+            @click="clearSearch"
+          >
+            <AppIcon name="close" :size="14" />
+          </button>
+        </Transition>
       </div>
       <AppSegmented
         v-model="statusFilter"
@@ -238,9 +240,11 @@ defineExpose({ focusSearch });
               <span class="meta">
                 {{ runDetailText(record.status, record.exitCode, record.durationMs) }}
               </span>
-              <span v-if="record.runtimeRef" class="runtime">{{ record.runtimeRef }}</span>
+              <span v-if="record.runtimeRef" class="runtime" v-tip="record.runtimeRef">
+                {{ record.runtimeRef }}
+              </span>
             </button>
-            <!-- 五个操作都是图标（提示在 title 里），重跑排第一、用与「运行」同款的 play；整组悬浮 / 聚焦时才清晰 -->
+            <!-- 五个操作都是图标（提示走 v-tip），重跑排第一、用与「运行」同款的 play；整组悬浮 / 聚焦时才清晰 -->
             <div class="actions">
               <AppButton
                 variant="ghost"
@@ -387,6 +391,9 @@ defineExpose({ focusSearch });
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .search-wrap .clear:hover {
@@ -451,6 +458,7 @@ defineExpose({ focusSearch });
   font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--motion-fast);
 }
 
 .main:hover {
@@ -538,7 +546,7 @@ defineExpose({ focusSearch });
 .actions :deep(.btn.danger:hover) {
   background: var(--danger-solid);
   border-color: var(--danger-solid);
-  color: #fff;
+  color: var(--on-danger);
 }
 
 .detail {

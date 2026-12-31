@@ -22,7 +22,14 @@ const TOP_RATIO = 0.16;
 
 /** 小窗顶边在哪（物理像素，和显示器同一套坐标）。小窗自己算能长多高时也按它算 */
 export function launcherTop(monitor: Monitor): number {
-  return monitor.position.y + Math.round(monitor.size.height * TOP_RATIO);
+  return monitor.workArea.position.y + Math.round(monitor.workArea.size.height * TOP_RATIO);
+}
+
+export function launcherWidth(monitor: Monitor): number {
+  return Math.min(
+    LAUNCHER_WIDTH,
+    Math.max(1, Math.floor(monitor.workArea.size.width / monitor.scaleFactor) - 24),
+  );
 }
 
 export function getLauncher(): Promise<WebviewWindow | null> {
@@ -76,8 +83,8 @@ async function reveal(launcher: WebviewWindow): Promise<void> {
   const cursor = await cursorPosition();
   const monitor = (await monitorFromPoint(cursor.x, cursor.y)) ?? (await primaryMonitor());
   if (monitor) {
-    const width = Math.round(LAUNCHER_WIDTH * monitor.scaleFactor);
-    const x = monitor.position.x + Math.max(0, Math.round((monitor.size.width - width) / 2));
+    const width = Math.round(launcherWidth(monitor) * monitor.scaleFactor);
+    const x = monitor.workArea.position.x + Math.round((monitor.workArea.size.width - width) / 2);
     await launcher.setPosition(new PhysicalPosition(x, launcherTop(monitor)));
   }
   await launcher.show();

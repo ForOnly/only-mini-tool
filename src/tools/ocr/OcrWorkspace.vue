@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, onActivated, onMounted, ref } from "vue";
+import { computed, onActivated, onDeactivated, onMounted, ref } from "vue";
 
 import ImageCanvas from "@/tools/ocr/ImageCanvas.vue";
 import OcrHistoryPanel from "@/tools/ocr/OcrHistoryPanel.vue";
@@ -44,13 +44,18 @@ const slotStyle = computed(() => {
   return { width: `${widthPx.value}px` };
 });
 
-onMounted(() => {
+// 初次进入保活舞台时 mounted 和 activated 会接连触发。
+let active = false;
+function activate() {
+  if (active) return;
+  active = true;
   refreshPlacement();
   syncHeightDefault();
-});
-onActivated(() => {
-  refreshPlacement();
-  syncHeightDefault();
+}
+onMounted(activate);
+onActivated(activate);
+onDeactivated(() => {
+  active = false;
 });
 </script>
 

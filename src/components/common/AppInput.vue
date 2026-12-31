@@ -86,19 +86,30 @@ function onInput(event: Event) {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   border: 1px solid var(--glass-control-border);
-  background: color-mix(in srgb, var(--paper) 55%, transparent);
+  background: var(--control-fill);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1.25;
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-fast),
+    border-color var(--motion-fast),
+    opacity var(--motion-fast);
 }
 
 .app-input:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent-text) 45%, var(--glass-control-border));
 }
 
+.app-input:focus {
+  border-color: var(--accent-text);
+  background-color: var(--paper);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .app-input:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: var(--input-focus-offset);
 }
 
 .app-input:disabled {

@@ -84,6 +84,9 @@ const { t } = useI18n();
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .close:hover {

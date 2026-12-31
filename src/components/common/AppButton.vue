@@ -37,9 +37,12 @@ withDefaults(
   font-size: var(--text-md);
   line-height: 1.25;
   transition:
-    background var(--motion-normal),
+    box-shadow var(--motion-normal),
+    background-color var(--motion-normal),
     color var(--motion-normal),
-    border-color var(--motion-normal);
+    border-color var(--motion-normal),
+    opacity var(--motion-fast),
+    transform var(--motion-spring);
 }
 
 .icon {
@@ -51,26 +54,38 @@ withDefaults(
 }
 
 .primary {
-  background: var(--accent);
+  background-color: var(--accent);
   color: var(--on-accent);
   border-color: var(--accent);
 }
 
-.primary:hover {
-  background: var(--accent-hover);
+.primary:hover:enabled {
+  box-shadow: 0 3px 10px -3px color-mix(in srgb, var(--accent) 48%, transparent);
+  background-color: var(--accent-hover);
   border-color: var(--accent-hover);
 }
 
 .ghost {
-  background: color-mix(in srgb, var(--paper) 55%, transparent);
+  background-color: var(--secondary-fill);
   color: var(--text);
   border-color: var(--glass-control-border);
 }
 
-.ghost:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+.ghost:hover:enabled {
+  border-color: color-mix(in srgb, var(--accent-text) 32%, var(--glass-control-border));
+  background-color: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
+/* 按压微缩，与桌面卡片同一档 */
+.btn:active:not(:disabled) {
+  transition-duration: 75ms;
+  box-shadow: none;
+  transform: scale(0.98);
+}
+
+:root[data-motion="off"] .btn:active:enabled {
+  transform: none;
+}
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;

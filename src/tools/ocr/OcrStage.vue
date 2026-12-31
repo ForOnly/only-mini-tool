@@ -141,13 +141,15 @@ watch(lastError, (msg) => {
   <section ref="stageEl" class="ocr-stage">
     <OcrQueueStrip v-if="queue.length" />
     <OcrWorkspace />
-    <p
-      v-if="dragCount > 0"
-      class="drop-hint glass glass-strong"
-      :style="{ left: `${dragX}px`, top: `${dragY}px` }"
-    >
-      {{ dragCount === 1 ? t("ocr.dropHintOne") : t("ocr.dropHint", { count: dragCount }) }}
-    </p>
+    <Transition name="fade">
+      <p
+        v-if="dragCount > 0"
+        class="drop-hint glass glass-strong"
+        :style="{ left: `${dragX}px`, top: `${dragY}px` }"
+      >
+        {{ dragCount === 1 ? t("ocr.dropHintOne") : t("ocr.dropHint", { count: dragCount }) }}
+      </p>
+    </Transition>
   </section>
 </template>
 

@@ -1,3 +1,4 @@
+import { createRouter, createMemoryHistory } from "vue-router";
 import { createPinia, disposePinia, setActivePinia, type Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,11 +49,6 @@ const registry = vi.hoisted(() => {
 });
 vi.mock("@/tools/registry", () => ({ tools: registry.tools }));
 
-vi.mock("@/settings/sections", () => ({
-  SETTINGS_SECTIONS: [{ id: "about", labelKey: "settings.about" }],
-  isSettingsSection: (value: string | null | undefined): value is string => value === "about",
-}));
-
 // 文案直接返回键名，断言里好认
 vi.mock("@/i18n", () => ({ i18n: { global: { t: (key: string) => key } } }));
 
@@ -66,7 +62,12 @@ const stores = await vi.hoisted(async () => {
     },
     directory: { list: [] as Array<{ id: number }> },
     session: { ensure: vi.fn(), open: vi.fn() },
-    scripts: { startInBackground: vi.fn(), requestRun: vi.fn(), requestFocus: vi.fn() },
+    scripts: {
+      openEditor: vi.fn(),
+      startInBackground: vi.fn(),
+      requestRun: vi.fn(),
+      requestFocus: vi.fn(),
+    },
     notification: { push: vi.fn() },
     updater: { check: vi.fn() },
     message: { report: vi.fn(), warning: vi.fn() },
@@ -117,6 +118,7 @@ describe("launcherStore", () => {
       stores.session.ensure,
       stores.session.open,
       stores.scripts.startInBackground,
+      stores.scripts.openEditor,
       stores.scripts.requestRun,
       stores.scripts.requestFocus,
       stores.notification.push,
@@ -161,12 +163,16 @@ describe("launcherStore", () => {
   });
 
   it("设置分区带上「设置」作匹配词：分区名里没有这两个字，不带就搜不到；别的条目不带上它", async () => {
-    const { matchesQuery } = await import("@/platform/launcherProtocol");
+    const { searchMatcher } = await import("@/utils/search");
     const items = useLauncherStore().items;
     const settings = items.filter((item) => item.group === "settings");
-    expect(settings).toHaveLength(1);
-    expect(settings[0].keywords).toEqual(["settings.title"]);
-    expect(items.filter((item) => matchesQuery(item, "settings.title"))).toEqual(settings);
+    expect(settings).toHaveLength(6);
+    expect(
+      settings
+        .filter(searchMatcher("settings.title settings.keywords.about"))
+        .map((item) => item.id),
+    ).toEqual(["settings:about"]);
+    expect(items.filter(searchMatcher("settings.title"))).toEqual(settings);
   });
 
   it("设置里改了每种显示几条：记进本机存储，并把新值随条目发给小窗", async () => {
@@ -290,13 +296,26 @@ describe("launcherStore", () => {
 
   it("定位脚本时按编辑页实际停着的脚本导航：被别的稿拦下就去那一稿", async () => {
     stores.directory.list = [{ id: 7 }, { id: 8 }];
-    stores.scripts.requestRun.mockResolvedValue(8);
+    stores.scripts.openEditor.mockResolvedValue(8);
     await useLauncherStore().focusScript(7);
-    expect(stores.scripts.requestRun).toHaveBeenCalledWith(7);
+    expect(stores.scripts.openEditor).toHaveBeenCalledWith(7);
     expect(routing.router.push).toHaveBeenLastCalledWith({
       name: "page:scripts.editor",
       params: { scriptId: 8 },
     });
+  });
+
+  it("启动器打开脚本只定位，不执行", async () => {
+    stores.directory.list = [{ id: 7 }];
+    stores.scripts.openEditor.mockResolvedValue(7);
+    const launcher = useLauncherStore();
+    const item = launcher.items.find((item) => item.group === "script")!;
+    expect(item.command).toEqual({ kind: "openScript", scriptId: 7 });
+    expect(item.alt).toEqual({ kind: "runScript", scriptId: 7 });
+    await launcher.dispatch(item.command);
+    expect(stores.scripts.openEditor).toHaveBeenCalledWith(7);
+    expect(stores.scripts.requestRun).not.toHaveBeenCalled();
+    expect(stores.scripts.startInBackground).not.toHaveBeenCalled();
   });
 
   it("不认识的脚本 id 直接忽略", async () => {
@@ -328,6 +347,23 @@ describe("launcherStore", () => {
     await useLauncherStore().runScript(7);
     await vi.waitFor(() => expect(stores.message.report).toHaveBeenLastCalledWith(failure));
     expect(stores.scripts.requestFocus).toHaveBeenCalledWith(7);
+  });
+
+  it("接收命令后回执，重复打开同一设置分区也触发定位", async () => {
+    event.emitTo.mockResolvedValue(undefined);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ name: "settings", path: "/settings", component: { render: () => null } }],
+    });
+    await router.push("/settings?section=about");
+    routing.router.push.mockResolvedValueOnce(await router.push("/settings?section=about"));
+    const launcher = useLauncherStore();
+    await launcher.init();
+    interWindow.handlers.get("launcher-command")?.({
+      payload: { kind: "settings", section: "about", requestId: "req" },
+    });
+    expect(event.emitTo).toHaveBeenCalledWith("quick-launcher", "launcher-accepted", "req");
+    await vi.waitFor(() => expect(launcher.settingsJump).toBe(1));
   });
 
   it("启动时接好往来并预建小窗；重复 init 不再接线", async () => {

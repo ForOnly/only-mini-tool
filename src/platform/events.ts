@@ -31,7 +31,7 @@ export function onAppEvent<E extends AppEvent>(
 type InterWindowPayload = {
   "launcher-ready": null;
   "launcher-items": LauncherContent;
-  "launcher-command": LauncherCommand;
+  "launcher-command": LauncherCommand & { requestId?: string };
   "editor-dirty": EditorDirty;
   "screenshot-select": ScreenRegion;
   "screenshot-cancel": null;

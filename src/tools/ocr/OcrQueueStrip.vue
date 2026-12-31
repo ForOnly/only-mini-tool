@@ -6,6 +6,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
+import AppIcon from "@/components/common/AppIcon.vue";
 import { useOcrStore, type QueueStatus } from "@/tools/ocr/ocrStore";
 import { vTip } from "@/components/common/tooltip";
 
@@ -34,7 +35,7 @@ function statusLabel(status: QueueStatus): string {
     <div class="queue-head">
       <span class="queue-title">
         {{ t("ocr.queueTitle") }}
-        <span class="count">
+        <span class="count" role="status">
           {{
             t("ocr.queueProgress", {
               done: queueSummary.done + queueSummary.failed,
@@ -62,6 +63,18 @@ function statusLabel(status: QueueStatus): string {
       </div>
     </div>
 
+    <div v-if="queueSummary.total" class="progress" aria-hidden="true">
+      <span
+        class="failed"
+        :style="{
+          transform: `scaleX(${(queueSummary.done + queueSummary.failed) / queueSummary.total})`,
+        }"
+      />
+      <span
+        class="done"
+        :style="{ transform: `scaleX(${queueSummary.done / queueSummary.total})` }"
+      />
+    </div>
     <ul class="queue-list" data-scrollbar="thin">
       <li
         v-for="item in queue"
@@ -72,7 +85,8 @@ function statusLabel(status: QueueStatus): string {
           type="button"
           class="thumb"
           v-tip="item.status === 'failed' ? (item.error ?? item.name) : item.name"
-          :aria-label="item.name"
+          :aria-label="[item.name, statusLabel(item.status)].join(' · ')"
+          :aria-current="item.path === imagePath || undefined"
           @click="showQueueItem(item.id)"
         >
           <img :src="convertFileSrc(item.path)" alt="" draggable="false" />
@@ -86,7 +100,7 @@ function statusLabel(status: QueueStatus): string {
           :aria-label="t('ocr.retry')"
           @click="retryQueueItem(item.id)"
         >
-          ↻
+          <AppIcon name="refresh" :size="14" />
         </button>
         <button
           type="button"
@@ -95,7 +109,7 @@ function statusLabel(status: QueueStatus): string {
           :aria-label="t('ocr.queueRemove')"
           @click="removeQueueItem(item.id)"
         >
-          ×
+          <AppIcon name="close" :size="14" />
         </button>
       </li>
     </ul>
@@ -138,10 +152,34 @@ function statusLabel(status: QueueStatus): string {
   gap: var(--space-1);
 }
 
+.progress {
+  position: relative;
+  height: 3px;
+  margin-bottom: var(--space-2);
+  border-radius: 999px;
+  background: var(--glass-control-border);
+  overflow: hidden;
+}
+
+.progress span {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transition: transform var(--motion-normal);
+}
+
+.progress .done {
+  background: var(--accent-text);
+}
+.progress .failed {
+  background: var(--danger);
+}
+
 .queue-list {
   list-style: none;
-  margin: 0;
-  padding: 0;
+  margin: -4px;
+  padding: 4px;
+  scroll-padding: 4px;
   display: flex;
   gap: var(--space-2);
   overflow-x: auto;
@@ -156,8 +194,7 @@ function statusLabel(status: QueueStatus): string {
 }
 
 .queue-list li.active .thumb {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  box-shadow: 0 0 0 2px var(--accent-text);
 }
 
 .thumb {
@@ -174,7 +211,27 @@ function statusLabel(status: QueueStatus): string {
   cursor: pointer;
 }
 
+.thumb,
+.row-btn {
+  transition:
+    box-shadow var(--motion-fast),
+    background-color var(--motion-fast),
+    color var(--motion-fast),
+    transform var(--motion-spring);
+}
+.thumb:hover,
+.row-btn:hover {
+  transform: translateY(-1px);
+}
+.thumb:active,
+.row-btn:active {
+  transform: scale(0.96);
+}
+:root[data-motion="off"] :is(.thumb, .row-btn) {
+  transform: none;
+}
 .thumb img {
+  transition: opacity var(--motion-normal);
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -210,6 +267,9 @@ function statusLabel(status: QueueStatus): string {
   width: 20px;
   height: 20px;
   padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -224,9 +284,13 @@ function statusLabel(status: QueueStatus): string {
   color: var(--text);
 }
 
-.row-btn:focus-visible,
-.thumb:focus-visible {
+.row-btn:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
+}
+
+.thumb:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -4px;
 }
 </style>

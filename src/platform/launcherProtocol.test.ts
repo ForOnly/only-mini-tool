@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { searchMatcher } from "@/utils/search";
 import type { LauncherCommand } from "@/api/types";
 import type { LauncherItem, LauncherRow } from "./launcherProtocol";
 
@@ -9,7 +10,6 @@ const {
   keptIndex,
   LAUNCHER_RECENT_KEY,
   LAUNCHER_RECENT_LIMIT,
-  matchesQuery,
   parseGroupLimit,
   rankItems,
   readRecentItems,
@@ -47,23 +47,40 @@ const pool: LauncherItem[] = [
   ...["g1", "g2", "g3", "g4", "g5", "g6"].map((id) => item(id, { group: "settings" })),
 ];
 
-describe("matchesQuery", () => {
+describe("searchMatcher", () => {
+  it("设置搜索只需分区名和关键词，支持跨字段组合", () => {
+    const section = { title: "通用", keywords: ["设置", "开机自启 Windows 托盘"] };
+    expect(searchMatcher(" windows   通用 ")(section)).toBe(true);
+    expect(searchMatcher("托盘 快捷键")(section)).toBe(false);
+  });
   it("空查询全匹配；名称、描述、关键词不分大小写", () => {
-    expect(matchesQuery(items[0], "")).toBe(true);
-    expect(matchesQuery(items[0], "日志")).toBe(true);
-    expect(matchesQuery(items[0], "CLEANUP")).toBe(true);
-    expect(matchesQuery(items[2], "back")).toBe(true);
-    expect(matchesQuery(items[0], "备份")).toBe(false);
+    expect(searchMatcher("")(items[0])).toBe(true);
+    expect(searchMatcher("日志")(items[0])).toBe(true);
+    expect(searchMatcher("CLEANUP")(items[0])).toBe(true);
+    expect(searchMatcher("back")(items[2])).toBe(true);
+    expect(searchMatcher("备份")(items[0])).toBe(false);
   });
 
   it("空格分开的几个词都要出现，顺序不限", () => {
-    expect(matchesQuery(items[0], "清理 旧日志")).toBe(true);
-    expect(matchesQuery(items[0], "旧日志 清理")).toBe(true);
-    expect(matchesQuery(items[0], "清理 备份")).toBe(false);
+    expect(searchMatcher("清理 旧日志")(items[0])).toBe(true);
+    expect(searchMatcher("旧日志 清理")(items[0])).toBe(true);
+    expect(searchMatcher("清理 备份")(items[0])).toBe(false);
   });
 });
 
 describe("rankItems", () => {
+  it("完整名称和前缀优先于最近使用的关键词匹配", () => {
+    const candidates = [
+      item("转换", { keywords: ["abc"], pinned: true }),
+      item("abc files"),
+      item("ABC"),
+    ];
+    expect(rankItems(candidates, ["转换"], " abc ").map((entry) => entry.id)).toEqual([
+      "ABC",
+      "abc files",
+      "转换",
+    ]);
+  });
   it("没有搜索词时按原顺序全列出", () => {
     expect(rankItems(items, ["检查更新"], "").map((entry) => entry.id)).toEqual(
       items.map((entry) => entry.id),

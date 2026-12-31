@@ -36,6 +36,11 @@ describe("样式 token", () => {
     }
     expect(undefined_uses).toEqual([]);
   });
+  it("系统回退与显式深色使用同一套变量", () => {
+    const body = (selector: string) => blockOf(selector).split("{")[1].replace(/\s+/g, " ").trim();
+    expect(body(":root:not([data-scheme])")).toBe(body('html[data-scheme="dark"]'));
+  });
+
   it("backdrop-filter 只经 styles/base.css 的 .glass* 工具类使用", () => {
     const violations: string[] = [];
     for (const file of walk(SRC)) {
@@ -50,8 +55,7 @@ describe("样式 token", () => {
   });
 });
 
-// WCAG 对比度：正常字号文字 4.5:1。只守住真正用作文字的配对；
-// --surface-2 上的瞬时悬停态（高亮的危险菜单项等）按 3:1 的界面元素标准另行对待
+// 普通字号文字的对比度至少为 4.5:1。
 function schemeValues(block: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const m of block.matchAll(
@@ -108,14 +112,20 @@ const TEXT_PAIRS: [fg: string, bg: string][] = [
   ["--text-muted", "--surface"],
   ["--text-muted", "--paper"],
   ["--on-accent", "--accent"],
-  ["--on-accent", "--danger-solid"],
+  ["--on-accent", "--accent-hover"],
+  ["--on-danger", "--danger-solid"],
+  ["--success", "--surface-2"],
+  ["--warning", "--surface-2"],
+  ["--danger", "--surface-2"],
+  ["--accent-text", "--surface-2"],
+  ["--text-muted", "--surface-2"],
   ["--accent-text", "--surface"],
   ["--accent-text", "--bg"],
   ["--danger", "--surface"],
 ];
 
 const GLASS_LAYERS = ["--glass-strong", "--glass", "--glass-soft", "--glass-bar"] as const;
-const GLASS_TEXTS = ["--text", "--text-muted"] as const;
+const GLASS_TEXTS = ["--text", "--text-muted", "--accent-text"] as const;
 
 describe.each([
   ["浅色", light],

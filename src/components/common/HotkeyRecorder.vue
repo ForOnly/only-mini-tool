@@ -2,9 +2,10 @@
 /** 快捷键录制：点一下进入录制，下一次按键组合就是绑定值；Esc 取消录制，单独按修饰键不算。
  *  值是规范写法（`control+alt+KeyK`），保存前由后端校验；清空就是不绑。 */
 
-import { onBeforeUnmount, ref } from "vue";
+import { inject, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
+import { FIELD_KEY } from "@/components/common/fieldContext";
 import AppButton from "@/components/common/AppButton.vue";
 import AppIcon from "@/components/common/AppIcon.vue";
 import { hotkeyFromEvent, hotkeyLabel } from "@/platform/hotkeys";
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const field = inject(FIELD_KEY, null);
 const recording = ref(false);
 
 function stopRecording() {
@@ -65,6 +67,8 @@ onBeforeUnmount(stopRecording);
     <button
       type="button"
       class="value"
+      :id="field?.controlId"
+      :aria-describedby="field?.describedBy.value"
       :class="{ recording, bound: !!modelValue && !recording }"
       :aria-pressed="recording"
       :disabled="disabled"
@@ -101,12 +105,16 @@ onBeforeUnmount(stopRecording);
   padding: 0 var(--space-3);
   border: 1px solid var(--glass-control-border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--paper) 55%, transparent);
+  background: var(--control-fill);
   color: var(--text-muted);
   font: inherit;
   font-size: var(--text-md);
   text-align: left;
   cursor: pointer;
+  transition:
+    border-color var(--motion-fast),
+    color var(--motion-fast),
+    opacity var(--motion-fast);
 }
 
 .value:not(.recording):not(:disabled):hover {

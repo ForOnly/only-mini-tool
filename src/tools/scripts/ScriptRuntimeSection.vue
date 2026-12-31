@@ -445,7 +445,7 @@ onBeforeUnmount(() => {
               {{ health.text }}
             </span>
           </span>
-          <span class="item-meta">{{ commandLine(rt) }}</span>
+          <span class="item-meta" v-tip="commandLine(rt)">{{ commandLine(rt) }}</span>
         </div>
         <div class="actions">
           <AppButton v-if="!rt.isDefault" variant="ghost" type="button" @click="onSetDefault(rt)">
@@ -490,7 +490,7 @@ onBeforeUnmount(() => {
                   {{ nameOfLanguage(item.languageId) }}
                   <template v-if="item.version">· {{ item.version }}</template>
                 </span>
-                <span class="detect-path">{{ item.program }}</span>
+                <span class="detect-path" v-tip="item.program">{{ item.program }}</span>
               </span>
               <span v-if="item.runtimeId != null" class="tag">
                 {{ t("scripts.runtimeDetectedRegistered") }}
@@ -564,7 +564,7 @@ onBeforeUnmount(() => {
             </AppButton>
           </div>
         </AppField>
-        <AppField compact :label="t('scripts.runtimeArgs')" :hint="t('scripts.runtimeArgsHint')">
+        <AppField compact :label="t('scripts.runtimeArgs')" :tip="t('scripts.runtimeArgsHint')">
           <AppInput
             :model-value="form.args"
             :disabled="busy || probing"
@@ -655,6 +655,7 @@ onBeforeUnmount(() => {
 .group h3 {
   margin: 0;
   color: var(--text);
+  font-weight: var(--font-weight-title);
 }
 
 .section h2 {

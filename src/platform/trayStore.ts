@@ -37,7 +37,23 @@ export const useTrayStore = defineStore("tray", () => {
       { kind: "item", id: "launcher", text: t("launcher.title"), accelerator },
       { kind: "item", id: "main", text: t("tray.openMain") },
     ];
+    const running = activity.running.slice(0, 3);
+    if (running.length) {
+      out.push({ kind: "separator" });
+      for (const { toolId, task } of running) {
+        const title = Array.from(task.title.replace(/\s+/g, " ").trim());
+        out.push({
+          kind: "item",
+          id: `task:${toolId}:${task.id}`,
+          title: task.title,
+          text: t("tray.viewTask", {
+            title: title.length > 36 ? title.slice(0, 35).join("") + "…" : title.join(""),
+          }),
+        });
+      }
+    }
     out.push(
+      { kind: "separator" },
       {
         kind: "item",
         id: "ocr:screenshot",
@@ -54,8 +70,8 @@ export const useTrayStore = defineStore("tray", () => {
         out.push({
           kind: "item",
           id: `script:${script.id}`,
-          text: script.name,
-          accelerator: script.hotkey ? hotkeyLabel(script.hotkey) : undefined,
+          title: script.name,
+          text: t("tray.openScript", { name: script.name.replace(/\s+/g, " ") }),
         });
       }
     }
@@ -72,22 +88,57 @@ export const useTrayStore = defineStore("tray", () => {
   /** 托盘菜单刷新失败的提示：同一种失败只留一条，下一次刷新成功就撤掉 */
   const renderErrorKey = "tray-render";
 
-  async function render(): Promise<void> {
-    if (!tray) return;
-    await Promise.all([
-      tray.setMenu(entries.value),
-      tray.setBusy(activity.count > 0),
-      tray.setTooltip(activity.trayTooltip),
-    ]);
-    useMessageStore().dismissByKey(renderErrorKey);
+  let menuKey = "";
+  let tooltip = "";
+  let rendering: Promise<void> | null = null;
+  let dirty = false;
+
+  // 原生菜单替换不能交错。刷新期间有新变化时，只补一次最新状态。
+  function render(): Promise<void> {
+    dirty = true;
+    rendering ??= (async () => {
+      let failures = 0;
+      while (dirty && tray) {
+        dirty = false;
+        try {
+          const next = entries.value;
+          const key = JSON.stringify(next);
+          if (key !== menuKey) {
+            await tray.setMenu(next);
+            menuKey = key;
+          }
+          await tray.setBusy(activity.count > 0);
+          const text = activity.trayTooltip;
+          if (text !== tooltip) {
+            await tray.setTooltip(text);
+            tooltip = text;
+          }
+          failures = 0;
+        } catch (err) {
+          if (++failures > 2) throw err;
+          dirty = true;
+          await new Promise((resolve) => setTimeout(resolve, 150 * failures));
+        }
+      }
+      useMessageStore().dismissByKey(renderErrorKey);
+    })().finally(() => {
+      rendering = null;
+      if (dirty && available.value) queueMicrotask(scheduleRender);
+    });
+    return rendering;
   }
 
-  watch([entries, () => activity.count, () => activity.trayTooltip], () => {
-    // 菜单随时可能变，主窗口未必开着：失败常驻
+  watch([entries, () => activity.trayTooltip], scheduleRender);
+  function scheduleRender() {
+    if (!tray || (!available.value && !rendering)) return;
+    if (rendering) {
+      dirty = true;
+      return;
+    }
     void render().catch((err: unknown) =>
       useMessageStore().report(err, { duration: 0, key: renderErrorKey }),
     );
-  });
+  }
 
   /** 建托盘并挂上菜单，同一页面里只做一次。失败只报一条提示，不挡启动：关闭行为会退回直接退出 */
   function init(): Promise<void> {
@@ -97,8 +148,11 @@ export const useTrayStore = defineStore("tray", () => {
 
   async function setup(): Promise<void> {
     try {
+      menuKey = "";
+      tooltip = activity.trayTooltip;
       tray = await createTray({
-        tooltip: activity.trayTooltip,
+        tooltip,
+        onError: (err) => useMessageStore().report(err, { duration: 0 }),
         // 点图标叫不出主窗口时窗口多半收着：常驻
         onClick: () =>
           void toggleMainWindow().catch((err: unknown) =>
@@ -124,10 +178,18 @@ export const useTrayStore = defineStore("tray", () => {
         await launcher.dispatch({ kind: "command", toolId: null, commandId: "launcher" });
       } else if (id === "main") {
         await revealMainWindow();
+      } else if (id.startsWith("task:")) {
+        const row = activity.running.find(({ toolId, task }) => `task:${toolId}:${task.id}` === id);
+        if (row) await activity.open(row);
       } else if (id.startsWith("ocr:")) {
         await launcher.dispatch({ kind: "command", toolId: "ocr", commandId: id.slice(4) });
       } else if (id.startsWith("script:")) {
-        await launcher.dispatch({ kind: "runScript", scriptId: Number(id.slice(7)) });
+        await launcher.focusScript(Number(id.slice("script:".length)));
+      } else if (id.startsWith("run:script:")) {
+        await launcher.dispatch({
+          kind: "runScript",
+          scriptId: Number(id.slice("run:script:".length)),
+        });
       } else if (id === "check-update") {
         await launcher.dispatch({ kind: "command", toolId: null, commandId: "check-update" });
       } else if (id === "settings") {
@@ -142,10 +204,13 @@ export const useTrayStore = defineStore("tray", () => {
   }
 
   async function close(): Promise<void> {
-    await tray?.close();
+    await booting;
+    available.value = false;
+    await rendering?.catch(() => undefined);
+    const previous = tray;
     tray = null;
     booting = null;
-    available.value = false;
+    await previous?.close();
   }
 
   return { available, init, close };

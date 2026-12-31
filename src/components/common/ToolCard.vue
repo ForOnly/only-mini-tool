@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component } from "vue";
+import AppIcon from "./AppIcon.vue";
 import { vTip } from "@/components/common/tooltip";
 
 defineProps<{
@@ -11,71 +12,82 @@ defineProps<{
 </script>
 
 <template>
-  <!-- 菜单触发、展开态与键盘操作由外层 DropdownMenuTrigger 经属性透传接管 -->
-  <button type="button" class="card glass glass-soft" v-tip="description || undefined">
+  <button type="button" class="card glass glass-soft">
     <span class="icon-wrap">
       <component :is="icon" />
-      <span
-        class="status"
-        :class="running ? 'on' : 'off'"
-        role="img"
-        :aria-label="running ? $t('launcher.running') : $t('launcher.stopped')"
-      />
     </span>
-    <span class="label">{{ title }}</span>
-    <span v-if="description" class="desc">{{ description }}</span>
+    <span class="identity">
+      <span class="label">{{ title }}</span>
+      <span class="status" :class="running ? 'on' : 'off'">
+        {{ running ? $t("launcher.running") : $t("launcher.stopped") }}
+      </span>
+    </span>
+
+    <span v-if="description" class="desc" v-tip.overflow="description">{{ description }}</span>
+    <span class="open">{{ $t("launcher.open") }} <AppIcon name="chevronRight" :size="16" /></span>
   </button>
 </template>
 
 <style scoped>
 .card {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 34px;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  text-align: left;
   width: 100%;
-  padding: var(--space-2);
+  height: 100%;
+  padding: var(--space-4);
   border: 0;
   border-radius: calc(var(--radius) + 4px);
   box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
   color: var(--text);
   cursor: pointer;
   transition:
-    transform var(--motion-spring),
+    opacity var(--motion-fast),
     background-color var(--motion-spring),
     box-shadow var(--motion-spring);
-  min-height: var(--launcher-card-min);
-  aspect-ratio: 1;
-  box-sizing: border-box;
 }
 
-.card:hover {
+.card:hover:enabled,
+.card:focus-visible {
   --glass-rim: var(--glass-rim-hover);
   background-color: var(--glass-soft-hover);
   box-shadow: var(--glass-edge-shadow), var(--shadow-panel-hover);
-  transform: translateY(-2px) scale(1.02);
 }
 
-.card:active {
-  transform: scale(0.98);
+.card:active:enabled {
   box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
 }
 
-.card[aria-expanded="true"] {
-  --glass-rim: var(--glass-rim-hover);
-  background-color: var(--glass-soft-hover);
-  box-shadow:
-    var(--glass-edge-shadow),
-    0 0 0 1px var(--accent-text),
-    var(--shadow-panel-hover);
-  transform: none;
+.card:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
-
-.card[aria-expanded="true"]:hover {
-  transform: none;
+.open {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--glass-control-border);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-title);
+  color: var(--accent-text);
 }
-
+.open .app-icon,
+.icon-wrap {
+  transition: transform var(--motion-spring);
+}
+:root:not([data-motion="off"]) .card:is(:hover, :focus-visible):enabled .open .app-icon {
+  transform: translateX(4px);
+}
+:root:not([data-motion="off"]) .card:is(:hover, :focus-visible):enabled .icon-wrap {
+  transform: translateY(-2px);
+}
+:root:not([data-motion="off"]) .card:active:enabled .icon-wrap {
+  transform: scale(0.94);
+}
 .card:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -91,7 +103,7 @@ defineProps<{
   border-radius: var(--radius);
   background: var(--glass-icon-bg);
   box-shadow: var(--glass-icon-edge);
-  color: var(--accent-text);
+  color: var(--tool-ink);
   flex-shrink: 0;
 }
 
@@ -105,59 +117,56 @@ defineProps<{
   display: block;
 }
 
+.identity {
+  display: grid;
+  gap: var(--space-1);
+}
+
 .status {
-  position: absolute;
-  top: -1px;
-  right: -1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.status::before {
+  content: "";
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  transform: translate(15%, -15%);
-}
-
-.status.on {
-  background: var(--status-running);
-  box-shadow:
-    inset 0 1px 1px var(--glass-highlight),
-    0 0 0 1.5px var(--glass-badge-ring),
-    0 0 8px 1px color-mix(in srgb, var(--status-running) 48%, transparent);
-}
-
-.status.off {
   background: var(--status-stopped);
-  box-shadow:
-    inset 0 1px 1px var(--glass-highlight),
-    0 0 0 1.5px var(--glass-badge-ring),
-    0 0 8px 1px color-mix(in srgb, var(--status-stopped) 52%, transparent);
+  transition:
+    background-color var(--motion-normal),
+    box-shadow var(--motion-normal);
+}
+
+.status.on::before {
+  background: var(--status-running);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-running) 14%, transparent);
 }
 
 .label {
   font-family: var(--font-display);
   font-weight: var(--font-weight-title);
-  font-size: var(--text-md);
+  font-size: var(--text-base);
   line-height: 1.2;
-  text-align: center;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 描述最多两行；放不下的靠卡片 title 兜底 */
 .desc {
+  grid-column: 1 / -1;
+  min-height: 3em;
   max-width: 100%;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   color: var(--text-muted);
-  font-size: var(--text-xs);
-  line-height: 1.4;
-  text-align: center;
-}
-
-:root[data-motion="off"] .card:hover,
-:root[data-motion="off"] .card[aria-expanded="true"]:hover {
-  transform: none;
+  font-size: var(--text-sm);
+  line-height: 1.5;
 }
 </style>

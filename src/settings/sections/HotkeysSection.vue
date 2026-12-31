@@ -4,9 +4,11 @@
 import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
+import AppHelpTip from "@/components/common/AppHelpTip.vue";
 import AppButton from "@/components/common/AppButton.vue";
 import AppField from "@/components/common/AppField.vue";
 import HotkeyRecorder from "@/components/common/HotkeyRecorder.vue";
+import { vTip } from "@/components/common/tooltip";
 import { useAppSettingsStore } from "@/composables/appSettingsStore";
 import { useMessageStore } from "@/composables/messageStore";
 import { hotkeyLabel } from "@/platform/hotkeys";
@@ -14,6 +16,9 @@ import { useHotkeyStore } from "@/platform/hotkeyStore";
 import { useLauncherStore } from "@/platform/launcherStore";
 import { useScriptDirectoryStore } from "@/platform/scriptDirectoryStore";
 
+import type { SettingField } from "@/settings/sections";
+
+defineProps<{ fields?: SettingField[] }>();
 const { t } = useI18n();
 const settings = useAppSettingsStore();
 const hotkeys = useHotkeyStore();
@@ -46,28 +51,38 @@ function openScript(scriptId: number) {
 
 <template>
   <section class="section glass">
-    <h2>{{ t("settings.section.hotkeys") }}</h2>
+    <div class="heading">
+      <h2>{{ t("settings.section.hotkeys") }}</h2>
+      <AppHelpTip :label="t('settings.section.hotkeys')" :text="t('settings.globalHotkeyHint')" />
+    </div>
 
-    <AppField :label="t('settings.hotkeyLauncher')" :hint="t('settings.hotkeyLauncherHint')">
+    <AppField
+      v-show="!fields || fields.includes('hotkeyLauncher')"
+      :label="t('settings.hotkeyLauncher')"
+    >
       <HotkeyRecorder
         :model-value="settings.launcherHotkey"
         @update:model-value="changeAppHotkey('launcher', $event)"
       />
     </AppField>
 
-    <AppField :label="t('settings.hotkeyScreenshot')" :hint="t('settings.hotkeyScreenshotHint')">
+    <AppField
+      v-show="!fields || fields.includes('hotkeyScreenshot')"
+      :label="t('settings.hotkeyScreenshot')"
+      :hint="t('settings.hotkeyScreenshotHint')"
+    >
       <HotkeyRecorder
         :model-value="settings.screenshotHotkey"
         @update:model-value="changeAppHotkey('screenshot', $event)"
       />
     </AppField>
 
-    <div class="scripts">
+    <div v-show="!fields || fields.includes('hotkeyScripts')" class="scripts">
       <h3>{{ t("settings.hotkeyScripts") }}</h3>
       <p v-if="!bound.length" class="hint">{{ t("settings.hotkeyScriptsEmpty") }}</p>
       <ul v-else class="list">
         <li v-for="script in bound" :key="script.id" class="row">
-          <span class="name">{{ script.name }}</span>
+          <span class="name" v-tip="script.name">{{ script.name }}</span>
           <kbd class="hotkey">{{ script.hotkey }}</kbd>
           <AppButton variant="ghost" @click="openScript(script.id)">
             {{ t("settings.hotkeyScriptOpen") }}
@@ -87,6 +102,15 @@ function openScript(scriptId: number) {
   margin-bottom: var(--space-4);
   border-radius: var(--radius);
   box-shadow: var(--glass-edge-shadow), var(--shadow-panel);
+}
+
+.section :deep(.app-field) {
+  margin-bottom: 0;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 h2,

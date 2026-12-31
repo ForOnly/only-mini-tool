@@ -13,12 +13,37 @@ export function useWindowControls() {
   const isMaximized = ref(false);
   let unlisten: (() => void) | null = null;
 
+  let disposed = false;
+  let frame = 0;
+  let refreshing = false;
+  let pending = false;
+
   async function refreshMaximized() {
+    if (disposed || !isTauri()) return;
+    if (refreshing) {
+      pending = true;
+      return;
+    }
+    refreshing = true;
     try {
       isMaximized.value = await getCurrentWindow().isMaximized();
     } catch {
-      /* web / 非 Tauri */
+      /* 窗口已关闭 */
+    } finally {
+      refreshing = false;
+      if (pending && !disposed) {
+        pending = false;
+        scheduleRefresh();
+      }
     }
+  }
+
+  function scheduleRefresh() {
+    if (disposed || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      void refreshMaximized();
+    });
   }
 
   function reportFailure(err: unknown) {
@@ -54,17 +79,20 @@ export function useWindowControls() {
   }
 
   onMounted(async () => {
-    await refreshMaximized();
+    if (!isTauri()) return;
+    void refreshMaximized();
     try {
-      unlisten = await getCurrentWindow().onResized(() => {
-        void refreshMaximized();
-      });
+      const stop = await getCurrentWindow().onResized(scheduleRefresh);
+      if (disposed) stop();
+      else unlisten = stop;
     } catch {
-      /* ignore */
+      /* 关闭窗口时可能来不及完成订阅 */
     }
   });
 
   onUnmounted(() => {
+    disposed = true;
+    cancelAnimationFrame(frame);
     unlisten?.();
   });
 

@@ -323,6 +323,7 @@ function onTypeChange(type: ScriptParamType) {
   background: color-mix(in srgb, var(--paper) 42%, transparent);
   border: 1px solid var(--glass-control-border);
   border-radius: var(--radius);
+  transition: border-color var(--motion-fast);
 }
 
 .card.invalid {
@@ -354,6 +355,7 @@ function onTypeChange(type: ScriptParamType) {
   font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--motion-fast);
 }
 
 .toggle:not(.static):hover {

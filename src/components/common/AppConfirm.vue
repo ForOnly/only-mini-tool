@@ -127,7 +127,7 @@ function onOpenChange(open: boolean) {
 }
 
 .overlay[data-state="closed"] {
-  animation: overlay-out var(--motion-fast) both;
+  animation: overlay-out var(--motion-exit) both;
 }
 
 .dialog {
@@ -145,7 +145,7 @@ function onOpenChange(open: boolean) {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  animation: dialog-in var(--motion-fast) both;
+  animation: dialog-in var(--motion-enter) both;
 }
 
 .dialog.wide {
@@ -153,7 +153,7 @@ function onOpenChange(open: boolean) {
 }
 
 .dialog[data-state="closed"] {
-  animation: dialog-out var(--motion-fast) both;
+  animation: dialog-out var(--motion-exit) both;
 }
 
 .title {
@@ -164,6 +164,8 @@ function onOpenChange(open: boolean) {
 }
 
 .message {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-md);
   line-height: 1.45;
@@ -182,6 +184,7 @@ function onOpenChange(open: boolean) {
 }
 
 .actions {
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
@@ -195,7 +198,7 @@ function onOpenChange(open: boolean) {
 .actions :deep(.btn.danger) {
   background: var(--danger-solid);
   border-color: var(--danger-solid);
-  color: #fff;
+  color: var(--on-danger);
 }
 
 .actions :deep(.btn.danger:hover) {
@@ -218,14 +221,14 @@ function onOpenChange(open: boolean) {
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: translate(-50%, calc(-50% + 6px));
+    transform: translate(-50%, calc(-50% + 5px)) scale(0.985);
   }
 }
 
 @keyframes dialog-out {
   to {
     opacity: 0;
-    transform: translate(-50%, calc(-50% + 6px));
+    transform: translate(-50%, calc(-50% + 5px)) scale(0.985);
   }
 }
 

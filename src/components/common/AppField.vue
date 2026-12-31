@@ -2,6 +2,7 @@
 import { computed, provide, useId } from "vue";
 
 import { FIELD_KEY } from "@/components/common/fieldContext";
+import AppHelpTip from "@/components/common/AppHelpTip.vue";
 
 /** 表单字段：标签 + 控件 + 提示。AppInput / AppSelect 放在插槽里会自动拿到 id，
  *  与显式 <label for> 关联；hint 同时作为控件的 aria-describedby。
@@ -11,11 +12,13 @@ const props = withDefaults(
   defineProps<{
     label: string;
     hint?: string;
+    tip?: string;
     required?: boolean;
     compact?: boolean;
   }>(),
   {
     hint: "",
+    tip: "",
     required: false,
     compact: false,
   },
@@ -26,7 +29,7 @@ const hintId = useId();
 
 provide(FIELD_KEY, {
   controlId,
-  describedBy: computed(() => (props.hint ? hintId : undefined)),
+  describedBy: computed(() => (props.hint || props.tip ? hintId : undefined)),
 });
 </script>
 
@@ -36,12 +39,14 @@ provide(FIELD_KEY, {
       <label :for="controlId" class="label">
         {{ label }}<span v-if="required" class="required" aria-hidden="true"> *</span>
       </label>
+      <AppHelpTip v-if="tip" :label="label" :text="tip" />
       <!-- 标签右侧的补充入口（如密钥的获取链接） -->
       <slot name="label-extra" />
     </div>
     <!-- 原生控件（如 checkbox）不参与注入，从插槽参数拿 id 自行绑定 -->
     <slot :control-id="controlId" />
     <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
+    <span v-else-if="tip" :id="hintId" hidden>{{ tip }}</span>
   </div>
 </template>
 

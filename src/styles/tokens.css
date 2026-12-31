@@ -29,30 +29,33 @@
   --toolbar-height: 48px;
   --inspector-width: 320px;
   --launcher-icon-size: 44px;
-  --launcher-card-min: 136px;
-  --launcher-card-max: 152px;
-  --launcher-gap: 12px;
+  --launcher-card-min: 268px;
+  --launcher-card-max: 356px;
+  --launcher-gap: 16px;
 
-  /* 品牌色作底色（主按钮，白字 5.47:1）；作线条 / 图标 / 文字时用 --accent-text，按明暗各取一档 */
+  /* 主按钮与强调文字分别配色 */
   --accent: #0f766e;
   --accent-hover: #115e59;
   --on-accent: #ffffff;
-  --accent-text: #0f766e;
+  --accent-text: #0d6b64;
   /* danger 用于文字与浅色调，深色模式换浅一档；实心底色配白字时用 --danger-solid（4.83:1，不随明暗切换） */
-  --danger: #dc2626;
+  --danger: #b4232b;
   --danger-solid: #dc2626;
-  --warning: #d97706;
+  --on-danger: #ffffff;
+  --warning: #894500;
   /* 成功态（提示条底色等）；--ocr-box 只属于 OCR 选框 */
-  --success: #16a34a;
+  --success: #12683b;
   --status-running: #16a34a;
   --status-stopped: #f43f5e;
   --ocr-box: #22c55e;
   --ocr-box-hover: #ef4444;
-  --focus-ring: #14b8a6;
+  --focus-ring: var(--accent-text);
 
   --radius: 14px;
   --motion-fast: 120ms ease;
   --motion-normal: 160ms ease;
+  --motion-enter: 145ms cubic-bezier(0.2, 0, 0, 1);
+  --motion-exit: 90ms cubic-bezier(0.4, 0, 1, 1);
   --motion-spring: 200ms cubic-bezier(0.22, 1, 0.36, 1);
 
   /* 滚动条（::-webkit-scrollbar；派生自 --text-muted，随 data-scheme 自动切换）。
@@ -95,6 +98,13 @@
   --glass-saturate: 155%;
   --glass-ring: #ffffffd9;
   --glass-control-border: #0f172a1a;
+  --control-fill: color-mix(in srgb, var(--paper) 55%, transparent);
+  --secondary-fill: var(--control-fill);
+  --segment-active: var(--paper);
+  --nav-fill: var(--secondary-fill);
+  --nav-border: var(--glass-control-border);
+  --nav-text: var(--text);
+  --input-focus-offset: 2px;
   --glass-rim: linear-gradient(135deg, #ffffff 0%, #ffffffc7 45%, #cbd5e159 100%);
   --glass-rim-hover: linear-gradient(135deg, #ffffff 0%, #ffffffe6 50%, #94a3b866 100%);
   --glass-highlight: #ffffff;
@@ -106,6 +116,10 @@
   --glass-icon-bg: linear-gradient(135deg, #0284c71a 0%, #0d948814 100%);
   --glass-icon-edge: inset 0 1px 0 #ffffffe6, 0 2px 6px #0f172a0a;
   --glass-icon-glow: #0d948833;
+  --tool-ink: var(--accent-text);
+  --script-icon: var(--accent-text);
+  --script-icon-bg: var(--glass-icon-bg);
+  --script-icon-edge: var(--glass-icon-edge);
   --glass-badge-ring: #ffffffe6;
   /* 浅色底层柔光：极淡冰蓝与霜青冷光晕，保持纯洁通透 */
   --glass-blob-1: #bae6fd59;
@@ -134,132 +148,130 @@
 html[data-scheme="light"] {
   /* 原生控件（select 弹层/checkbox/滚动条默认）跟随明色 */
   color-scheme: light;
-  --bg: #eef5fc;
-  --surface: #ffffff;
-  --surface-2: #e2e8f0;
-  --text: #0f172a;
-  --text-muted: #526277;
-  --border: #cbd5e1;
-  --terminal-bg: #ffffff;
 }
 
 html[data-scheme="dark"] {
-  /* 原生控件弹层（select options/checkbox）呈深色，避免暗色页面弹白色下拉 */
   color-scheme: dark;
-  --bg: #111622;
-  --surface: #1a2130;
-  --surface-2: #273145;
-  --text: #f1f5f9;
-  --text-muted: #9aa6b8;
-  --border: #364156;
-  --accent-text: #2dd4bf;
-  --danger: #f87171;
-  --warning: #fbbf24;
-  --status-stopped: #fb7185;
-  --terminal-bg: #0c1018;
-  --shadow-panel:
-    0 14px 34px -8px color-mix(in srgb, #020617 62%, transparent),
-    0 3px 10px -2px color-mix(in srgb, #000000 38%, transparent);
-  --shadow-panel-hover:
-    0 18px 42px -8px color-mix(in srgb, #020617 72%, transparent),
-    0 6px 14px -2px color-mix(in srgb, #000000 46%, transparent);
-  --shadow-menu:
-    0 16px 40px -8px color-mix(in srgb, #020617 70%, transparent),
-    0 4px 12px -4px color-mix(in srgb, #000000 44%, transparent);
-  --shadow-message: 0 16px 40px -8px color-mix(in srgb, #020617 68%, transparent);
-  /* 深色：深邃暗色基调 + 极柔和低饱和冷青与深蓝微光晕 + 通透液态玻璃与左上亮右下渐隐描边 */
-  --glass-bg-start: #0c0f16;
-  --glass-bg-end: #111622;
-  --glass-bar: #0e131e38;
-  --glass-bar-divider: #ffffff0f;
-  --glass-strong: #182030d9;
-  --glass: #182030b3;
-  --glass-soft: #1d263878;
-  --glass-soft-hover: #25314799;
-  --glass-blur: 32px;
-  --glass-saturate: 155%;
+  --bg: #111317;
+  --surface: #20232a;
+  --surface-2: #2b2f38;
+  --paper: #16181e;
+  --terminal-bg: #101217;
+  --text: #f0f2f6;
+  --text-muted: #adb4c2;
+  --border: #404550;
+  --accent: #78dec6;
+  --accent-hover: #95ead5;
+  --on-accent: #0b302b;
+  --accent-text: #86e3ce;
+  --danger: #ff999e;
+  --warning: #f6c579;
+  --success: #80dba2;
+  --status-running: #6cd9a6;
+  --status-stopped: #e58b97;
+  --shadow-panel: 0 6px 16px -8px #00000066, 0 2px 4px #0000001a;
+  --shadow-panel-hover: 0 10px 24px -10px #00000085, 0 2px 6px #00000024;
+  --shadow-menu: 0 16px 36px -8px #00000080, 0 4px 12px -4px #00000052;
+  --shadow-message: 0 10px 28px -8px #00000080;
+
+  --glass-bg-start: #101216;
+  --glass-bg-end: #161820;
+  --glass-bar: #10121699;
+  --glass-bar-divider: #ffffff10;
+  --glass-strong: #2a2d35f5;
+  --glass: #20232be6;
+  --glass-soft: #232730cf;
+  --glass-soft-hover: #2a3039eb;
+  --glass-blur: 22px;
+  --glass-saturate: 115%;
   --glass-ring: #ffffff24;
-  --glass-control-border: #ffffff24;
-  --glass-rim: linear-gradient(135deg, #ffffff59 0%, #ffffff1f 42%, #ffffff05 100%);
-  --glass-rim-hover: linear-gradient(135deg, #ffffff80 0%, #ffffff33 46%, #ffffff0d 100%);
-  --glass-highlight: #ffffff38;
-  --glass-edge: #02061766;
-  --glass-edge-shadow: inset 0 1px 0.5px var(--glass-highlight), inset 0 -1px 2px var(--glass-edge);
-  --glass-sheen: linear-gradient(145deg, #ffffff12 0%, #ffffff03 44%, #ffffff06 100%);
-  --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.055 0 0 0 -0.015'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-  --glass-icon-bg: linear-gradient(145deg, #2dd4bf1c 0%, #38bdf812 100%);
-  --glass-icon-edge: inset 0 1px 0 #ffffff33, 0 2px 8px #02061740;
-  --glass-icon-glow: #2dd4bf59;
-  --glass-badge-ring: #0f172ab3;
-  --glass-blob-1: #14b8a621;
-  --glass-blob-2: #2563eb24;
-  --glass-ribbon: linear-gradient(
-    125deg,
-    transparent 15%,
-    #38bdf80e 44%,
-    #94a3b810 58%,
-    transparent 82%
-  );
-  --paper: #151b28;
+  --glass-control-border: #dbe5ff26;
+  --control-fill: #121419a8;
+  --secondary-fill: #cdd9f00d;
+  --segment-active: #373e49;
+  --nav-fill: transparent;
+  --nav-border: transparent;
+  --nav-text: var(--text-muted);
+  --input-focus-offset: -1px;
+  --glass-rim: linear-gradient(145deg, #ffffff24, #ffffff12 55%, #ffffff16);
+  --glass-rim-hover: linear-gradient(145deg, #9ce8d75c, #d1e7ff24 60%, #ffffff21);
+  --glass-highlight: #ffffff0a;
+  --glass-edge: #0000001a;
+  --glass-edge-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-edge);
+  --glass-sheen: linear-gradient(145deg, #ffffff07, transparent 64%);
+  --glass-grain: none;
+  --glass-icon-bg: linear-gradient(145deg, #7ee5cf29, #51c7b015);
+  --glass-icon-edge: inset 0 0 0 1px #a0f2de24;
+  --glass-icon-glow: transparent;
+  --glass-badge-ring: #16181e;
+  --glass-blob-1: #389e9124;
+  --glass-blob-2: #7b71d12b;
+  --glass-ribbon: radial-gradient(ellipse at 64% 0%, #7c91e117, transparent 54%);
+  --script-icon: #bcb3ff;
+  --script-icon-bg: linear-gradient(145deg, #ab99ff30, #978bff12);
+  --script-icon-edge: inset 0 0 0 1px #d5c8ff22;
 }
 
-/* 无 data-scheme 时回退到系统偏好 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-scheme]) {
     color-scheme: dark;
-    --bg: #111622;
-    --surface: #1a2130;
-    --surface-2: #273145;
-    --text: #f1f5f9;
-    --text-muted: #9aa6b8;
-    --border: #364156;
-    --accent-text: #2dd4bf;
-    --danger: #f87171;
-    --warning: #fbbf24;
-    --status-stopped: #fb7185;
-    --terminal-bg: #0c1018;
-    --shadow-panel:
-      0 14px 34px -8px color-mix(in srgb, #020617 62%, transparent),
-      0 3px 10px -2px color-mix(in srgb, #000000 38%, transparent);
-    --shadow-panel-hover:
-      0 18px 42px -8px color-mix(in srgb, #020617 72%, transparent),
-      0 6px 14px -2px color-mix(in srgb, #000000 46%, transparent);
-    --shadow-menu:
-      0 16px 40px -8px color-mix(in srgb, #020617 70%, transparent),
-      0 4px 12px -4px color-mix(in srgb, #000000 44%, transparent);
-    --shadow-message: 0 16px 40px -8px color-mix(in srgb, #020617 68%, transparent);
-    --glass-bg-start: #0c0f16;
-    --glass-bg-end: #111622;
-    --glass-bar: #0e131e38;
-    --glass-bar-divider: #ffffff0f;
-    --glass-strong: #182030d9;
-    --glass: #182030b3;
-    --glass-soft: #1d263878;
-    --glass-soft-hover: #25314799;
-    --glass-blur: 32px;
-    --glass-saturate: 155%;
+    --bg: #111317;
+    --surface: #20232a;
+    --surface-2: #2b2f38;
+    --paper: #16181e;
+    --terminal-bg: #101217;
+    --text: #f0f2f6;
+    --text-muted: #adb4c2;
+    --border: #404550;
+    --accent: #78dec6;
+    --accent-hover: #95ead5;
+    --on-accent: #0b302b;
+    --accent-text: #86e3ce;
+    --danger: #ff999e;
+    --warning: #f6c579;
+    --success: #80dba2;
+    --status-running: #6cd9a6;
+    --status-stopped: #e58b97;
+    --shadow-panel: 0 6px 16px -8px #00000066, 0 2px 4px #0000001a;
+    --shadow-panel-hover: 0 10px 24px -10px #00000085, 0 2px 6px #00000024;
+    --shadow-menu: 0 16px 36px -8px #00000080, 0 4px 12px -4px #00000052;
+    --shadow-message: 0 10px 28px -8px #00000080;
+
+    --glass-bg-start: #101216;
+    --glass-bg-end: #161820;
+    --glass-bar: #10121699;
+    --glass-bar-divider: #ffffff10;
+    --glass-strong: #2a2d35f5;
+    --glass: #20232be6;
+    --glass-soft: #232730cf;
+    --glass-soft-hover: #2a3039eb;
+    --glass-blur: 22px;
+    --glass-saturate: 115%;
     --glass-ring: #ffffff24;
-    --glass-rim: linear-gradient(135deg, #ffffff59 0%, #ffffff1f 42%, #ffffff05 100%);
-    --glass-rim-hover: linear-gradient(135deg, #ffffff80 0%, #ffffff33 46%, #ffffff0d 100%);
-    --glass-highlight: #ffffff38;
-    --glass-edge: #02061766;
-    --glass-edge-shadow:
-      inset 0 1px 0.5px var(--glass-highlight), inset 0 -1px 2px var(--glass-edge);
-    --glass-sheen: linear-gradient(145deg, #ffffff12 0%, #ffffff03 44%, #ffffff06 100%);
-    --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.055 0 0 0 -0.015'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-    --glass-icon-bg: linear-gradient(145deg, #2dd4bf1c 0%, #38bdf812 100%);
-    --glass-icon-edge: inset 0 1px 0 #ffffff33, 0 2px 8px #02061740;
-    --glass-icon-glow: #2dd4bf59;
-    --glass-badge-ring: #0f172ab3;
-    --glass-blob-1: #14b8a621;
-    --glass-blob-2: #2563eb24;
-    --glass-ribbon: linear-gradient(
-      125deg,
-      transparent 15%,
-      #38bdf80e 44%,
-      #94a3b810 58%,
-      transparent 82%
-    );
-    --paper: #151b28;
+    --glass-control-border: #dbe5ff26;
+    --control-fill: #121419a8;
+    --secondary-fill: #cdd9f00d;
+    --segment-active: #373e49;
+    --nav-fill: transparent;
+    --nav-border: transparent;
+    --nav-text: var(--text-muted);
+    --input-focus-offset: -1px;
+    --glass-rim: linear-gradient(145deg, #ffffff24, #ffffff12 55%, #ffffff16);
+    --glass-rim-hover: linear-gradient(145deg, #9ce8d75c, #d1e7ff24 60%, #ffffff21);
+    --glass-highlight: #ffffff0a;
+    --glass-edge: #0000001a;
+    --glass-edge-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-edge);
+    --glass-sheen: linear-gradient(145deg, #ffffff07, transparent 64%);
+    --glass-grain: none;
+    --glass-icon-bg: linear-gradient(145deg, #7ee5cf29, #51c7b015);
+    --glass-icon-edge: inset 0 0 0 1px #a0f2de24;
+    --glass-icon-glow: transparent;
+    --glass-badge-ring: #16181e;
+    --glass-blob-1: #389e9124;
+    --glass-blob-2: #7b71d12b;
+    --glass-ribbon: radial-gradient(ellipse at 64% 0%, #7c91e117, transparent 54%);
+    --script-icon: #bcb3ff;
+    --script-icon-bg: linear-gradient(145deg, #ab99ff30, #978bff12);
+    --script-icon-edge: inset 0 0 0 1px #d5c8ff22;
   }
 }

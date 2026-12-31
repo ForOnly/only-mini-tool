@@ -141,7 +141,7 @@ function onSelect(item: ContextMenuItem) {
            这一处改用 CSS Modules（类名直接写在元素上）。插槽里的菜单项仍走 scoped -->
       <DropdownMenuContent
         ref="content"
-        :class="[$style.menu, 'glass', 'glass-strong']"
+        :class="[$style.menu, 'glass', 'glass-strong', 'popup-motion']"
         :reference="reference"
         align="start"
         side="bottom"
@@ -181,6 +181,9 @@ function onSelect(item: ContextMenuItem) {
   font-size: var(--text-md);
   cursor: pointer;
   outline: none;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .ctx-item[data-highlighted] {
@@ -206,40 +209,5 @@ function onSelect(item: ContextMenuItem) {
   box-shadow: var(--glass-edge-shadow), var(--shadow-menu);
   display: flex;
   flex-direction: column;
-  animation: ctx-enter var(--motion-fast) both;
-}
-
-.menu[data-state="closed"] {
-  animation: ctx-out var(--motion-fast) both;
-}
-
-@keyframes ctx-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes ctx-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes ctx-enter-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-:root[data-motion="off"] .menu {
-  animation-name: ctx-enter-fade;
 }
 </style>

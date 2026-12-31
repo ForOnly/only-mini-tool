@@ -159,6 +159,7 @@ async function onOpenDevtools() {
   flex-direction: row;
   align-items: center;
   gap: var(--space-3);
+  font-size: var(--text-md);
 }
 
 .hint {

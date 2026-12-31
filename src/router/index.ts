@@ -1,6 +1,5 @@
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-router";
 
-import SettingsView from "@/settings/SettingsView.vue";
 import ToolConfigView from "@/shell/ToolConfigView.vue";
 import ToolLauncher from "@/shell/ToolLauncher.vue";
 import ToolStageView from "@/shell/ToolStageView.vue";
@@ -46,7 +45,7 @@ function toolConfigRoutes(): RouteRecordRaw[] {
 export function buildRoutes(): RouteRecordRaw[] {
   return [
     { path: "/", name: "home", component: ToolLauncher },
-    { path: "/settings", name: "settings", component: SettingsView },
+    { path: "/settings", name: "settings", component: () => import("@/settings/SettingsView.vue") },
     ...toolConfigRoutes(),
     ...tools.map(toolRoutes),
     // 未登记的地址一律回桌面

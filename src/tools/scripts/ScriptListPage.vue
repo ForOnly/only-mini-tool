@@ -189,6 +189,8 @@ function startCreate(template?: ScriptTemplate) {
 }
 
 async function confirmCreate() {
+  // 等后端期间再点一下会建出第二个：确认钮在 AppConfirm 里拿不到，在入口挡
+  if (creating.value) return;
   const name = createName.value.trim();
   if (!name) {
     createError.value = t("errors.scripts.name_required");
@@ -221,7 +223,7 @@ function startRename(id: number, name: string) {
 async function confirmRename() {
   const id = renameId.value;
   const name = renameName.value.trim();
-  if (id == null) return;
+  if (id == null || renaming.value) return;
   if (!name) {
     renameError.value = t("errors.scripts.name_required");
     return;
@@ -499,40 +501,44 @@ onActivated(() => {
           @update:model-value="query = $event"
           @keydown.esc.prevent="clearSearch"
         />
-        <button
-          v-if="query"
-          type="button"
-          class="clear"
-          :aria-label="t('scripts.clearSearch')"
-          v-tip="t('scripts.clearSearch')"
-          @click="clearSearch"
-        >
-          <AppIcon name="close" :size="14" />
-        </button>
+        <Transition name="fade">
+          <button
+            v-if="query"
+            type="button"
+            class="clear"
+            :aria-label="t('scripts.clearSearch')"
+            v-tip="t('scripts.clearSearch')"
+            @click="clearSearch"
+          >
+            <AppIcon name="close" :size="14" />
+          </button>
+        </Transition>
       </div>
       <AppButton variant="ghost" @click="importOpen = true">{{ t("scripts.import") }}</AppButton>
       <AppButton variant="primary" @click="startCreate()">{{ t("scripts.new") }}</AppButton>
     </header>
 
     <div v-if="!list.length && listLoaded" class="empty-wrap">
-      <AppEmpty :title="t('scripts.empty')" :description="t('scripts.emptyHint')">
+      <AppEmpty icon="code" :title="t('scripts.empty')" :description="t('scripts.emptyHint')">
         <AppButton variant="primary" @click="startCreate()">{{ t("scripts.new") }}</AppButton>
-        <AppButton @click="importOpen = true">{{ t("scripts.import") }}</AppButton>
-        <AppButton v-if="hasExample" @click="startCreate('example')">
+        <AppButton variant="ghost" @click="importOpen = true">{{ t("scripts.import") }}</AppButton>
+        <AppButton variant="ghost" v-if="hasExample" @click="startCreate('example')">
           {{ t("scripts.startFromExample") }}
         </AppButton>
       </AppEmpty>
     </div>
 
-    <p v-else-if="!items.length && listLoaded" class="no-matches">
-      {{ t("scripts.noMatches", { query: query.trim() }) }}
-    </p>
+    <div v-else-if="!items.length && listLoaded" class="empty-wrap">
+      <AppEmpty icon="search" :title="t('scripts.noMatches', { query: query.trim() })">
+        <AppButton variant="ghost" @click="clearSearch">{{ t("scripts.clearSearch") }}</AppButton>
+      </AppEmpty>
+    </div>
 
-    <ul v-else class="items">
+    <ul v-else class="items scroll-cards">
       <li v-for="item in items" :key="String(item.id)" class="item glass glass-soft">
         <button type="button" class="main" @click="openItem(item.id)">
           <span class="name-row">
-            <span class="name">{{ item.name }}</span>
+            <span class="name" v-tip.overflow="item.name">{{ item.name }}</span>
             <span v-if="extensionOf(item.languageId)" class="ext">
               .{{ extensionOf(item.languageId) }}
             </span>
@@ -540,7 +546,9 @@ onActivated(() => {
               {{ hotkeyLabel(item.hotkey) }}
             </kbd>
           </span>
-          <span v-if="item.description" class="desc">{{ item.description }}</span>
+          <span v-if="item.description" class="desc" v-tip.overflow="item.description">
+            {{ item.description }}
+          </span>
           <span class="meta">
             <template v-if="runStore.isRunning(item.id)">
               <span class="run-status live">
@@ -588,9 +596,11 @@ onActivated(() => {
       </li>
     </ul>
 
-    <div v-if="dropActive" class="drop-overlay" aria-hidden="true">
-      {{ t("scripts.dropToImport") }}
-    </div>
+    <Transition name="fade">
+      <div v-if="dropActive" class="drop-overlay" aria-hidden="true">
+        {{ t("scripts.dropToImport") }}
+      </div>
+    </Transition>
 
     <AppContextMenu
       :open="menuId != null"
@@ -780,6 +790,9 @@ onActivated(() => {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .search > .clear:hover {
@@ -793,22 +806,18 @@ onActivated(() => {
 }
 
 .empty-wrap {
+  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   display: grid;
   place-items: center;
 }
 
-.no-matches {
-  margin: var(--space-6) 0;
-  color: var(--text-muted);
-  text-align: center;
-}
-
 .items {
   list-style: none;
-  margin: 0;
-  padding: 0;
+  margin: calc(-1 * var(--space-2));
+  padding: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -834,7 +843,8 @@ onActivated(() => {
 }
 
 /* 悬停提亮整张卡片，与启动器卡片同一套；只染 .main 的话它止于操作区左侧，卡片会分截 */
-.item:hover {
+.item:hover,
+.item:has(:focus-visible) {
   --glass-rim: var(--glass-rim-hover);
   background-color: var(--glass-soft-hover);
   box-shadow: var(--glass-edge-shadow), var(--shadow-panel-hover);
@@ -853,6 +863,12 @@ onActivated(() => {
   color: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* 焦点环向内收：卡片 overflow: hidden 会把外扩的环裁掉 */
+.main:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .name-row {
@@ -909,6 +925,8 @@ onActivated(() => {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+  max-width: 100%;
   font-size: var(--text-xs, 12px);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -916,6 +934,17 @@ onActivated(() => {
 
 .run-status {
   font-weight: 600;
+}
+
+.run-status.live::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
 }
 
 .run-status.live {
@@ -982,6 +1011,7 @@ onActivated(() => {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  font-size: var(--text-md);
   color: var(--text);
 }
 

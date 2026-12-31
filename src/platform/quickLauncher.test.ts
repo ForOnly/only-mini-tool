@@ -59,6 +59,7 @@ const { ensureLauncher, getLauncher, toggleLauncher } = await import("./quickLau
 const monitor = {
   position: { x: -1920, y: 0 },
   size: { width: 1920, height: 1080 },
+  workArea: { position: { x: -1920, y: 0 }, size: { width: 1920, height: 1080 } },
   scaleFactor: 1.5,
 };
 
@@ -102,6 +103,16 @@ describe("quickLauncher", () => {
     expect(launcher.setPosition).toHaveBeenCalledWith({ x: -1500, y: 173 });
     expect(launcher.show).toHaveBeenCalledTimes(1);
     expect(launcher.setFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it("高缩放窄屏在可用工作区居中并避开任务栏", async () => {
+    fake.monitorFromPoint.mockResolvedValue({
+      ...monitor,
+      scaleFactor: 2,
+      workArea: { position: { x: 60, y: 40 }, size: { width: 1080, height: 1000 } },
+    });
+    await toggleLauncher();
+    expect(fake.FakeWindow.instances[0].setPosition).toHaveBeenCalledWith({ x: 84, y: 200 });
   });
 
   it("鼠标不在任何屏幕上时退回主显示器", async () => {

@@ -4,6 +4,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
+import AppHelpTip from "@/components/common/AppHelpTip.vue";
 import AppButton from "@/components/common/AppButton.vue";
 import AppField from "@/components/common/AppField.vue";
 import AppSelect, { type AppSelectOption } from "@/components/common/AppSelect.vue";
@@ -12,6 +13,7 @@ import { useMessageStore } from "@/composables/messageStore";
 import { useLauncherStore } from "@/platform/launcherStore";
 import { notify } from "@/platform/notifications";
 import { useTrayStore } from "@/platform/trayStore";
+import type { SettingField } from "@/settings/sections";
 import { useExitStore } from "@/shell/exitStore";
 
 const NOTIFY_ITEMS: { flag: "script" | "ocr" | "update"; key: string }[] = [
@@ -20,6 +22,7 @@ const NOTIFY_ITEMS: { flag: "script" | "ocr" | "update"; key: string }[] = [
   { flag: "update", key: "settings.notifyUpdate" },
 ];
 
+defineProps<{ fields?: SettingField[] }>();
 const { t } = useI18n();
 const settings = useAppSettingsStore();
 const launcher = useLauncherStore();
@@ -45,7 +48,7 @@ const limitOptions = computed<AppSelectOption<string>[]>(() => [
 
 const closeHint = computed(() => {
   if (settings.closeBehavior === "quit") return t("settings.closeQuitHint");
-  return tray.available ? t("settings.closeHint") : t("settings.closeTrayUnavailable");
+  return tray.available ? "" : t("settings.closeTrayUnavailable");
 });
 
 /** 自启项和设置对不上时说明原因：启动时写失败，或者被系统、安全软件动过 */
@@ -58,9 +61,21 @@ const autostartText = computed(() => {
   return "";
 });
 
-onMounted(() => {
-  void settings.refreshAutostart().catch(report);
-});
+const autostartFailed = ref(false);
+async function loadAutostart() {
+  if (autostartBusy.value) return;
+  autostartBusy.value = true;
+  autostartFailed.value = false;
+  try {
+    await settings.refreshAutostart();
+  } catch (err) {
+    autostartFailed.value = true;
+    report(err);
+  } finally {
+    autostartBusy.value = false;
+  }
+}
+onMounted(loadAutostart);
 
 async function setClose(value: CloseBehavior) {
   try {
@@ -104,8 +119,12 @@ function quit() {
   <section class="section glass">
     <h2>{{ t("settings.section.general") }}</h2>
 
-    <div class="group">
-      <AppField :label="t('settings.closeBehavior')" :hint="closeHint">
+    <div v-show="!fields || fields.includes('closeBehavior')" class="group">
+      <AppField
+        :label="t('settings.closeBehavior')"
+        :hint="closeHint"
+        :tip="closeHint ? undefined : t('settings.closeHint')"
+      >
         <AppSelect
           :model-value="settings.closeBehavior"
           :options="closeOptions"
@@ -114,8 +133,12 @@ function quit() {
       </AppField>
     </div>
 
-    <div class="group">
-      <template v-if="settings.autostart?.supported">
+    <div v-show="!fields || fields.includes('autostartEnable')" class="group">
+      <div v-if="autostartFailed" class="retry">
+        <p role="status" class="hint failure">{{ t("settings.autostartReadFailed") }}</p>
+        <AppButton variant="ghost" @click="loadAutostart">{{ t("common.retry") }}</AppButton>
+      </div>
+      <template v-else-if="settings.autostart?.supported">
         <label class="check">
           <input
             type="checkbox"
@@ -128,13 +151,17 @@ function quit() {
         <p v-if="autostartText" class="hint">{{ autostartText }}</p>
       </template>
       <p v-else-if="settings.autostart" class="hint">{{ t("settings.autostartUnsupported") }}</p>
+      <p v-else class="hint" role="status">{{ t("common.loading") }}</p>
     </div>
 
-    <div class="group">
-      <label class="check">
-        <input type="checkbox" :checked="settings.notify.all" @change="onNotify('all', $event)" />
-        <span>{{ t("settings.notifyAll") }}</span>
-      </label>
+    <div v-show="!fields || fields.includes('notifyAll')" class="group">
+      <div class="inline">
+        <label class="check">
+          <input type="checkbox" :checked="settings.notify.all" @change="onNotify('all', $event)" />
+          <span>{{ t("settings.notifyAll") }}</span>
+        </label>
+        <AppHelpTip :label="t('settings.notifyAll')" :text="t('settings.notifyHint')" />
+      </div>
       <div class="checks">
         <label v-for="item in NOTIFY_ITEMS" :key="item.flag" class="check sub">
           <input
@@ -146,7 +173,6 @@ function quit() {
           <span>{{ t(item.key) }}</span>
         </label>
       </div>
-      <p class="hint">{{ t("settings.notifyHint") }}</p>
       <p v-if="!settings.systemNotificationsEnabled" class="hint failure">
         {{ t("settings.notifySystemOff") }}
       </p>
@@ -155,8 +181,8 @@ function quit() {
       </div>
     </div>
 
-    <div class="group">
-      <AppField :label="t('settings.launcherLimit')" :hint="t('settings.launcherLimitHint')">
+    <div v-show="!fields || fields.includes('launcherLimit')" class="group">
+      <AppField :label="t('settings.launcherLimit')" :tip="t('settings.launcherLimitHint')">
         <AppSelect
           :model-value="launcher.groupLimit"
           :options="limitOptions"
@@ -165,10 +191,10 @@ function quit() {
       </AppField>
     </div>
 
-    <div class="group">
-      <p class="hint">{{ t("settings.quitHint") }}</p>
-      <div>
+    <div v-show="!fields || fields.includes('quitApp')" class="group">
+      <div class="inline">
         <AppButton variant="ghost" @click="quit">{{ t("settings.quitApp") }}</AppButton>
+        <span class="hint">{{ t("settings.quitHint") }}</span>
       </div>
     </div>
   </section>
@@ -192,9 +218,21 @@ h2 {
   color: var(--text);
 }
 
+.group :deep(.app-field) {
+  margin-bottom: 0;
+}
+
 .group {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
+}
+
+.inline,
+.retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
@@ -209,6 +247,7 @@ h2 {
   flex-direction: row;
   align-items: center;
   gap: var(--space-2);
+  font-size: var(--text-md);
 }
 
 .check.sub {

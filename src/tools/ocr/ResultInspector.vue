@@ -8,12 +8,14 @@ import AppContextMenu from "@/components/common/AppContextMenu.vue";
 import AppPanel from "@/components/common/AppPanel.vue";
 import AppTabs from "@/components/common/AppTabs.vue";
 import type { ContextMenuItem } from "@/components/common/contextMenuTypes";
+import { useFrameDrag } from "@/composables/useFrameDrag";
 import { useAppearanceStore } from "@/composables/appearanceStore";
 import { useMessageStore } from "@/composables/messageStore";
 import { formatElapsed } from "@/tools/ocr/format";
 import { useInspectorPrefsStore } from "@/tools/ocr/inspectorPrefsStore";
 import { useOcrStore } from "@/tools/ocr/ocrStore";
 import { useOcrSettingsStore } from "@/tools/ocr/ocrSettingsStore";
+import AppIcon from "@/components/common/AppIcon.vue";
 import { vTip } from "@/components/common/tooltip";
 
 defineOptions({ name: "ResultInspector" });
@@ -145,17 +147,6 @@ const showRetry = computed(
 );
 const showCancel = computed(() => busy.value);
 
-const expandGlyph = computed(() => {
-  switch (inspectorPlacement.value) {
-    case "left":
-      return "›";
-    case "bottom":
-      return "˄";
-    default:
-      return "‹";
-  }
-});
-
 const resizeCursor = computed(() =>
   inspectorPlacement.value === "bottom" ? "row-resize" : "col-resize",
 );
@@ -216,63 +207,29 @@ function workspaceHeight(): number {
   return ws?.clientHeight ?? 0;
 }
 
+const startResize = useFrameDrag();
+
 function onResizePointerDown(event: PointerEvent) {
   if (!open.value || event.button !== 0) {
     return;
   }
   event.preventDefault();
   event.stopPropagation();
-  const target = event.currentTarget as HTMLElement;
   const placement = inspectorPlacement.value;
-  const startX = event.clientX;
-  const startY = event.clientY;
   const startW = widthPx.value;
   const startH = heightPx.value ?? Math.round(workspaceHeight() * 0.4);
-
-  target.setPointerCapture(event.pointerId);
-
-  // pointermove 一帧能来好几次，而 setWidth / setHeight 每次都写存储：只记最新值，每帧落一次
-  let frame = 0;
-  let pendingW: number | null = null;
-  let pendingH: number | null = null;
-  const applyPending = () => {
-    frame = 0;
-    if (pendingH !== null) {
-      setHeight(pendingH, workspaceHeight());
-      pendingH = null;
-    }
-    if (pendingW !== null) {
-      setWidth(pendingW);
-      pendingW = null;
-    }
-  };
-
-  const onMove = (e: PointerEvent) => {
-    if (placement === "bottom") {
-      pendingH = startH + (startY - e.clientY);
-    } else if (placement === "left") {
-      pendingW = startW + (e.clientX - startX);
-    } else {
-      pendingW = startW + (startX - e.clientX);
-    }
-    frame ||= requestAnimationFrame(applyPending);
-  };
-
-  const onUp = (e: PointerEvent) => {
-    target.removeEventListener("pointermove", onMove);
-    target.removeEventListener("pointerup", onUp);
-    target.removeEventListener("pointercancel", onUp);
-    // 快速点按就松开时最后一帧可能还没落，终值不能丢
-    if (frame) {
-      cancelAnimationFrame(frame);
-      applyPending();
-    }
-    target.releasePointerCapture(e.pointerId);
-  };
-
-  target.addEventListener("pointermove", onMove);
-  target.addEventListener("pointerup", onUp);
-  target.addEventListener("pointercancel", onUp);
+  startResize(
+    event,
+    (dx, dy) => {
+      if (placement === "bottom") setHeight(startH - dy, workspaceHeight(), false);
+      else setWidth(startW + (placement === "left" ? dx : -dx), false);
+    },
+    () => {
+      if (placement === "bottom") {
+        if (heightPx.value !== null && heightPx.value !== startH) setHeight(heightPx.value);
+      } else if (widthPx.value !== startW) setWidth(widthPx.value);
+    },
+  );
 }
 
 /** 分隔条聚焦后用方向键调尺寸：朝「面板变大」的方向为正，步长同脚本页分隔条 */
@@ -314,7 +271,13 @@ function onResizeKeydown(event: KeyboardEvent) {
       :aria-label="t('ocr.inspectorExpand')"
       @click="toggle"
     >
-      {{ expandGlyph }}
+      <!-- 箭头指向面板展开的方向 -->
+      <AppIcon
+        name="chevronRight"
+        :size="16"
+        class="handle-arrow"
+        :class="`to-${inspectorPlacement}`"
+      />
     </button>
 
     <div
@@ -394,6 +357,7 @@ function onResizeKeydown(event: KeyboardEvent) {
                   <button
                     type="button"
                     class="word"
+                    v-tip="entry.text"
                     @keydown.enter.prevent="copyLogEntry(entry)"
                     @keydown.down="onLogKeydown($event)"
                     @keydown.up="onLogKeydown($event)"
@@ -426,7 +390,12 @@ function onResizeKeydown(event: KeyboardEvent) {
                 @mouseenter="setHighlight(index)"
                 @mouseleave="setHighlight(null)"
               >
-                <button type="button" class="word" @dblclick="copyText(word.text)">
+                <button
+                  type="button"
+                  class="word"
+                  v-tip="word.text"
+                  @dblclick="copyText(word.text)"
+                >
                   {{ word.text }}
                 </button>
                 <AppButton variant="ghost" @click="copyText(word.text)">
@@ -504,6 +473,7 @@ function onResizeKeydown(event: KeyboardEvent) {
   z-index: 3;
   background: transparent;
   touch-action: none;
+  transition: background-color var(--motion-fast);
 }
 
 .resize-handle:hover,
@@ -621,6 +591,10 @@ function onResizeKeydown(event: KeyboardEvent) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .status.busy {
@@ -725,7 +699,9 @@ li {
   padding: 2px var(--space-2);
   border-radius: var(--radius);
   border-left: 2px solid transparent;
-  transition: background var(--motion-fast);
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast);
 }
 
 li:hover {
@@ -783,11 +759,20 @@ li.active {
   font-size: var(--text-md);
   line-height: 1;
   flex-shrink: 0;
+  transition: background-color var(--motion-fast);
 }
 
 .handle:hover {
   --glass-rim: var(--glass-rim-hover);
   background-color: var(--glass-soft-hover);
+}
+
+.handle-arrow.to-bottom {
+  transform: rotate(-90deg);
+}
+
+.handle-arrow.to-right {
+  transform: rotate(180deg);
 }
 
 .handle:focus-visible {

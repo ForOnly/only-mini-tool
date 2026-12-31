@@ -24,7 +24,7 @@ export function defineOnlyThemes(m: MonacoModule) {
     base: "vs-dark",
     inherit: true,
     rules: [],
-    colors: { "editor.background": "#151b28" }, // 对齐 --paper
+    colors: { "editor.background": "#16181e" }, // 对齐 --paper
   });
 }
 

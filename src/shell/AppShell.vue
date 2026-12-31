@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 
 import AppConfirm from "@/components/common/AppConfirm.vue";
 import GlassBackdrop from "@/components/common/GlassBackdrop.vue";
@@ -22,7 +22,6 @@ const UPDATE_NOTIFIED_KEY = "app.updateNotifiedVersion";
 const { t } = i18n.global;
 
 const route = useRoute();
-const router = useRouter();
 const updater = useUpdaterStore();
 const tray = useTrayStore();
 const launcher = useLauncherStore();
@@ -34,8 +33,9 @@ const { report } = useMessageStore();
 useMainCloseGuard();
 
 const activityOpen = ref(false);
+const activeView = ref<{ scrollToTop?: () => void; showUpdates?: () => void } | null>(null);
 
-// 启动后查一次更新：结果只落在齿轮角标和设置页，检查失败不弹提示
+// 启动后查一次更新：结果只落在标题栏和设置页，检查失败不弹提示
 onMounted(() => {
   void updater.check();
   // 常驻相关的装配各自失败各自提示，不让一项拖住其余。
@@ -76,45 +76,47 @@ watch(
   },
 );
 
+watch(
+  () => route.fullPath,
+  () => {
+    activityOpen.value = false;
+  },
+);
+
 function openLauncher() {
+  activityOpen.value = false;
   void launcher.dispatch({ kind: "command", toolId: null, commandId: "launcher" });
 }
 
-// 进出工具舞台都即时切换：终端、编辑器不做淡入淡出，且保持 out-in（并行时旧视图会在流内多停一帧）。
-// Transition 的离场沿用新一次渲染的 name，所以要同时看来源和目标
-const toolInvolved = ref(!!route.meta.tool);
-const removeAfterEach = router.afterEach((to, from, failure) => {
-  if (!failure) {
-    toolInvolved.value = !!(to.meta.tool || from.meta.tool);
-  }
-});
-onUnmounted(removeAfterEach);
-
-const transitionName = computed(() => (toolInvolved.value ? "none" : "view-fade"));
 // 工具舞台按工具各留一份缓存，其余视图按路径
 const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : route.path));
 </script>
 
 <template>
   <div class="shell">
-    <GlassBackdrop />
+    <GlassBackdrop :class="{ still: route.name !== 'home' }" />
 
     <div class="content">
       <AppTitleBar
         :activity-open="activityOpen"
         @toggle-activity="activityOpen = !activityOpen"
         @open-launcher="openLauncher"
+        @show-updates="activeView?.showUpdates?.()"
+        @settings-top="activeView?.scrollToTop?.()"
       />
 
       <ActivityPanel :open="activityOpen" @close="activityOpen = false" />
 
       <div class="body">
         <RouterView v-slot="{ Component }">
-          <Transition :name="transitionName" :mode="toolInvolved ? 'out-in' : undefined">
-            <KeepAlive :include="['ToolStageView']">
-              <component :is="Component" :key="viewKey" />
-            </KeepAlive>
-          </Transition>
+          <KeepAlive :include="['ToolStageView']">
+            <component
+              ref="activeView"
+              :is="Component"
+              :key="viewKey"
+              :class="{ 'view-enter': !route.meta.tool }"
+            />
+          </KeepAlive>
         </RouterView>
       </div>
     </div>
@@ -137,6 +139,7 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
 
 <style scoped>
 .shell {
+  --titlebar-height: 42px;
   height: 100%;
   overflow: hidden;
   position: relative;
@@ -157,24 +160,16 @@ const viewKey = computed(() => (route.meta.tool ? `tool:${route.meta.tool}` : ro
   position: relative;
 }
 
-/* 普通视图之间交叉淡入：离场的视图脱离文档流盖在上面，新视图紧接着进场，总时长只有一段进场 */
-.view-fade-enter-active {
-  transition: opacity var(--motion-normal);
+/* 离场立即卸载，避免旧页面挡住新页面的点击。 */
+:root:not([data-motion="off"]) .view-enter {
+  animation: view-in var(--motion-enter);
 }
-
-.view-fade-leave-active {
-  position: absolute;
-  inset: 0;
-  transition: opacity var(--motion-fast);
-}
-
-.view-fade-enter-from,
-.view-fade-leave-to {
-  opacity: 0;
-}
-
-:root[data-motion="off"] .view-fade-enter-active,
-:root[data-motion="off"] .view-fade-leave-active {
-  transition: none;
+@keyframes view-in {
+  from {
+    opacity: 0.68;
+  }
+  to {
+    opacity: 1;
+  }
 }
 </style>

@@ -197,6 +197,7 @@ onMounted(() => {
 .block h3 {
   margin: 0;
   color: var(--text);
+  font-weight: var(--font-weight-title);
 }
 
 .section h2 {

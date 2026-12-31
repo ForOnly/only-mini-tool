@@ -31,7 +31,7 @@ async function onChange(value: LocalePreference) {
 <template>
   <section class="section glass">
     <h2>{{ t("settings.section.language") }}</h2>
-    <AppField :label="t('settings.locale')" :hint="t('settings.localeHint')">
+    <AppField :label="t('settings.locale')">
       <AppSelect :model-value="settings.locale" :options="options" @update:model-value="onChange" />
     </AppField>
   </section>

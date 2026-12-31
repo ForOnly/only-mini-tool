@@ -392,7 +392,7 @@ onMounted(() => {
             />
           </AppField>
         </div>
-        <AppField compact :label="t('scripts.langProbe')" :hint="t('scripts.langProbeHint')">
+        <AppField compact :label="t('scripts.langProbe')" :tip="t('scripts.langProbeHint')">
           <template #default="{ controlId }">
             <textarea
               :id="controlId"
@@ -650,7 +650,7 @@ onMounted(() => {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   border: 1px solid var(--glass-control-border);
-  background: color-mix(in srgb, var(--paper) 55%, transparent);
+  background: var(--control-fill);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--text-sm);

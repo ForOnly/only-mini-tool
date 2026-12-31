@@ -61,21 +61,21 @@ export const useInspectorPrefsStore = defineStore("inspectorPrefs", () => {
   /** 识别历史面板开着；关掉工具就收起，不记 */
   const historyOpen = ref(false);
 
-  function setWidth(px: number) {
+  function setWidth(px: number, persist = true) {
     const next = clamp(Math.round(px), INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX);
     widthPx.value = next;
-    writeStoredPx(LS_INSPECTOR_WIDTH, next);
+    if (persist) writeStoredPx(LS_INSPECTOR_WIDTH, next);
   }
 
   /** workspaceH：工作区高度，用于钳制最大高度。 */
-  function setHeight(px: number, workspaceH?: number) {
+  function setHeight(px: number, workspaceH?: number, persist = true) {
     const max =
       workspaceH != null && workspaceH > 0
         ? Math.max(INSPECTOR_HEIGHT_MIN, Math.floor(workspaceH * INSPECTOR_HEIGHT_MAX_RATIO))
         : Number.POSITIVE_INFINITY;
     const next = clamp(Math.round(px), INSPECTOR_HEIGHT_MIN, max);
     heightPx.value = next;
-    writeStoredPx(LS_INSPECTOR_HEIGHT, next);
+    if (persist) writeStoredPx(LS_INSPECTOR_HEIGHT, next);
   }
 
   /** 无存储时按工作区高度给默认高度。 */

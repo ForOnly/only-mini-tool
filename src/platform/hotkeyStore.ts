@@ -1,5 +1,5 @@
 import type { ShortcutHandler } from "@tauri-apps/plugin-global-shortcut";
-import { computed, watch } from "vue";
+import { computed, shallowReactive, watch } from "vue";
 import { defineStore } from "pinia";
 
 import { i18n } from "@/i18n";
@@ -24,7 +24,7 @@ export const useHotkeyStore = defineStore("hotkeys", () => {
   const launcher = useLauncherStore();
 
   /** 已登记的：登记名 → 规范写法 */
-  const registered = new Map<string, string>();
+  const registered = shallowReactive(new Map<string, string>());
   /** 有失败提示留着的登记名：重新登记成功、或不再需要这个键时撤掉 */
   const failed = new Set<string>();
   /** 登记失败提示的 key：同一个登记名只留一条 */

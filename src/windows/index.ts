@@ -15,6 +15,14 @@ export interface ChildWindowSpec {
 export function resolveChildWindow(query: URLSearchParams): ChildWindowSpec | null {
   const kind = query.get("win");
   if (!kind) return null;
+  if (kind === "tray") {
+    return {
+      title: "Tray",
+      component: markRaw(defineAsyncComponent(() => import("./TrayPanel.vue"))),
+      props: {},
+      bare: true,
+    };
+  }
   if (kind === "launcher") {
     return {
       title: "Launcher",

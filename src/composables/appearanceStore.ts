@@ -44,7 +44,6 @@ export const useAppearanceStore = defineStore("appearance", () => {
     try {
       await setSetting(UI_THEME, theme);
       await refresh();
-      errorMessage.value = null;
     } catch (error) {
       errorMessage.value = formatAppError(error, i18n.global.t);
     }

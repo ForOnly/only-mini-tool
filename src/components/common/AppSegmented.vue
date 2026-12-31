@@ -44,7 +44,7 @@ const emit = defineEmits<{
   padding: 2px;
   border: 1px solid var(--glass-control-border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--paper) 55%, transparent);
+  background: var(--control-fill);
 }
 
 .seg {
@@ -57,6 +57,11 @@ const emit = defineEmits<{
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    box-shadow var(--motion-fast),
+    color var(--motion-fast),
+    opacity var(--motion-fast);
 }
 
 .seg:hover:not(.active):not(:disabled) {
@@ -64,7 +69,7 @@ const emit = defineEmits<{
 }
 
 .seg.active {
-  background: var(--paper);
+  background: var(--segment-active);
   color: var(--text);
   box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
 }

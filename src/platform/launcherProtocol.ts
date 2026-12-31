@@ -1,3 +1,4 @@
+import { searchMatcher, type SearchEntry } from "@/utils/search";
 import type { LauncherCommand } from "@/api/types";
 
 /** 启动器里的条目分组，也是显示顺序：运行中的 → 脚本 → 工具 → 命令 → 设置。
@@ -7,20 +8,16 @@ export const LAUNCHER_GROUPS = ["running", "script", "tool", "command", "setting
 export type LauncherGroup = (typeof LAUNCHER_GROUPS)[number];
 
 /** 主窗口整份发给启动器窗口的条目。启动器只做筛选和选择，执行交回主窗口。 */
-export interface LauncherItem {
+export interface LauncherItem extends SearchEntry {
   id: string;
   group: LauncherGroup;
-  title: string;
-  description?: string;
-  /** 名称、描述之外参与匹配的词 */
-  keywords?: string[];
   pinned?: boolean;
   /** 给人看的快捷键 */
   hotkey?: string;
   /** 已经有它在跑 */
   busy?: boolean;
   command: LauncherCommand;
-  /** 次操作（→ 或 Ctrl+回车）：脚本 = 显示主窗口并进入它的运行模式 */
+  /** 脚本次操作（播放按钮或 Ctrl+回车）：后台运行 */
   alt?: LauncherCommand;
 }
 
@@ -83,27 +80,21 @@ export function rememberRecentItem(ids: string[], id: string): string[] {
   return [id, ...ids.filter((item) => item !== id)].slice(0, LAUNCHER_RECENT_LIMIT);
 }
 
-export function matchesQuery(item: LauncherItem, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  const haystack = [item.title, item.description ?? "", ...(item.keywords ?? [])]
-    .join("\n")
-    .toLowerCase();
-  // 空格分开的几个词都要出现，顺序不限
-  return needle.split(/\s+/).every((word) => haystack.includes(word));
-}
-
-/** 有搜索词时，固定的和最近选中的排前，同分的保持原顺序；没有搜索词就原样返回。同类归拢在 buildRows 里做 */
+/** 有搜索词时，完整标题优先，其次是前缀，再按最近使用与固定排序，同分的保持原顺序；没有搜索词就原样返回。同类归拢在 buildRows 里做 */
 export function rankItems(
   items: LauncherItem[],
   recentIds: string[],
   query: string,
 ): LauncherItem[] {
   if (!query.trim()) return items;
-  const rank = (item: LauncherItem) =>
-    (recentIds.indexOf(item.id) === -1 ? 0 : 2) + (item.pinned ? 1 : 0);
+  const term = query.trim().toLowerCase();
+  const rank = (item: LauncherItem) => {
+    const title = item.title.trim().toLowerCase();
+    const match = title === term ? 8 : title.startsWith(term) ? 4 : 0;
+    return match + (recentIds.includes(item.id) ? 2 : 0) + (item.pinned ? 1 : 0);
+  };
   return items
-    .filter((item) => matchesQuery(item, query))
+    .filter(searchMatcher(query))
     .map((item, index) => ({ item, index, rank: rank(item) }))
     .sort((a, b) => b.rank - a.rank || a.index - b.index)
     .map((entry) => entry.item);
@@ -131,11 +122,17 @@ export function buildRows(
       item,
     }));
   }
+  const grouped = new Map<LauncherGroup, LauncherItem[]>();
+  for (const item of ranked) {
+    const group = grouped.get(item.group);
+    if (group) group.push(item);
+    else grouped.set(item.group, [item]);
+  }
   const rows: LauncherRow[] = [];
   // 按固定的顺序把同一类归拢：不靠主窗口发来的顺序，有搜索词时也不交错
   for (const group of LAUNCHER_GROUPS) {
-    const entries = ranked.filter((item) => item.group === group);
-    if (!entries.length) continue;
+    const entries = grouped.get(group);
+    if (!entries) continue;
     const cut =
       group === "running" || limit <= 0 ? entries.length : Math.min(limit, entries.length);
     rows.push({

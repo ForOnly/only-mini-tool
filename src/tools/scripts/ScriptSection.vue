@@ -59,6 +59,7 @@ const emit = defineEmits<{
   font-size: var(--text-md);
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--motion-fast);
 }
 
 .head:hover {

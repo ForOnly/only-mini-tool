@@ -41,6 +41,9 @@ defineEmits<{
   background: transparent;
   cursor: pointer;
   pointer-events: auto;
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast);
 }
 
 .box:hover,

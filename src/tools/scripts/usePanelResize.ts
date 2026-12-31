@@ -1,5 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, type Ref } from "vue";
 
+import { useFrameDrag } from "@/composables/useFrameDrag";
+
 export type PanelResizeAxis = "x" | "y";
 
 export interface UsePanelResizeOptions {
@@ -65,9 +67,7 @@ export function usePanelResize(options: UsePanelResizeOptions): {
     return value.value >= getMax();
   });
 
-  let savedUserSelect: string | null = null;
-  let activePointerId: number | null = null;
-  let activeTarget: HTMLElement | null = null;
+  const startDrag = useFrameDrag();
 
   function persist() {
     writeStored(storageKey, value.value);
@@ -85,67 +85,25 @@ export function usePanelResize(options: UsePanelResizeOptions): {
     persist();
   }
 
-  function endDrag(target: HTMLElement | null, pointerId: number | null) {
-    if (!dragging.value) return;
-    dragging.value = false;
-    if (savedUserSelect != null) {
-      document.body.style.userSelect = savedUserSelect;
-      savedUserSelect = null;
-    }
-    if (target && pointerId != null) {
-      try {
-        target.releasePointerCapture(pointerId);
-      } catch {
-        /* already released */
-      }
-    }
-    activePointerId = null;
-    activeTarget = null;
-    persist();
-  }
-
   function onPointerDown(event: PointerEvent) {
-    if (event.button !== 0) return;
+    if (dragging.value || event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     event.stopPropagation();
-
-    const target = event.currentTarget as HTMLElement;
-    const startCoord = axis === "y" ? event.clientY : event.clientX;
-    const startValue = value.value;
-
+    const start = value.value;
+    const userSelect = document.body.style.userSelect;
+    startDrag(
+      event,
+      (dx, dy) => {
+        value.value = applyClamp(start + (axis === "y" ? -dy : dx));
+      },
+      () => {
+        dragging.value = false;
+        document.body.style.userSelect = userSelect;
+        if (value.value !== start) persist();
+      },
+    );
     dragging.value = true;
-    savedUserSelect = document.body.style.userSelect;
     document.body.style.userSelect = "none";
-    activePointerId = event.pointerId;
-    activeTarget = target;
-    target.setPointerCapture(event.pointerId);
-
-    const onMove = (e: PointerEvent) => {
-      if (!dragging.value) return;
-      const delta = axis === "y" ? startCoord - e.clientY : e.clientX - startCoord;
-      value.value = applyClamp(startValue + delta);
-    };
-
-    const onUp = (e: PointerEvent) => {
-      target.removeEventListener("pointermove", onMove);
-      target.removeEventListener("pointerup", onUp);
-      target.removeEventListener("pointercancel", onUp);
-      target.removeEventListener("lostpointercapture", onLost);
-      endDrag(target, e.pointerId);
-    };
-
-    const onLost = () => {
-      target.removeEventListener("pointermove", onMove);
-      target.removeEventListener("pointerup", onUp);
-      target.removeEventListener("pointercancel", onUp);
-      target.removeEventListener("lostpointercapture", onLost);
-      endDrag(null, null);
-    };
-
-    target.addEventListener("pointermove", onMove);
-    target.addEventListener("pointerup", onUp);
-    target.addEventListener("pointercancel", onUp);
-    target.addEventListener("lostpointercapture", onLost);
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -176,9 +134,6 @@ export function usePanelResize(options: UsePanelResizeOptions): {
 
   onBeforeUnmount(() => {
     window.removeEventListener("resize", onWindowResize);
-    if (dragging.value) {
-      endDrag(activeTarget, activePointerId);
-    }
   });
 
   return { value, dragging, atMax, onPointerDown, onKeydown, reclamp, reset };

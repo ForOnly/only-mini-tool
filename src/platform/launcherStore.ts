@@ -1,5 +1,6 @@
 import { emitTo, type UnlistenFn } from "@tauri-apps/api/event";
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
+import { isNavigationFailure, NavigationFailureType } from "vue-router";
 import { defineStore } from "pinia";
 
 import type { LauncherCommand } from "@/api/types";
@@ -26,7 +27,7 @@ import {
 import { useScriptDirectoryStore } from "@/platform/scriptDirectoryStore";
 import { useToolSessionStore } from "@/platform/toolSessionStore";
 import { router, toolEntryPath } from "@/router";
-import { SETTINGS_SECTIONS, isSettingsSection } from "@/settings/sections";
+import { settingsIndex, isSettingsSection } from "@/settings/sections";
 import { useMessageStore } from "@/composables/messageStore";
 import { useScriptsStore } from "@/tools/scripts/scriptsStore";
 import { tools } from "@/tools/registry";
@@ -49,6 +50,7 @@ export const useLauncherStore = defineStore("launcher", () => {
   /** 「全部」下每种类型默认露几条（设置 → 通用里改），记在本机；0 表示不限 */
   const groupLimitPref = usePersistedRef(LAUNCHER_GROUP_LIMIT_KEY, String(DEFAULT_GROUP_LIMIT));
 
+  const sections = computed(() => settingsIndex(t));
   const items = computed<LauncherItem[]>(() => {
     const out: LauncherItem[] = [];
     for (const row of activity.running.slice(0, RUNNING_LIMIT)) {
@@ -74,8 +76,8 @@ export const useLauncherStore = defineStore("launcher", () => {
         pinned: script.pinned,
         hotkey: script.hotkey ? hotkeyLabel(script.hotkey) : undefined,
         busy: runningScripts.has(`script:${script.id}`),
-        command: { kind: "runScript", scriptId: script.id },
-        alt: { kind: "openScript", scriptId: script.id },
+        command: { kind: "openScript", scriptId: script.id },
+        alt: { kind: "runScript", scriptId: script.id },
       });
     }
     for (const tool of tools) {
@@ -104,13 +106,12 @@ export const useLauncherStore = defineStore("launcher", () => {
         });
       }
     }
-    for (const section of SETTINGS_SECTIONS) {
+    for (const section of sections.value) {
       out.push({
         id: `settings:${section.id}`,
         group: "settings",
-        title: t(section.labelKey),
-        // 分区名里没有「设置」两个字：不带上它，输入「设置」找不到任何分区
-        keywords: [t("settings.title")],
+        title: section.title,
+        keywords: section.keywords,
         command: { kind: "settings", section: section.id },
       });
     }
@@ -125,7 +126,7 @@ export const useLauncherStore = defineStore("launcher", () => {
     const started = await useScriptsStore().startInBackground(scriptId, (err: unknown) => {
       // 开跑就失败（比如运行时不可用）：把人带到它的运行模式，不重跑。
       // 原因等叫完再报：人没被叫回来的话它也常驻，不然人回来只剩「聚焦失败」，不知道脚本为什么没跑
-      void focusScript(scriptId, false).then(
+      void focusScript(scriptId, "runPanel").then(
         () => useMessageStore().report(err),
         (focusErr: unknown) => {
           useMessageStore().report(focusErr, { duration: 0 });
@@ -133,18 +134,23 @@ export const useLauncherStore = defineStore("launcher", () => {
         },
       );
     });
-    if (!started) await focusScript(scriptId, false);
+    if (!started) await focusScript(scriptId, "runPanel");
   }
 
-  /** 把人带到脚本的编辑页并落到运行模式。`run` 为假只切模式、不重跑：
-   *  后台没跑起来时用——重跑多半还是同一个错，草稿有改动时还会先被保存 */
-  async function focusScript(scriptId: number, run = true): Promise<void> {
+  /** 后台运行未启动时才切到运行面板，普通打开沿用脚本列表的编辑入口。 */
+  async function focusScript(
+    scriptId: number,
+    mode: "editor" | "runPanel" = "editor",
+  ): Promise<void> {
     if (!directory.list.some((item) => item.id === scriptId)) return;
     await revealMainWindow();
     await session.open(SCRIPT_TOOL);
     const scripts = useScriptsStore();
     // 编辑页里压着别的脚本的未保存改动时它不换过去（会提示），去的是那一稿的编辑页
-    const landed = run ? await scripts.requestRun(scriptId) : await scripts.requestFocus(scriptId);
+    const landed =
+      mode === "runPanel"
+        ? await scripts.requestFocus(scriptId)
+        : await scripts.openEditor(scriptId);
     await router.push({ name: "page:scripts.editor", params: { scriptId: landed } });
   }
 
@@ -191,13 +197,16 @@ export const useLauncherStore = defineStore("launcher", () => {
     if (target) await router.push(target);
   }
 
+  const settingsJump = ref(0);
+
   /** 进系统设置并滚到某一分区；分区不认识就停在页首 */
   async function openSettings(section: string | null): Promise<void> {
     await revealMainWindow();
-    await router.push({
+    const result = await router.push({
       name: "settings",
       query: section && isSettingsSection(section) ? { section } : {},
     });
+    if (isNavigationFailure(result, NavigationFailureType.duplicated)) settingsJump.value++;
   }
 
   /** 启动器窗口、脚本快捷键、托盘菜单共用一个入口。指令来自别的窗口，先核对再执行。 */
@@ -277,7 +286,14 @@ export const useLauncherStore = defineStore("launcher", () => {
     try {
       stops.push(await onInterWindowEvent("launcher-ready", syncItems));
       stops.push(
-        await onInterWindowEvent("launcher-command", (event) => void dispatch(event.payload)),
+        await onInterWindowEvent("launcher-command", ({ payload }) => {
+          if (payload.requestId) {
+            void emitTo(LAUNCHER_LABEL, "launcher-accepted", payload.requestId).catch(
+              (err: unknown) => useMessageStore().report(err),
+            );
+          }
+          void dispatch(payload);
+        }),
       );
     } catch (err) {
       for (const stop of stops) stop();
@@ -300,6 +316,7 @@ export const useLauncherStore = defineStore("launcher", () => {
     runScript,
     focusScript,
     openSettings,
+    settingsJump,
     toggle,
     init,
     dispose,

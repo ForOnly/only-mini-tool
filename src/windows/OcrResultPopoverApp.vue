@@ -320,6 +320,9 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .icon:hover {
@@ -341,7 +344,7 @@ onBeforeUnmount(() => {
 /* 关闭悬浮红底白字，和主窗口的窗控一致 */
 .icon.close:hover {
   background: var(--danger-solid);
-  color: #fff;
+  color: var(--on-danger);
 }
 
 /* 全文 / 分条：外观和换引擎的下拉同一套；放在操作栏最左，其余按钮靠右 */
@@ -363,6 +366,9 @@ onBeforeUnmount(() => {
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .view.on {
@@ -404,6 +410,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--text) 6%, transparent);
   cursor: pointer;
   user-select: text;
+  transition: background-color var(--motion-fast);
 }
 
 .item:hover {
@@ -480,6 +487,7 @@ onBeforeUnmount(() => {
   font: inherit;
   font-size: var(--text-md);
   cursor: pointer;
+  transition: background-color var(--motion-normal);
 }
 
 .action.primary:hover {
@@ -502,5 +510,7 @@ onBeforeUnmount(() => {
 
 :root[data-motion="off"] .spinner {
   animation: none;
+  /* 停转后把缺口补成整圆，不然像一个卡死的进度环 */
+  border-color: var(--accent-text);
 }
 </style>

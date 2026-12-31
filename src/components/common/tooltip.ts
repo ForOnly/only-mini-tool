@@ -13,10 +13,12 @@ const label = ref("");
 const anchor = ref<HTMLElement | null>(null);
 const open = ref(false);
 let showTimer: ReturnType<typeof setTimeout> | undefined;
-let lastClosedAt = 0;
+let pending: HTMLElement | undefined;
+let lastClosedAt = -Infinity;
 
-function show(el: HTMLElement, text: string) {
+export function showTooltip(el: HTMLElement, text: string) {
   clearTimeout(showTimer);
+  pending = undefined;
   label.value = text;
   anchor.value = el;
   open.value = true;
@@ -25,15 +27,19 @@ function show(el: HTMLElement, text: string) {
 function schedule(el: HTMLElement, text: string) {
   clearTimeout(showTimer);
   if (open.value || performance.now() - lastClosedAt < SKIP_DELAY) {
-    show(el, text);
+    showTooltip(el, text);
     return;
   }
-  showTimer = setTimeout(() => show(el, text), HOVER_DELAY);
+  pending = el;
+  showTimer = setTimeout(() => showTooltip(el, text), HOVER_DELAY);
 }
 
 /** 只关自己这条：快速从 A 挪到 B 时，A 的离开事件可能晚于 B 的进入，不能把 B 的提示关掉 */
 function hide(el?: HTMLElement | null) {
-  clearTimeout(showTimer);
+  if (!el || pending === el) {
+    clearTimeout(showTimer);
+    pending = undefined;
+  }
   if (el && anchor.value !== el) return;
   if (open.value) {
     open.value = false;
@@ -58,13 +64,19 @@ interface TipHandlers {
 
 const handlers = new WeakMap<HTMLElement, TipHandlers>();
 
-function attach(el: HTMLElement, text: string) {
+function attach(el: HTMLElement, text: string, overflowOnly = false) {
   detach(el);
+  const needsTip = () =>
+    !overflowOnly || el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight;
   const h: TipHandlers = {
-    enter: () => schedule(el, text),
+    enter: () => {
+      if (needsTip()) schedule(el, text);
+    },
     leave: () => hide(el),
     // 键盘聚焦即时出，图标钮的可访问名顺便让人看见
-    focus: () => show(el, text),
+    focus: () => {
+      if (needsTip()) showTooltip(el, text);
+    },
     blur: () => hide(el),
     down: () => hide(el),
   };
@@ -88,14 +100,14 @@ function detach(el: HTMLElement) {
   hide(el);
 }
 
-/** `v-tip`：值为空（undefined / ""）时不挂任何东西 */
+/** `v-tip`：值为空时不绑定，.overflow 仅在文字截断时显示 */
 export const vTip: Directive<HTMLElement, string | undefined> = {
   mounted(el, binding) {
-    if (binding.value) attach(el, binding.value);
+    if (binding.value) attach(el, binding.value, binding.modifiers.overflow);
   },
   updated(el, binding) {
     if (binding.value === binding.oldValue) return;
-    if (binding.value) attach(el, binding.value);
+    if (binding.value) attach(el, binding.value, binding.modifiers.overflow);
     else detach(el);
   },
   beforeUnmount(el) {

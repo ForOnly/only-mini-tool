@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 
 import AppButton from "@/components/common/AppButton.vue";
 import AppIcon from "@/components/common/AppIcon.vue";
+import { vTip } from "@/components/common/tooltip";
 import { useMessageStore } from "@/composables/messageStore";
 import { useActivityStore, type ActivityRow } from "@/platform/activityStore";
 import type { RunningTask } from "@/platform/toolTypes";
@@ -29,10 +30,27 @@ const panelEl = ref<HTMLElement | null>(null);
 /** 打开前焦点在哪（通常是标题栏的活动钮），关面板时还回去 */
 let returnFocusTo: HTMLElement | null = null;
 
+function dismissOutside(event: Event) {
+  const target = event.target;
+  if (
+    !(target instanceof Element) ||
+    panelEl.value?.contains(target) ||
+    target.closest('[aria-controls="shell-activity"]')
+  )
+    return;
+  emit("close");
+}
+
 watch(
   () => props.open,
-  async (open) => {
+  async (open, _, onCleanup) => {
     if (open) {
+      document.addEventListener("pointerdown", dismissOutside, true);
+      document.addEventListener("focusin", dismissOutside, true);
+      onCleanup(() => {
+        document.removeEventListener("pointerdown", dismissOutside, true);
+        document.removeEventListener("focusin", dismissOutside, true);
+      });
       now.value = Date.now();
       timer ??= setInterval(() => {
         now.value = Date.now();
@@ -40,11 +58,12 @@ watch(
       returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       // 焦点进面板，Esc 才有人收
       await nextTick();
-      panelEl.value?.focus();
+      if (props.open) panelEl.value?.focus({ preventScroll: true });
     } else {
       clearInterval(timer);
       timer = undefined;
-      returnFocusTo?.focus();
+      if (panelEl.value?.contains(document.activeElement))
+        returnFocusTo?.focus({ preventScroll: true });
       returnFocusTo = null;
     }
   },
@@ -82,12 +101,13 @@ async function openRow(row: ActivityRow) {
   <Transition name="pop">
     <section
       v-if="open"
+      id="shell-activity"
       ref="panelEl"
       class="activity glass glass-strong"
       role="dialog"
       tabindex="-1"
       :aria-label="t('activity.title')"
-      @keydown.esc="emit('close')"
+      @keydown.esc.stop="emit('close')"
     >
       <header class="head">
         <h2>{{ t("activity.title") }}</h2>
@@ -103,7 +123,7 @@ async function openRow(row: ActivityRow) {
           <h3>{{ t("activity.running") }}</h3>
           <ul class="list">
             <li v-for="row in activity.running" :key="`${row.toolId}:${row.task.id}`" class="row">
-              <span class="title">{{ row.task.title }}</span>
+              <span class="title" v-tip="row.task.title">{{ row.task.title }}</span>
               <span class="meta live">
                 {{ t("scripts.runTimer", { secs: elapsedOf(row) }) }}
               </span>
@@ -120,7 +140,7 @@ async function openRow(row: ActivityRow) {
                 <span class="status" :class="row.task.status">
                   {{ runStatusLabel(row.task.status) }}
                 </span>
-                <span class="title">{{ row.task.title }}</span>
+                <span class="title" v-tip="row.task.title">{{ row.task.title }}</span>
                 <span class="meta">
                   <!-- 有结束语的任务（识别出多少字）显示它，没有的显示退出码与耗时 -->
                   <template v-if="row.task.note">{{ row.task.note }}</template>
@@ -172,15 +192,15 @@ async function openRow(row: ActivityRow) {
   outline: none;
 }
 
-.pop-enter-active,
-.pop-leave-active {
+.pop-enter-active {
   transition:
-    opacity var(--motion-fast),
-    transform var(--motion-fast);
+    opacity var(--motion-enter),
+    transform var(--motion-enter);
 }
 
-/* 离场的 120ms 里面板还在文档里，别让它挡住下面的点击 */
+/* 离场时面板还在文档里，别让它挡住下面的点击 */
 .pop-leave-active {
+  transition: opacity var(--motion-exit);
   pointer-events: none;
 }
 
@@ -241,6 +261,7 @@ h3 {
   font: inherit;
   font-size: var(--text-sm);
   text-align: left;
+  transition: background-color var(--motion-fast);
 }
 
 button.row {

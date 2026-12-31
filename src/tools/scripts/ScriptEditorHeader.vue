@@ -189,6 +189,9 @@ defineExpose({
   color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   font-size: var(--text-xs, 12px);
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
 }
 
 .runtime.missing {
